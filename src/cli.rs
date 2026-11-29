@@ -1,6 +1,6 @@
 //! Command-line entry point and exit-code contract.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -422,15 +422,49 @@ fn replace_via_rename(p: &std::path::Path, contents: &str) -> std::io::Result<()
     written
 }
 
+/// What the sources gave for one input: everything `evaluate` reads besides the input.
+struct Fetched {
+    data: provider::PublicData,
+    /// The depth checks of the input, with the answers the sources gave.
+    depth: BTreeMap<String, Vec<depth::DepthCheck>>,
+    offered: depth::Offered,
+    /// The resource types whose schemas the property checks read.
+    schema_types: BTreeSet<String>,
+    live: Option<crate::matcher::Live>,
+    live_prov: Option<live::LiveProvenance>,
+    account: Option<crate::account::AccountChecks>,
+    schemas: Option<(schema::SchemaProvenance, schema::Schemas)>,
+    schema_denied: bool,
+    fetched_at: String,
+}
+
+/// Reads the public sources, and the account in live mode, for `template`. Tests
+/// replace it to run offline and to count how often a command fetches.
+type Fetch<'a> = &'a dyn Fn(&ScanArgs, &Template) -> Result<Fetched>;
+
 /// The scan: the full report, the input and the target's partition facts.
 fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFacts)> {
-    let region = &args.to;
+    assess_with(args, &fetch)
+}
+
+fn assess_with(
+    args: &ScanArgs,
+    fetch: Fetch<'_>,
+) -> Result<(Report, Template, extractor::PartitionFacts)> {
     tui::phase(format!("reading {}", input_label(args.path.as_deref())));
-    let template = read_input(args.path.as_deref(), region)?;
+    let template = read_input(args.path.as_deref(), &args.to)?;
+    let fetched = fetch(args, &template)?;
+    let (report, facts) = evaluate(args, &template, &fetched);
+    Ok((report, template, facts))
+}
+
+/// The network half of the scan.
+fn fetch(args: &ScanArgs, template: &Template) -> Result<Fetched> {
+    let region = &args.to;
     let client = http::Client::new(Duration::from_secs(args.timeout))?;
     let mut partition = partition::facts(region)?;
     partition.target_account.clone_from(&args.account);
-    partition.source_partition = extractor::source_partition(&template, &partition);
+    partition.source_partition = extractor::source_partition(template, &partition);
     let live_mode = args.live || args.profile.is_some() || args.role_arn.is_some();
     // China has public data of its own; the Knowledge MCP server does not cover it.
     let china = partition.target_partition == china::PARTITION;
@@ -451,8 +485,8 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
     let listed = listed?;
     gate(region, listed, live_mode)?;
     let tf = tf?;
-    let mut depth = depth::checks(&template, region);
-    let checks = checks(&template, tf.as_ref());
+    let mut depth = depth::checks(template, region);
+    let checks = checks(template, tf.as_ref());
     // Also for checks with an operation: the service decides when the server does not
     // know the operation.
     let services: BTreeSet<String> = checks
@@ -496,7 +530,7 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                 .collect(),
         }
     };
-    let schema_types = schema::types(&template, tf.as_ref());
+    let schema_types = schema::types(template, tf.as_ref());
     // Without live mode the target's schemas come from its public bundle, if it has one;
     // the China availability fetch downloads it anyway.
     let bundle_url = (!live_mode && !schema_types.is_empty() && !china)
@@ -526,7 +560,7 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
     let fetched_at = report::now_utc();
     let mut offered = depth::public_offered(&data.knowledge);
     depth::resolve(&mut depth, &offered, DepthSource::Public);
-    let scan = extractor::hazards(&template, &data.partition);
+    let scan = extractor::hazards(template, &data.partition);
     let (live, live_prov, account, mut schemas, schema_denied) = if live_mode {
         let needs = live::Needs {
             registry: checks.iter().any(|c| type_of(c).is_some()),
@@ -542,7 +576,7 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                     .any(|l| l.kind == extractor::HazardKind::AvailabilityZone),
         };
         tui::phase("checking the target account");
-        let mut c = live_checks(args, &data.partition, &template, &schema_types, needs)?;
+        let mut c = live_checks(args, &data.partition, template, &schema_types, needs)?;
         depth = std::mem::take(&mut c.live.depth);
         offered.extend(std::mem::take(&mut c.live.offered));
         (
@@ -569,31 +603,57 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
             s,
         ));
     }
-    if let Some((_, s)) = &schemas {
-        for (id, checks) in schema::checks(&template, s, data.tf.as_ref()) {
+    Ok(Fetched {
+        data,
+        depth,
+        offered,
+        schema_types,
+        live,
+        live_prov,
+        account,
+        schemas,
+        schema_denied,
+        fetched_at,
+    })
+}
+
+/// The half of the scan that reads no source: what `fetched` says about `template`.
+fn evaluate(
+    args: &ScanArgs,
+    template: &Template,
+    fetched: &Fetched,
+) -> (Report, extractor::PartitionFacts) {
+    let region = &args.to;
+    let data = &fetched.data;
+    let mut facts = data.partition.clone();
+    facts.source_partition = extractor::source_partition(template, &facts);
+    let mut depth = fetched.depth.clone();
+    if let Some((_, s)) = &fetched.schemas {
+        for (id, checks) in schema::checks(template, s, data.tf.as_ref()) {
             depth.entry(id).or_default().extend(checks);
         }
     }
     tui::phase("assessing the resources");
     let findings = matcher::assess(
-        &template,
+        template,
         &data.knowledge,
         data.tf.as_ref(),
-        live.as_ref(),
+        fetched.live.as_ref(),
         &depth,
     );
     let (guide, user_guide) = deviation::assess(
-        &template,
+        template,
         &findings,
         data.guide.as_ref(),
         &data.knowledge,
-        &data.partition,
+        &facts,
     );
+    let scan = extractor::hazards(template, &facts);
     let provenance = Provenance {
         tool_version: env!("CARGO_PKG_VERSION").into(),
         input: input_label(args.path.as_deref()),
         source_region: args.from.clone(),
-        stacks: stacks(&template),
+        stacks: stacks(template),
         source_format: template.format,
         input_kind: template.kind(),
         target_region: region.clone(),
@@ -610,15 +670,15 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                 unknown: data.knowledge.unknown.iter().cloned().collect(),
             }),
         user_guide,
-        fetched_at,
+        fetched_at: fetched.fetched_at.clone(),
         terraform: data.tf.as_ref().map(|tf| TerraformProvenance {
             aws_provider_version: tf.aws_version.clone(),
             awscc_provider_version: tf.awscc_version.clone(),
         }),
-        live: live_prov,
-        schemas: schemas.map(|(p, _)| p),
-        schema_types: schema_types.len(),
-        schema_denied,
+        live: fetched.live_prov.clone(),
+        schemas: fetched.schemas.as_ref().map(|(p, _)| p.clone()),
+        schema_types: fetched.schema_types.len(),
+        schema_denied: fetched.schema_denied,
         macros: template.macros.clone(),
     };
     let report = report::build(
@@ -628,15 +688,15 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
         guide,
         template.out_of_scope.clone(),
         &remediation::Context {
-            single_region: data.partition.target_regions == 1,
-            target_zones: live.as_ref().and_then(|l| l.target_zones),
-            offered: Some(&offered),
-            facts: Some(&data.partition),
-            account: account.as_ref(),
+            single_region: facts.target_regions == 1,
+            target_zones: fetched.live.as_ref().and_then(|l| l.target_zones),
+            offered: Some(&fetched.offered),
+            facts: Some(&facts),
+            account: fetched.account.as_ref(),
             source_region: args.from.as_deref(),
         },
     );
-    Ok((report, template, data.partition))
+    (report, facts)
 }
 
 /// Live mode's reads of the target account.
@@ -1067,6 +1127,55 @@ fn gate(region: &str, listed: bool, live_mode: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    /// What the recorded public data says about `template`, without any request.
+    fn offline(template: &Template) -> Fetched {
+        let data = crate::report::tests::data();
+        let mut depth = depth::checks(template, &data.partition.target_region);
+        let offered = depth::public_offered(&data.knowledge);
+        depth::resolve(&mut depth, &offered, DepthSource::Public);
+        Fetched {
+            schema_types: schema::types(template, data.tf.as_ref()),
+            data,
+            depth,
+            offered,
+            live: None,
+            live_prov: None,
+            account: None,
+            schemas: None,
+            schema_denied: false,
+            fetched_at: "1970-01-01T00:00:00Z".into(),
+        }
+    }
+
+    fn scan_args(path: &str) -> ScanArgs {
+        let Command::Scan(a) = Cli::try_parse_from(["esc-preflight", "scan", path])
+            .unwrap()
+            .command
+        else {
+            panic!("scan");
+        };
+        a
+    }
+
+    #[test]
+    fn a_scan_fetches_once() {
+        let dir = std::env::temp_dir().join(format!("esc-preflight-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.json");
+        std::fs::write(&file, crate::test_inputs::SAMPLE_TEMPLATE).unwrap();
+        let fetches = Cell::new(0);
+        let count = |_: &ScanArgs, t: &Template| {
+            fetches.set(fetches.get() + 1);
+            Ok(offline(t))
+        };
+        let args = scan_args(file.to_str().unwrap());
+        let (report, ..) = assess_with(&args, &count).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(fetches.get(), 1);
+        assert!(!report.required_changes.is_empty());
+    }
 
     #[test]
     fn errors_quoting_the_input_print_no_control_characters() {

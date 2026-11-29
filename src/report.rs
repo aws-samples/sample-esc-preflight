@@ -863,7 +863,7 @@ pub(crate) mod tests {
         );
     }
 
-    fn data() -> PublicData {
+    pub(crate) fn data() -> PublicData {
         PublicData {
             partition: partition::facts("eusc-de-east-1").unwrap(),
             knowledge: knowledge::tests::fixture(),
