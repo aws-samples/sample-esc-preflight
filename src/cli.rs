@@ -1892,4 +1892,28 @@ mod tests {
             assert!(!text.contains('~'), "nothing is cut: {text}");
         }
     }
+
+    /// Rewrites a public AWS Solutions template against the live sources. Run with
+    /// `cargo test -- --ignored`.
+    #[test]
+    #[ignore = "network"]
+    fn live_rewrite_of_an_aws_solutions_template() -> std::result::Result<(), String> {
+        const URL: &str = "https://solutions-reference.s3.amazonaws.com/serverless-image-handler/latest/serverless-image-handler.template";
+        let text = reqwest::blocking::get(URL)
+            .and_then(reqwest::blocking::Response::error_for_status)
+            .and_then(reqwest::blocking::Response::text)
+            .map_err(|e| format!("cannot download {URL}: {e}"))?;
+        let dir = Scratch::new("solutions");
+        let (input, out) = (dir.file("solution.template"), dir.file("out.template"));
+        std::fs::write(&input, text).map_err(|e| e.to_string())?;
+        let args = rewrite_args(&[&input, "--out", &out, "--from", "eu-west-1", "--quiet"]);
+        let r = rewrite_run(&args, &fetch).map_err(|e| format!("rewrite failed: {e}"))?;
+        if r.applied.is_empty() {
+            return Err(format!("no edit was applied to {URL}"));
+        }
+        let written = std::fs::read_to_string(&out).map_err(|e| e.to_string())?;
+        serde_json::from_str::<serde_json::Value>(&written)
+            .map_err(|e| format!("the new template is not valid JSON: {e}"))?;
+        Ok(())
+    }
 }
