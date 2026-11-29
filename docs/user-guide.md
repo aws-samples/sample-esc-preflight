@@ -1,6 +1,6 @@
 # esc-preflight User Guide
 
-This guide explains how to act on a scan report, what live mode adds, and how the `plan` and `compare` commands help you prepare a move. The [README](../README.md) covers installation and the basic commands.
+This guide explains how to act on a scan report, what live mode adds, how `rewrite` applies the safe changes to a template, and how the `plan` and `compare` commands help you prepare a move. The [README](../README.md) covers installation and the basic commands.
 
 ## Reading the Scan Report
 
@@ -35,6 +35,37 @@ esc-preflight scan --profile <profile>
 Live mode also checks Availability Zones, Bedrock models, RDS instance classes and resource properties, and it runs account checks: whether the Region is enabled, whether the input fits the account's quotas, whether service control policies deny the Region or a service, and whether the public SSM parameters the input resolves exist.
 
 The role needs [`iam/esc-preflight-readonly.json`](../iam/esc-preflight-readonly.json) plus read access to the services in your input. Service control policies can only be read from the management account or a delegated administrator; a check the role cannot read is skipped with a warning.
+
+## Rewrite
+
+`rewrite` writes a new version of one CloudFormation or AWS SAM template with the `fix` changes of the scan applied, scans the new version and reports what is left. Use it for a single template, such as an AWS Solutions template or a Service Catalog product. For CDK or Terraform source, use the agent skill, which edits the source.
+
+```bash
+esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
+```
+
+What it does:
+
+- It applies only the `fix` tier; there is no option for another. The input is never modified, `--out` must be another file, and an existing `--out` needs `--force`.
+- A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`. Comments, key order and layout outside the edited values stay. An AWS SAM template is rewritten the same way.
+- With `--from <region>`, a Region literal of that Region is a `fix`, so `rewrite` replaces it without another option.
+- `propose` and `flag` changes stay in the new template. The summary and the report's `required_changes` list them for the agent skill, which asks before each proposal.
+
+What it skips, with the reason in the summary and in the report's `skipped` list:
+
+| Skipped | Why |
+|---|---|
+| A change without a replacement | The owner decides the replacement |
+| A value under a `Description` key | Free text |
+| A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or the delimiter of `Fn::Join` or `Fn::Split` | These take a name, an attribute or a literal string, not `Fn::Sub` |
+| A block scalar or a value over several lines | A splice would change the layout around it |
+| A value that is not at its path in the file | It is generated or merged, for example by `Fn::ForEach` |
+
+`rewrite` rejects input that is not one template file: a directory, `cdk.out`, a Terraform plan and standard input, and a template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions`, because a macro changes the template after the edit.
+
+The JSON report follows [`schema/rewrite.schema.json`](../schema/rewrite.schema.json). It goes to `--report <file>`, or to stdout when stdout is redirected. `applied` and `skipped` hold one entry per decision, with its resources and places, and `outcome` is the scan of the new version, so `--fail-on` exits 2 on what the new version still has. The two scans read the public sources once.
+
+The CLI never calls a model. The agent skill is the only place a model runs.
 
 ## Plan
 

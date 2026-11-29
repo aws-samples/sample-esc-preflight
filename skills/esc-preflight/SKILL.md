@@ -70,6 +70,8 @@ Locate targets by `logical_id` (`<stack>/<id>` in a CDK assembly), `cdk_path` (d
 
 ## 3. Apply fixes
 
+For a single CloudFormation or SAM template, run `esc-preflight rewrite <template> --from <source> --out <copy>` first, with the Region the template runs in today as `<source>`. It applies the `fix` entries to the copy and leaves the original unchanged. Then scan the copy with the flags of step 1 and continue on the copy with the entries that remain: a `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand. If the CLI has no `rewrite` command, apply the fixes by hand as below. For CDK and Terraform, `rewrite` does not apply; edit the source.
+
 Show the `fix` entries as one list, then apply them all. Edit mechanics and traps per source format are in [references/edit-recipes.md](references/edit-recipes.md); read it before the first edit.
 
 ## 4. Proposals
