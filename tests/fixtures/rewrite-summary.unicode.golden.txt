@@ -1,0 +1,37 @@
+╭─ esc-preflight 0.3.2 ────────────────────────────────────────────────╮
+│                                                                      │
+│ ╭──────────────────────────────────────────────────────────────────╮ │
+│ │ template.yaml                                                    │ │
+│ │ CloudFormation template · 3 resources                            │ │
+│ │ → eusc-de-east-1                                                 │ │
+│ │ public mode · capabilities API, Knowledge MCP, ESC User Guide    │ │
+│ ╰──────────────────────────────────────────────────────────────────╯ │
+│                                                                      │
+│ ● 6 fixes applied   3 skipped · 1 need a decision                    │
+│                                                                      │
+├─ Applied                                                     6 edits │
+│   ✔ FnRole.Properties.ManagedPolicyArns[0]                           │
+│     └ arn:aws: → arn:${AWS::Partition}:                              │
+│   ✔ Fn.Properties.Environment.Variables.QUEUE_URL                    │
+│     └ amazonaws.com → ${AWS::URLSuffix}                              │
+│     └ eu-central-1 → ${AWS::Region}                                  │
+│   ✔ Fn.Properties.Environment.Variables.DEPLOY_REGION                │
+│     └ eu-central-1 → ${AWS::Region}                                  │
+│   ✔ Outputs/QueueUrl.Value                                           │
+│     └ amazonaws.com → ${AWS::URLSuffix}                              │
+│     └ eu-central-1 → ${AWS::Region}                                  │
+│                                                                      │
+├─ Skipped                                                     3 edits │
+│   ? Fn.Properties.Description                                        │
+│     └ free text                                                      │
+│   ? Fn.Properties.Environment.Variables.POLICY                       │
+│     └ block scalar or multi-line value                               │
+│                                                                      │
+├─ Left for you                                               1 change │
+│   ● flag  hardcoded `eu-central-1a` → choose a zone in the target    │
+│     └ Subnet                                                         │
+│   Apply these with the esc-preflight agent skill, on the new         │
+│   template.                                                          │
+│                                                                      │
+│ New template  template.esc.yaml   JSON report  rewrite.json          │
+╰──────────────────────────────────────────────────────────────────────╯

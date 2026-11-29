@@ -11,6 +11,8 @@ use crate::tui::{Frame, Run, Style, elapsed, fit, pad};
 
 mod moves;
 pub use moves::{compare_summary, plan_summary};
+mod rewrite;
+pub use rewrite::rewrite_summary;
 
 /// Required changes shown before the rest is left to the JSON report.
 pub(crate) const MAX_CHANGE_LINES: usize = 8;

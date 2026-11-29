@@ -1060,14 +1060,25 @@ fn rewrite_run(args: &RewriteArgs, fetch: Fetch<'_>) -> Result<crate::rewrite::R
 }
 
 fn run_rewrite(args: &RewriteArgs) -> Result<i32> {
+    let started = Instant::now();
     tui::start(&format!("Rewriting for {}", args.to), !args.quiet);
     let rewritten = rewrite_run(args, &fetch);
     tui::stop();
     let r = rewritten?;
-    write_json(
+    let json = write_json(
         args.report.as_deref(),
         &output::to_json(&output::rewrite(&r), args.pretty),
     )?;
+    if !args.quiet {
+        let run = tui::Run {
+            elapsed: Some(started.elapsed()),
+            json,
+        };
+        eprint!(
+            "{}",
+            crate::summary::rewrite_summary(&r, tui::Style::for_stderr(), &run)
+        );
+    }
     Ok(match args.fail_on {
         Some(f) if fails(r.after.outcome, f) => 2,
         _ => 0,
@@ -1830,5 +1841,55 @@ mod tests {
         );
         assert_eq!(out.summary.applied, r.applied.len());
         assert_eq!(out.summary.skipped, r.skipped.len());
+    }
+
+    #[test]
+    fn the_rewrite_summary_matches_its_golden_files_and_fits_72_columns() {
+        let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
+        r.input = "template.yaml".into();
+        r.out = "template.esc.yaml".into();
+        let run = tui::Run {
+            elapsed: None,
+            json: tui::Destination::File("rewrite.json".into()),
+        };
+        for (unicode, suffix) in [(true, "unicode"), (false, "ascii")] {
+            let style = tui::Style {
+                unicode,
+                width: 72,
+                ..tui::Style::default()
+            };
+            let text = crate::summary::rewrite_summary(&r, style, &run);
+            golden(&format!("rewrite-summary.{suffix}.golden.txt"), &text);
+            assert!(text.lines().all(|l| tui::width(l) <= 72), "{text}");
+            assert!(unicode || text.is_ascii(), "{text}");
+            assert!(!text.contains('\u{1b}'), "no color without a terminal");
+        }
+    }
+
+    #[test]
+    fn long_names_wrap_instead_of_being_cut() {
+        let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
+        let long = format!("{}/template.yaml", "a-long-directory-name".repeat(6));
+        r.input.clone_from(&long);
+        r.out = long.replace("template", "template.esc");
+        let run = tui::Run {
+            elapsed: None,
+            json: tui::Destination::File(long.replace("template.yaml", "rewrite.json")),
+        };
+        for width in [72, 100] {
+            let style = tui::Style {
+                width,
+                ..tui::Style::default()
+            };
+            let text = crate::summary::rewrite_summary(&r, style, &run);
+            assert!(text.lines().all(|l| tui::width(l) <= width), "{text}");
+            let flat: String = text
+                .lines()
+                .map(|l| l.trim_matches(|c| c == '|' || c == ' '))
+                .collect();
+            assert!(flat.contains(&r.out), "the output path is whole: {text}");
+            assert!(flat.contains(&long), "the input path is whole: {text}");
+            assert!(!text.contains('~'), "nothing is cut: {text}");
+        }
     }
 }
