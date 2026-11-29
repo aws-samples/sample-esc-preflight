@@ -1,4 +1,4 @@
-//! The JSON that `scan`, `plan` and `compare` write (schema version 2).
+//! The JSON that `scan`, `plan`, `compare` and `rewrite` write (schema version 2).
 //!
 //! The in-memory results (`Report`, `Plan`, `Comparison`) stay flat, because the
 //! terminal summaries read them; this module shapes them for agents and CI. Every
@@ -21,7 +21,7 @@ use crate::remediation::{Cause, CauseType, RequiredChange, Tier};
 use crate::report::{Outcome, Report, Summary, TerraformProvenance, Warning, WarningCode};
 use crate::rules::{DataDecision, Layer, MovePath};
 
-/// Version of the JSON shape, the same for all three commands. Adding a key or an
+/// Version of the JSON shape, the same for all four commands. Adding a key or an
 /// enum value keeps it; removing or renaming one, or changing what one means,
 /// increments it.
 pub const SCHEMA_VERSION: u32 = 2;
@@ -643,6 +643,166 @@ fn target(c: &RequiredChange, kind: InputKind) -> Target {
     }
 }
 
+// ---------------------------------------------------------------- rewrite
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct RewriteOut {
+    #[cfg_attr(test, schemars(extend("const" = 2)))]
+    pub schema_version: u32,
+    pub run: Run,
+    /// The sources of the scan of the input; the scan of the new version reuses them.
+    pub sources: Sources,
+    /// The template that was read.
+    pub input: String,
+    /// The new template that was written.
+    pub output: String,
+    pub summary: RewriteSummary,
+    /// What `--fail-on` decides, from the scan of the new template.
+    pub outcome: Outcome,
+    /// The edits that were made, one entry per decision.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub applied: Vec<EditGroup>,
+    /// The edits that were not made, one entry per decision and reason.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<EditGroup>,
+    /// What the new template still needs: the `propose` and `flag` changes of its scan,
+    /// for the esc-preflight agent skill.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub required_changes: Vec<ChangeGroup>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct RewriteSummary {
+    /// Edits made.
+    pub applied: usize,
+    /// Edits not made.
+    pub skipped: usize,
+    /// Changes of the new template that need a decision.
+    pub needs_decision: usize,
+}
+
+/// One decision and the places it was applied to or skipped at.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct EditGroup {
+    pub cause: Cause,
+    pub change: String,
+    /// Why the edits were not made; absent for applied edits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// For applied edits, `find` is the text that was replaced and `replace` what
+    /// replaced it.
+    pub targets: Vec<Target>,
+}
+
+/// An edit as the groups read it.
+struct EditRow<'a> {
+    cause: &'a Cause,
+    change: &'a str,
+    reason: Option<&'a str>,
+    logical_id: &'a str,
+    cdk_path: Option<&'a str>,
+    path: &'a str,
+    find: &'a str,
+    replace: Option<&'a str>,
+}
+
+/// Edits with the same decision and reason become one group, in the order they first
+/// appear; places of one resource go under one target.
+fn edit_groups<'a>(rows: impl IntoIterator<Item = EditRow<'a>>) -> Vec<EditGroup> {
+    let mut out: Vec<EditGroup> = Vec::new();
+    for r in rows {
+        let place = Place {
+            path: r.path.into(),
+            find: Some(r.find.into()).filter(|f: &String| !f.is_empty()),
+            replace: r.replace.map(String::from),
+            within: None,
+        };
+        let i = out.iter().position(|g| {
+            g.cause == *r.cause && g.change == r.change && g.reason.as_deref() == r.reason
+        });
+        let g = match i {
+            Some(i) => &mut out[i],
+            None => {
+                out.push(EditGroup {
+                    cause: r.cause.clone(),
+                    change: r.change.into(),
+                    reason: r.reason.map(String::from),
+                    targets: Vec::new(),
+                });
+                out.last_mut().expect("just pushed")
+            }
+        };
+        let cdk = r.cdk_path.map(String::from);
+        match g
+            .targets
+            .iter_mut()
+            .find(|t| t.logical_id == r.logical_id && t.cdk_path == cdk)
+        {
+            Some(t) => t.places.push(place),
+            None => g.targets.push(Target {
+                logical_id: r.logical_id.into(),
+                cdk_path: cdk,
+                resource_type: None,
+                roadmap: None,
+                reason: None,
+                places: vec![place],
+            }),
+        }
+    }
+    out
+}
+
+pub fn rewrite(r: &crate::rewrite::Rewrite) -> RewriteOut {
+    let p = &r.report.data_provenance;
+    let left: Vec<RequiredChange> = r.left().cloned().collect();
+    RewriteOut {
+        schema_version: SCHEMA_VERSION,
+        run: Run {
+            tool_version: p.tool_version.clone(),
+            mode: mode(p.live.is_some()),
+            input_kind: Some(p.input_kind),
+            source_region: p.source_region.clone(),
+            target_region: p.target_region.clone(),
+            target_account: p.target_account.clone(),
+            crosses_partition: None,
+            input_environments: Vec::new(),
+        },
+        sources: sources(&r.report),
+        input: r.input.clone(),
+        output: r.out.clone(),
+        summary: RewriteSummary {
+            applied: r.applied.len(),
+            skipped: r.skipped.len(),
+            needs_decision: left.len(),
+        },
+        outcome: r.after.outcome,
+        applied: edit_groups(r.applied.iter().map(|a| EditRow {
+            cause: &a.cause,
+            change: &a.change,
+            reason: None,
+            logical_id: &a.logical_id,
+            cdk_path: a.cdk_path.as_deref(),
+            path: &a.path,
+            find: &a.before,
+            replace: Some(&a.after),
+        })),
+        skipped: edit_groups(r.skipped.iter().map(|s| EditRow {
+            cause: &s.cause,
+            change: &s.change,
+            reason: Some(&s.reason),
+            logical_id: &s.logical_id,
+            cdk_path: s.cdk_path.as_deref(),
+            path: &s.path,
+            find: &s.find,
+            replace: None,
+        })),
+        required_changes: groups(&left, r.after.data_provenance.input_kind),
+    }
+}
+
 // ---------------------------------------------------------------- plan
 
 #[derive(Debug, Clone, Serialize)]
@@ -1009,6 +1169,11 @@ mod tests {
     #[test]
     fn committed_schema_matches_the_comparison_types() {
         assert_committed_schema::<CompareOut>("compare.schema.json");
+    }
+
+    #[test]
+    fn committed_schema_matches_the_rewrite_types() {
+        assert_committed_schema::<RewriteOut>("rewrite.schema.json");
     }
 
     #[test]

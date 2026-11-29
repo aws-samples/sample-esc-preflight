@@ -41,7 +41,78 @@ enum Command {
     /// Compare two Regions: what --from offers that --to does not.
     #[command(after_help = COMPARE_HELP)]
     Compare(CompareArgs),
+    /// Write a new version of a CloudFormation or AWS SAM template with the fixes applied.
+    #[command(after_help = REWRITE_HELP)]
+    Rewrite(RewriteArgs),
 }
+
+#[derive(Debug, clap::Args)]
+struct RewriteArgs {
+    /// The CloudFormation or AWS SAM template to read (JSON or YAML). It is never
+    /// modified.
+    path: String,
+    /// The new version to write. Must be a different file from the input.
+    #[arg(long)]
+    out: PathBuf,
+    /// Replace --out when it exists.
+    #[arg(long)]
+    force: bool,
+    /// Also check the target account (read-only), with the default credential chain.
+    #[arg(long)]
+    live: bool,
+    /// AWS profile for live mode. Implies --live.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Role to assume for live mode, on top of the profile or default credentials.
+    /// Implies --live.
+    #[arg(long)]
+    role_arn: Option<String>,
+    /// Write the JSON report here. Without it, the report goes to stdout when stdout is
+    /// redirected or piped.
+    #[arg(long)]
+    report: Option<PathBuf>,
+    /// Indent the JSON report for reading; it is compact by default.
+    #[arg(long)]
+    pretty: bool,
+    /// Exit 2 when the new version still has a finding of this kind.
+    #[arg(long, value_enum)]
+    fail_on: Option<FailOn>,
+    /// The Region to move to.
+    #[arg(long, default_value = DEFAULT_REGION)]
+    to: String,
+    /// The Region the workload runs in today. For a template that does not say which
+    /// Region it was written for, a literal of this Region means the deployment's own
+    /// Region, and the rewrite replaces it.
+    #[arg(long)]
+    from: Option<String>,
+    /// Account the input moves to, for a move to another account. Literals of other
+    /// accounts then break.
+    #[arg(long, value_parser = account_id)]
+    account: Option<String>,
+    /// Per-request timeout in seconds.
+    #[arg(long, default_value_t = 60)]
+    timeout: u64,
+    /// Do not print the summary to stderr.
+    #[arg(long, short)]
+    quiet: bool,
+}
+
+const REWRITE_HELP: &str = "\
+Scans the template, applies the `fix` changes of the report to a copy, writes it to --out
+and scans the copy again. The input is never modified, and comments and layout outside
+the edited values stay. Changes that need a decision (`propose`, `flag`) are left for the
+esc-preflight agent skill. For a CDK app, a cdk.out directory or Terraform, use the skill.
+
+Examples:
+  esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
+  esc-preflight rewrite template.json --out out/template.json --report rewrite.json --fail-on blocker
+
+Exit codes:
+  0  new version written
+  1  invalid input or arguments
+  2  a --fail-on finding exists in the new version
+  3  a data source failed
+  4  live-mode authentication failed";
 
 #[derive(Debug, clap::Args)]
 struct PlanArgs {
@@ -211,6 +282,7 @@ pub fn run() -> i32 {
         Command::Scan(args) => run_scan(args),
         Command::Plan(args) => run_plan(args),
         Command::Compare(args) => run_compare(args),
+        Command::Rewrite(args) => run_rewrite(args),
     };
     result.unwrap_or_else(|e| {
         eprintln!("error: {}", printable(&e.to_string()));
@@ -869,6 +941,139 @@ fn run_plan(args: &PlanArgs) -> Result<i32> {
     Ok(0)
 }
 
+/// The arguments of the scan `rewrite` runs on `path`: every option they share.
+fn rewrite_scan_args(r: &RewriteArgs, path: &str) -> ScanArgs {
+    ScanArgs {
+        path: Some(path.into()),
+        live: r.live,
+        profile: r.profile.clone(),
+        role_arn: r.role_arn.clone(),
+        out: None,
+        all: false,
+        pretty: r.pretty,
+        fail_on: r.fail_on,
+        to: r.to.clone(),
+        from: r.from.clone(),
+        account: r.account.clone(),
+        timeout: r.timeout,
+        quiet: true,
+    }
+}
+
+const SKILL_HINT: &str = "use the esc-preflight agent skill";
+
+/// What `rewrite` rejects before it reads or fetches anything.
+fn check_rewrite_args(args: &RewriteArgs) -> Result<()> {
+    check_regions(args.from.as_deref(), &args.to)?;
+    let input = std::path::Path::new(&args.path);
+    if args.path == "-" {
+        return Err(ScanError::Input(format!(
+            "rewrite reads one template file, not standard input; {SKILL_HINT}"
+        )));
+    }
+    if input.is_dir() {
+        return Err(ScanError::Input(format!(
+            "{} is a directory; rewrite reads one CloudFormation or AWS SAM template file. For a cdk.out directory or CDK source, {SKILL_HINT}",
+            args.path
+        )));
+    }
+    if !input.is_file() {
+        return Err(ScanError::Input(format!("{}: no such file", args.path)));
+    }
+    let same = args
+        .out
+        .canonicalize()
+        .ok()
+        .zip(input.canonicalize().ok())
+        .is_some_and(|(a, b)| a == b);
+    if same || args.out == input {
+        return Err(ScanError::Input(
+            "--out must be a different file than the input: the input is never modified".into(),
+        ));
+    }
+    if args.out.exists() && !args.force {
+        return Err(ScanError::Input(format!(
+            "{} exists; pass --force to replace it",
+            args.out.display()
+        )));
+    }
+    Ok(())
+}
+
+/// What `rewrite` cannot rewrite once it has read the input.
+fn check_rewrite_input(args: &RewriteArgs, t: &Template) -> Result<()> {
+    // A single template that CDK synthesized, such as an AWS Solutions template, is
+    // rewritten like any other; only an assembly directory is left to the skill.
+    if t.format == SourceFormat::TerraformPlan {
+        return Err(ScanError::Input(format!(
+            "{} is a Terraform plan; rewrite reads CloudFormation or AWS SAM templates. {SKILL_HINT}",
+            args.path
+        )));
+    }
+    if !t.macros.is_empty() {
+        return Err(ScanError::Input(format!(
+            "{} uses the macro {}, which changes the template at deployment, so an edit cannot be checked against what it produces. Rewrite the source of the macro, or {SKILL_HINT}",
+            args.path,
+            t.macros.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// Scans the input, writes the new version and scans that. The data of the one fetch
+/// serves both scans.
+fn rewrite_run(args: &RewriteArgs, fetch: Fetch<'_>) -> Result<crate::rewrite::Rewrite> {
+    check_rewrite_args(args)?;
+    let scan = rewrite_scan_args(args, &args.path);
+    tui::phase(format!("reading {}", args.path));
+    let template = read_input(Some(&args.path), &args.to)?;
+    check_rewrite_input(args, &template)?;
+    let fetched = fetch(&scan, &template)?;
+    let (report, _) = evaluate(&scan, &template, &fetched);
+    let text = std::fs::read_to_string(&args.path)
+        .map_err(|e| ScanError::Input(format!("cannot read {}: {e}", args.path)))?;
+    tui::phase("rewriting the template");
+    let done = crate::rewrite::apply(&text, &report.required_changes)?;
+    let out = args.out.to_string_lossy().into_owned();
+    let rewritten = reader::parse_text(&done.text).map_err(|e| {
+        ScanError::Input(format!(
+            "the rewritten template does not parse, so nothing was written ({e})"
+        ))
+    })?;
+    // The rewrite wraps values in Fn::Sub and adds no resource type, property or
+    // service, so what was fetched for the input answers for the new version as well.
+    let (after, _) = evaluate(&rewrite_scan_args(args, &out), &rewritten, &fetched);
+    if let Some(dir) = args.out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| ScanError::Input(format!("cannot create {}: {e}", dir.display())))?;
+    }
+    std::fs::write(&args.out, &done.text)
+        .map_err(|e| ScanError::Input(format!("cannot write {out}: {e}")))?;
+    Ok(crate::rewrite::Rewrite {
+        input: args.path.clone(),
+        out,
+        report,
+        after,
+        applied: done.applied,
+        skipped: done.skipped,
+    })
+}
+
+fn run_rewrite(args: &RewriteArgs) -> Result<i32> {
+    tui::start(&format!("Rewriting for {}", args.to), !args.quiet);
+    let rewritten = rewrite_run(args, &fetch);
+    tui::stop();
+    let r = rewritten?;
+    write_json(
+        args.report.as_deref(),
+        &output::to_json(&output::rewrite(&r), args.pretty),
+    )?;
+    Ok(match args.fail_on {
+        Some(f) if fails(r.after.outcome, f) => 2,
+        _ => 0,
+    })
+}
+
 fn run_compare(args: &CompareArgs) -> Result<i32> {
     let started = Instant::now();
     tui::start(
@@ -1392,5 +1597,238 @@ mod tests {
         assert!(e.to_string().contains("--profile"));
         assert!(gate("cn-north-1", false, true).is_ok());
         assert!(gate("eu-west-1", true, false).is_ok());
+    }
+
+    fn rewrite_args(args: &[&str]) -> RewriteArgs {
+        let mut argv = vec!["esc-preflight", "rewrite"];
+        argv.extend(args);
+        let Command::Rewrite(a) = Cli::try_parse_from(argv).unwrap().command else {
+            panic!("rewrite");
+        };
+        a
+    }
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// A directory of its own for one test, removed with the value.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("esc-preflight-{name}-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn file(&self, name: &str) -> String {
+            self.0.join(name).to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// `rewrite` on a fixture, offline: the run and the file it wrote.
+    fn rewritten(fixture_name: &str, extra: &[&str]) -> (crate::rewrite::Rewrite, String) {
+        let dir = Scratch::new(&format!("rewrite-{}", fixture_name.replace('.', "-")));
+        let out = dir.file("out.yaml");
+        let mut argv = vec![fixture(fixture_name), "--out".into(), out.clone()];
+        argv.extend(extra.iter().map(|a| a.to_string()));
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let r = rewrite_run(&rewrite_args(&argv), &|_, t| Ok(offline(t))).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        (r, text)
+    }
+
+    fn golden(file: &str, actual: &str) {
+        let path = fixture(file);
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::write(&path, actual).unwrap();
+        }
+        let expected =
+            std::fs::read_to_string(&path).expect("golden file exists; run with UPDATE_GOLDEN=1");
+        assert_eq!(actual, expected, "{file}");
+    }
+
+    #[test]
+    fn a_rewrite_fetches_as_often_as_a_scan() {
+        let fetches = Cell::new(0);
+        let count = |_: &ScanArgs, t: &Template| {
+            fetches.set(fetches.get() + 1);
+            Ok(offline(t))
+        };
+        let path = fixture("rewrite-template.yaml");
+        assess_with(&scan_args(&path), &count).unwrap();
+        let scan_fetches = fetches.replace(0);
+        let dir = Scratch::new("fetches");
+        let args = rewrite_args(&[&path, "--out", &dir.file("out.yaml")]);
+        rewrite_run(&args, &count).unwrap();
+        assert_eq!(scan_fetches, 1);
+        assert_eq!(fetches.get(), scan_fetches);
+    }
+
+    #[test]
+    fn the_rewrite_matches_its_golden_file_and_leaves_no_fix() {
+        let input = std::fs::read_to_string(fixture("rewrite-template.yaml")).unwrap();
+        let (r, text) = rewritten("rewrite-template.yaml", &["--from", "eu-central-1"]);
+        golden("rewrite.golden.yaml", &text);
+        assert!(text.contains("# A service written for eu-central-1."));
+        assert!(text.contains("# basic logging"));
+        assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+        assert!(
+            r.after
+                .required_changes
+                .iter()
+                .all(|c| c.tier != remediation::Tier::Fix),
+            "{:?}",
+            r.after.required_changes
+        );
+        // The input is never modified.
+        let again = std::fs::read_to_string(fixture("rewrite-template.yaml")).unwrap();
+        assert_eq!(input, again);
+    }
+
+    #[test]
+    fn from_makes_the_source_region_a_fix_without_another_option() {
+        let region = |extra: &[&str]| {
+            let (r, text) = rewritten("rewrite-template.yaml", extra);
+            (r.applied.len(), text)
+        };
+        let (without, text) = region(&[]);
+        assert!(text.contains("DEPLOY_REGION: eu-central-1"), "{text}");
+        let (with, text) = region(&["--from", "eu-central-1"]);
+        assert!(
+            text.contains("DEPLOY_REGION: !Sub \"${AWS::Region}\""),
+            "{text}"
+        );
+        assert!(with > without);
+    }
+
+    #[test]
+    fn rewrite_passes_every_shared_option_to_the_scan() {
+        let r = rewrite_args(&[
+            "t.yaml",
+            "--out",
+            "o.yaml",
+            "--live",
+            "--profile",
+            "p",
+            "--role-arn",
+            "arn:aws-eusc:iam::111122223333:role/r",
+            "--to",
+            "eusc-de-east-1",
+            "--from",
+            "eu-west-1",
+            "--account",
+            "111122223333",
+            "--timeout",
+            "7",
+            "--fail-on",
+            "hazard",
+            "--pretty",
+        ]);
+        let s = rewrite_scan_args(&r, "x.yaml");
+        assert_eq!(s.path.as_deref(), Some("x.yaml"));
+        assert!(s.live && s.pretty && s.quiet && !s.all);
+        assert_eq!(s.profile.as_deref(), Some("p"));
+        assert_eq!(
+            s.role_arn.as_deref(),
+            Some("arn:aws-eusc:iam::111122223333:role/r")
+        );
+        assert_eq!(s.to, "eusc-de-east-1");
+        assert_eq!(s.from.as_deref(), Some("eu-west-1"));
+        assert_eq!(s.account.as_deref(), Some("111122223333"));
+        assert_eq!(s.timeout, 7);
+        assert_eq!(s.fail_on, Some(FailOn::Hazard));
+        assert!(s.out.is_none());
+    }
+
+    #[test]
+    fn rewrite_rejects_what_is_not_one_template_file() {
+        let dir = Scratch::new("rejects");
+        let out = dir.file("out.yaml");
+        let err = |input: &str| {
+            let args = rewrite_args(&[input, "--out", &out]);
+            rewrite_run(&args, &|_, t| Ok(offline(t)))
+                .err()
+                .unwrap()
+                .to_string()
+        };
+        for input in ["-", &dir.0.to_string_lossy(), &fixture("cdk.out")] {
+            let e = err(input);
+            assert!(e.contains("agent skill"), "{input}: {e}");
+        }
+        let plan = err(&fixture("tf-plan.json"));
+        assert!(
+            plan.contains("Terraform") && plan.contains("agent skill"),
+            "{plan}"
+        );
+        std::fs::write(
+            dir.file("macro.yaml"),
+            "Transform: MyMacro\nResources:\n  B:\n    Type: AWS::S3::Bucket\n",
+        )
+        .unwrap();
+        assert!(err(&dir.file("macro.yaml")).contains("macro MyMacro"));
+        assert!(!std::path::Path::new(&out).exists());
+    }
+
+    #[test]
+    fn rewrite_rejects_the_input_as_output_and_an_existing_output() {
+        let dir = Scratch::new("outputs");
+        let input = dir.file("t.yaml");
+        std::fs::write(&input, "Resources: {}\n").unwrap();
+        let check = |extra: &[&str]| {
+            let mut argv = vec![input.as_str(), "--out"];
+            argv.extend(extra);
+            check_rewrite_args(&rewrite_args(&argv))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(check(&[&input]).contains("different file"));
+        let existing = dir.file("existing.yaml");
+        std::fs::write(&existing, "x").unwrap();
+        assert!(check(&[&existing]).contains("--force"));
+        let forced = rewrite_args(&[&input, "--out", &existing, "--force"]);
+        assert!(check_rewrite_args(&forced).is_ok());
+    }
+
+    #[test]
+    fn the_rewrite_report_matches_its_schema_and_golden_file() {
+        let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
+        // The files of the test run sit in a scratch directory.
+        r.input = "template.yaml".into();
+        r.out = "template.esc.yaml".into();
+        let out = output::rewrite(&r);
+        let json = output::to_json(&out, true);
+        let schema = crate::report::tests::output_schema::<output::RewriteOut>();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut errors = Vec::new();
+        crate::report::tests::schema_errors(&value, &schema, &schema, "", &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        golden("rewrite-report.golden.json", &json);
+        assert!(!json.contains("null") && !json.contains("[]"), "{json}");
+        let compact = output::to_json(&out, false);
+        assert_eq!(compact.lines().count(), 1);
+        // One entry per decision and reason, not one per edit.
+        let skips: Vec<_> = out
+            .skipped
+            .iter()
+            .filter_map(|g| g.reason.as_deref())
+            .collect();
+        assert!(skips.contains(&"free text"), "{skips:?}");
+        assert!(
+            skips.iter().any(|s| s.contains("block scalar")),
+            "{skips:?}"
+        );
+        assert_eq!(out.summary.applied, r.applied.len());
+        assert_eq!(out.summary.skipped, r.skipped.len());
     }
 }

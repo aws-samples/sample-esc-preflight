@@ -14,6 +14,7 @@ mod provider;
 mod reader;
 mod remediation;
 mod report;
+mod rewrite;
 mod rules;
 mod sam;
 mod services;

@@ -1,0 +1,942 @@
+{
+  "$defs": {
+    "Cause": {
+      "description": "`ids` names what fired: hazard kinds, the depth kind, or the guide rule.",
+      "properties": {
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "$ref": "#/$defs/CauseType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "CauseType": {
+      "description": "What a required change comes from.",
+      "oneOf": [
+        {
+          "const": "availability",
+          "description": "The resource is not available in the target.",
+          "type": "string"
+        },
+        {
+          "const": "deviation",
+          "description": "The partition's user guide or another AWS page documents the feature as not\navailable.",
+          "type": "string"
+        },
+        {
+          "const": "dependency",
+          "description": "Something the resource needs stays outside the target (a dependency rule).",
+          "type": "string"
+        },
+        {
+          "const": "depth",
+          "description": "A property value the target does not offer.",
+          "type": "string"
+        },
+        {
+          "const": "hazard",
+          "description": "A hardcoded literal.",
+          "type": "string"
+        },
+        {
+          "const": "zones",
+          "description": "More zones than the target offers.",
+          "type": "string"
+        },
+        {
+          "const": "environment",
+          "description": "Values written for the input's own environment.",
+          "type": "string"
+        },
+        {
+          "const": "account",
+          "description": "The target account: Region opt-in, quotas, SCPs, public SSM parameters.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChangeGroup": {
+      "description": "One decision and the resources it applies to.",
+      "properties": {
+        "candidates": {
+          "description": "Values the target offers, for the owner to choose from.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cause": {
+          "$ref": "#/$defs/Cause"
+        },
+        "change": {
+          "type": "string"
+        },
+        "consequence": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decided_by": {
+          "$ref": "#/$defs/DecidedBy"
+        },
+        "doc": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "documented": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocumentedSentence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The documented sentence a deviation or dependency rests on, and its page."
+        },
+        "impact": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Impact"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For hardcoded literals: `breaks` when any literal of the change does."
+        },
+        "mitigations": {
+          "description": "Known ways around the gap, each from an AWS page.",
+          "items": {
+            "$ref": "#/$defs/Mitigation"
+          },
+          "type": "array"
+        },
+        "precondition": {
+          "description": "What must hold for a proposed change to be right.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "type": "array"
+        },
+        "tier": {
+          "$ref": "#/$defs/Tier"
+        }
+      },
+      "required": [
+        "tier",
+        "cause",
+        "decided_by",
+        "change"
+      ],
+      "type": "object"
+    },
+    "ComparedSchemas": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/SchemaRef"
+        },
+        "to": {
+          "$ref": "#/$defs/SchemaRef"
+        },
+        "types": {
+          "description": "Types whose schema both Regions gave.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "types",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "DecidedBy": {
+      "description": "The source that decided a finding.",
+      "oneOf": [
+        {
+          "const": "public",
+          "description": "The public availability data: the Builder Center capabilities API and the AWS\nKnowledge MCP server, or the AWS China sources.",
+          "type": "string"
+        },
+        {
+          "const": "live",
+          "description": "A read-only call to the target account.",
+          "type": "string"
+        },
+        {
+          "const": "guide",
+          "description": "A difference on the user guide of the target's partition.",
+          "type": "string"
+        },
+        {
+          "const": "schema",
+          "description": "The target's CloudFormation resource schema.",
+          "type": "string"
+        },
+        {
+          "const": "rule",
+          "description": "A rule of the bundled rules database with a quoted AWS source.",
+          "type": "string"
+        },
+        {
+          "const": "scanner",
+          "description": "The scanner itself, from the input and the bundled partition data.",
+          "type": "string"
+        }
+      ]
+    },
+    "DepthKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "instance-type",
+            "availability-zone",
+            "foundation-model",
+            "inference-profile",
+            "rds-engine-version",
+            "cache-engine-version",
+            "cache-node-type",
+            "neptune-engine-version",
+            "document-db-engine-version",
+            "redshift-node-type"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "rds-instance-class",
+          "description": "`engine class`: an RDS DB instance class orderable for the engine; live mode.",
+          "type": "string"
+        },
+        {
+          "const": "property",
+          "description": "A top-level resource property the target's CloudFormation schema lacks.",
+          "type": "string"
+        },
+        {
+          "const": "lambda-architecture",
+          "description": "`arm64` as a Lambda function's architecture: the public availability data's\nLambda feature \"Graviton (ARM) Support\" decides.",
+          "type": "string"
+        }
+      ]
+    },
+    "DocumentedSentence": {
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "url"
+      ],
+      "type": "object"
+    },
+    "EditGroup": {
+      "description": "One decision and the places it was applied to or skipped at.",
+      "properties": {
+        "cause": {
+          "$ref": "#/$defs/Cause"
+        },
+        "change": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why the edits were not made; absent for applied edits.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targets": {
+          "description": "For applied edits, `find` is the text that was replaced and `replace` what\nreplaced it.",
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cause",
+        "change",
+        "targets"
+      ],
+      "type": "object"
+    },
+    "Impact": {
+      "description": "What a hardcoded literal does when the input is deployed to the target.",
+      "oneOf": [
+        {
+          "const": "breaks",
+          "description": "It refers to another Region or partition, so the deployment fails or misbehaves.",
+          "type": "string"
+        },
+        {
+          "const": "portability",
+          "description": "It is right for the target, but ties the input to it.",
+          "type": "string"
+        }
+      ]
+    },
+    "InputEnvironment": {
+      "properties": {
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "literal_places": {
+          "description": "Property values written for this environment by synthesis or planning.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "region": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "zones_used": {
+          "description": "Distinct zones of the environment the input uses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "literal_places"
+      ],
+      "type": "object"
+    },
+    "InputKind": {
+      "description": "What produced the input; decides which replacement expression applies.",
+      "oneOf": [
+        {
+          "enum": [
+            "cloudformation",
+            "terraform-plan"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "cdk-assembly",
+          "description": "A CDK cloud assembly, or a template CDK synthesized: edits go to the CDK source.",
+          "type": "string"
+        },
+        {
+          "const": "sam",
+          "description": "An AWS SAM template.",
+          "type": "string"
+        }
+      ]
+    },
+    "Kind": {
+      "oneOf": [
+        {
+          "const": "substitute",
+          "description": "Another AWS service.",
+          "type": "string"
+        },
+        {
+          "const": "self-managed",
+          "description": "Open source or own code on AWS compute.",
+          "type": "string"
+        },
+        {
+          "const": "cross-partition",
+          "description": "The service in another partition; a sovereignty and compliance decision.",
+          "type": "string"
+        }
+      ]
+    },
+    "LiveSources": {
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "depth_probes": {
+          "items": {
+            "$ref": "#/$defs/DepthKind"
+          },
+          "type": "array"
+        },
+        "fetched_at": {
+          "description": "When the account was read. Scan and plan.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "read_only_access": {
+          "description": "The caller's role has ReadOnlyAccess (or AdministratorAccess) attached, so an\nAccessDenied from a service means the service is not offered.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "account_id"
+      ],
+      "type": "object"
+    },
+    "Mitigation": {
+      "description": "A mitigation as the report carries it.",
+      "properties": {
+        "doc": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "tradeoffs": {
+          "type": "string"
+        },
+        "validation": {
+          "$ref": "#/$defs/Validation"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "summary",
+        "tradeoffs",
+        "doc",
+        "validation"
+      ],
+      "type": "object"
+    },
+    "Mode": {
+      "description": "Live mode read the target account; public mode used public data only.",
+      "enum": [
+        "public",
+        "live"
+      ],
+      "type": "string"
+    },
+    "Outcome": {
+      "description": "What `--fail-on` decides, per category, from the summary.",
+      "properties": {
+        "blocker": {
+          "description": "Not available, a depth value the target does not offer, a feature the ESC\nUser Guide or another AWS page documents as not available, or an account check\nthat fails.",
+          "type": "boolean"
+        },
+        "disputed": {
+          "description": "A disputed or cannot-assess finding, or a guide conflict.",
+          "type": "boolean"
+        },
+        "hazard": {
+          "description": "A hardcoded literal, an environment literal or a documented dependency.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "blocker",
+        "hazard",
+        "disputed"
+      ],
+      "type": "object"
+    },
+    "Place": {
+      "description": "One value to change: `find` in the value at `path`, replaced by `replace`.",
+      "properties": {
+        "find": {
+          "description": "The literal; absent for a property that is set at all.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Property path: `Properties.` first for CloudFormation, `values.` (the plan\nattribute path) for Terraform.",
+          "type": "string"
+        },
+        "replace": {
+          "description": "The expression for the input's kind (see `run.input_kind`); absent where the\nowner decides or chooses among `candidates`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "within": {
+          "description": "The whole value `find` sits in, cut at 200 characters, to locate it in source;\nfor proposals and flags.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "PublicSources": {
+      "properties": {
+        "products_url": {
+          "description": "Where product and roadmap states came from: the capabilities API, with the\nKnowledge MCP server for the not-expanding state. Null for China, which\npublishes none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "services_url": {
+          "description": "Where services and APIs came from: the AWS Knowledge MCP server, or the AWS SDK\nendpoint data for China.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "types_urls": {
+          "description": "Where the CloudFormation types and config values came from: the Builder Center\ncapabilities API, the Knowledge MCP server when the API failed, or a China\nRegion's schema bundle.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RewriteSummary": {
+      "properties": {
+        "applied": {
+          "description": "Edits made.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "needs_decision": {
+          "description": "Changes of the new template that need a decision.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "Edits not made.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "applied",
+        "skipped",
+        "needs_decision"
+      ],
+      "type": "object"
+    },
+    "Roadmap": {
+      "description": "The product's state in the target region, when it is not available there.",
+      "properties": {
+        "launch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "product": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/State"
+        }
+      },
+      "required": [
+        "product",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Run": {
+      "description": "What ran, on what, against what.",
+      "properties": {
+        "crosses_partition": {
+          "description": "The move goes to another partition. Plan; null when the source is unknown.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "input_environments": {
+          "description": "Where the input was synthesized (CDK) or planned (Terraform). Scan.",
+          "items": {
+            "$ref": "#/$defs/InputEnvironment"
+          },
+          "type": "array"
+        },
+        "input_kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InputKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What produced the input; picks the `replace` expression. Scan and plan."
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "source_region": {
+          "description": "The Region the workload runs in today. Plan and compare; for plan, null when\nneither the input nor `--from` names one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_account": {
+          "description": "The account the input moves to, when `--account` is given.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_region": {
+          "type": "string"
+        },
+        "tool_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_version",
+        "mode",
+        "target_region"
+      ],
+      "type": "object"
+    },
+    "SchemaRef": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SchemaSource"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "SchemaSource": {
+      "oneOf": [
+        {
+          "const": "bundle",
+          "description": "The Region's public schema bundle.",
+          "type": "string"
+        },
+        {
+          "const": "live",
+          "description": "`cloudformation:DescribeType` in the target account.",
+          "type": "string"
+        }
+      ]
+    },
+    "SchemaSources": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SchemaSource"
+        },
+        "types": {
+          "description": "Resource types whose schema was read.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "The bundle read, for `bundle`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "types"
+      ],
+      "type": "object"
+    },
+    "Sources": {
+      "description": "Where the data came from, and when.",
+      "properties": {
+        "compared_schemas": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparedSchemas"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The schemas whose properties were compared. Compare; null when properties were\nnot compared."
+        },
+        "fetched_at": {
+          "description": "When the public data was fetched; `live.fetched_at` is when the account was read.",
+          "type": "string"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveSources"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "partition_data": {
+          "description": "botocore release of the bundled partition data. Scan and plan.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "public": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicSources"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The public availability data; null when none covers the target, so live mode\ndecides alone."
+        },
+        "schemas": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchemaSources"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The target's CloudFormation resource schemas the property checks read. Scan and\nplan; null when none were read."
+        },
+        "terraform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerraformProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "user_guide_url": {
+          "description": "The user guide's table of contents, when the target's partition has one (ESC,\nAWS China, AWS GovCloud (US)).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fetched_at"
+      ],
+      "type": "object"
+    },
+    "State": {
+      "enum": [
+        "available",
+        "planned",
+        "planning",
+        "not-expanding",
+        "not-available"
+      ],
+      "type": "string"
+    },
+    "Target": {
+      "description": "A resource a change applies to, and where in it.",
+      "properties": {
+        "cdk_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logical_id": {
+          "description": "The logical id, Terraform address, `Outputs/<name>`, `Globals/<section>`,\n`Parameters/<name>`, or `*` for the whole input.",
+          "type": "string"
+        },
+        "places": {
+          "items": {
+            "$ref": "#/$defs/Place"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "description": "Why the change exists, where `places` and the group do not say it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_type": {
+          "description": "The resource type, for changes that are not about a hardcoded literal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "roadmap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Roadmap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The product's state in the target, for a resource that is not available."
+        }
+      },
+      "required": [
+        "logical_id"
+      ],
+      "type": "object"
+    },
+    "TerraformProvenance": {
+      "properties": {
+        "aws_provider_version": {
+          "type": "string"
+        },
+        "awscc_provider_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "aws_provider_version",
+        "awscc_provider_version"
+      ],
+      "type": "object"
+    },
+    "Tier": {
+      "enum": [
+        "fix",
+        "propose",
+        "flag"
+      ],
+      "type": "string"
+    },
+    "Validation": {
+      "oneOf": [
+        {
+          "const": "documented",
+          "description": "An AWS page describes it.",
+          "type": "string"
+        },
+        {
+          "const": "field-proven",
+          "description": "Deployed and tested by someone who reported it, in addition.",
+          "type": "string"
+        },
+        {
+          "const": "deprecated",
+          "description": "No longer needed or no longer right, kept for the record; never reported.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "applied": {
+      "description": "The edits that were made, one entry per decision.",
+      "items": {
+        "$ref": "#/$defs/EditGroup"
+      },
+      "type": "array"
+    },
+    "input": {
+      "description": "The template that was read.",
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/$defs/Outcome",
+      "description": "What `--fail-on` decides, from the scan of the new template."
+    },
+    "output": {
+      "description": "The new template that was written.",
+      "type": "string"
+    },
+    "required_changes": {
+      "description": "What the new template still needs: the `propose` and `flag` changes of its scan,\nfor the esc-preflight agent skill.",
+      "items": {
+        "$ref": "#/$defs/ChangeGroup"
+      },
+      "type": "array"
+    },
+    "run": {
+      "$ref": "#/$defs/Run"
+    },
+    "schema_version": {
+      "const": 2,
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "skipped": {
+      "description": "The edits that were not made, one entry per decision and reason.",
+      "items": {
+        "$ref": "#/$defs/EditGroup"
+      },
+      "type": "array"
+    },
+    "sources": {
+      "$ref": "#/$defs/Sources",
+      "description": "The sources of the scan of the input; the scan of the new version reuses them."
+    },
+    "summary": {
+      "$ref": "#/$defs/RewriteSummary"
+    }
+  },
+  "required": [
+    "schema_version",
+    "run",
+    "sources",
+    "input",
+    "output",
+    "summary",
+    "outcome"
+  ],
+  "title": "RewriteOut",
+  "type": "object"
+}
