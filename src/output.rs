@@ -40,7 +40,8 @@ pub fn to_json(v: &impl Serialize, pretty: bool) -> String {
 }
 
 /// Live mode read the target account; public mode used public data only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
     Public,
@@ -48,7 +49,8 @@ pub enum Mode {
 }
 
 /// What ran, on what, against what.
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Run {
     pub tool_version: String,
     pub mode: Mode,
@@ -71,7 +73,8 @@ pub struct Run {
     pub input_environments: Vec<InputEnvironment>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct InputEnvironment {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
@@ -85,7 +88,8 @@ pub struct InputEnvironment {
 }
 
 /// Where the data came from, and when.
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Sources {
     /// When the public data was fetched; `live.fetched_at` is when the account was read.
     pub fetched_at: String,
@@ -114,7 +118,8 @@ pub struct Sources {
     pub compared_schemas: Option<ComparedSchemas>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PublicSources {
     /// Where services and APIs came from: the AWS Knowledge MCP server, or the AWS SDK
     /// endpoint data for China.
@@ -132,7 +137,8 @@ pub struct PublicSources {
     pub products_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct LiveSources {
     pub account_id: String,
     /// When the account was read. Scan and plan.
@@ -157,7 +163,8 @@ impl From<&LiveProvenance> for LiveSources {
     }
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SchemaSources {
     pub source: SchemaSource,
     /// The bundle read, for `bundle`.
@@ -167,7 +174,8 @@ pub struct SchemaSources {
     pub types: usize,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ComparedSchemas {
     /// Types whose schema both Regions gave.
     pub types: usize,
@@ -175,7 +183,8 @@ pub struct ComparedSchemas {
     pub to: SchemaRef,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SchemaRef {
     pub source: SchemaSource,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -184,9 +193,10 @@ pub struct SchemaRef {
 
 // ---------------------------------------------------------------- scan
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Scan {
-    #[schemars(extend("const" = 2))]
+    #[cfg_attr(test, schemars(extend("const" = 2)))]
     pub schema_version: u32,
     pub run: Run,
     pub sources: Sources,
@@ -220,7 +230,8 @@ pub struct Scan {
     pub warnings: Vec<Warning<WarningCode>>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ScanFinding {
     pub logical_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,7 +256,8 @@ pub struct ScanFinding {
     pub depth: Vec<DepthOut>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct DepthOut {
     pub kind: crate::depth::DepthKind,
     /// Property path: `Properties.` first for CloudFormation, `values.` (the plan
@@ -260,7 +272,8 @@ pub struct DepthOut {
     pub source: Option<crate::depth::DepthSource>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Caveat {
     pub logical_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -278,7 +291,8 @@ pub struct Caveat {
 }
 
 /// One decision and the resources it applies to.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ChangeGroup {
     pub tier: Tier,
     pub cause: Cause,
@@ -307,14 +321,16 @@ pub struct ChangeGroup {
     pub targets: Vec<Target>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct DocumentedSentence {
     pub text: String,
     pub url: String,
 }
 
 /// A resource a change applies to, and where in it.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Target {
     /// The logical id, Terraform address, `Outputs/<name>`, `Globals/<section>`,
     /// `Parameters/<name>`, or `*` for the whole input.
@@ -335,7 +351,8 @@ pub struct Target {
 }
 
 /// One value to change: `find` in the value at `path`, replaced by `replace`.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Place {
     /// Property path: `Properties.` first for CloudFormation, `values.` (the plan
     /// attribute path) for Terraform.
@@ -454,18 +471,16 @@ fn sources(r: &Report) -> Sources {
 }
 
 /// A finding that says nothing beyond its type and id: available, no divergence, and
-/// every depth value offered.
+/// no depth value.
 fn plain(f: &Finding) -> bool {
-    f.verdict == Verdict::Available
-        && !f.divergence
-        && f.depth.iter().all(|d| d.offered == Some(true))
+    f.verdict == Verdict::Available && !f.divergence && f.depth.is_empty()
 }
 
 fn findings(r: &Report) -> (Vec<ScanFinding>, BTreeMap<String, Vec<String>>) {
     let mut available: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut out = Vec::new();
     for f in &r.findings {
-        if plain(f) && f.depth.is_empty() {
+        if plain(f) {
             available
                 .entry(f.resource_type.clone())
                 .or_default()
@@ -630,9 +645,10 @@ fn target(c: &RequiredChange, kind: InputKind) -> Target {
 
 // ---------------------------------------------------------------- plan
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PlanOut {
-    #[schemars(extend("const" = 2))]
+    #[cfg_attr(test, schemars(extend("const" = 2)))]
     pub schema_version: u32,
     pub run: Run,
     /// The sources of the scan the plan ran: `blocked` depends on them.
@@ -647,7 +663,8 @@ pub struct PlanOut {
     pub warnings: Vec<Warning<PlanWarningCode>>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PlanResource {
     pub logical_id: String,
     pub resource_type: String,
@@ -717,9 +734,10 @@ pub fn plan(p: &Plan, r: &Report) -> PlanOut {
 
 // ---------------------------------------------------------------- compare
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CompareOut {
-    #[schemars(extend("const" = 2))]
+    #[cfg_attr(test, schemars(extend("const" = 2)))]
     pub schema_version: u32,
     pub run: Run,
     pub sources: Sources,
@@ -743,7 +761,8 @@ pub struct CompareOut {
     pub warnings: Vec<Warning<CompareWarningCode>>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ProductGroup {
     /// The state in the target; null when the target does not list the products.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -755,7 +774,8 @@ pub struct ProductGroup {
     pub names: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct TypeGroup {
     /// The product the types belong to, as the source Region lists it; null for types
     /// without a known product.
@@ -770,7 +790,8 @@ pub struct TypeGroup {
     pub types: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConfigOut {
     pub resource_type: String,
     pub property: String,
@@ -970,6 +991,19 @@ mod tests {
                 Vec::new(),
             )],
         }
+    }
+
+    #[test]
+    fn a_launch_quarter_from_upstream_prints_no_escape_in_compare() {
+        let mut c = comparison();
+        c.products[1].to_launch = Some("2027 Q1\u{1b}]0;x\u{7}".into());
+        let t = crate::summary::compare_summary(
+            &c,
+            crate::tui::Style::default(),
+            &crate::tui::Run::default(),
+        );
+        assert!(t.contains("planned 2027 Q1?]0;x?"), "{t}");
+        assert!(!t.contains('\u{1b}') && !t.contains('\u{7}'), "{t}");
     }
 
     #[test]

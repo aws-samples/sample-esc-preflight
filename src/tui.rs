@@ -540,12 +540,25 @@ pub fn note(msg: &str) {
     } else {
         ""
     };
-    let _ = writeln!(e, "{clear}{msg}");
+    let _ = writeln!(e, "{clear}{}", note_text(msg));
+}
+
+/// Notes carry server and error text, which must not reach the terminal as escapes.
+fn note_text(msg: &str) -> String {
+    crate::report::clean(msg)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_note_prints_no_escape_from_the_server() {
+        assert_eq!(
+            note_text("esc-preflight: HTTP 500 \u{1b}]0;x\u{7}\u{202e}; retrying"),
+            "esc-preflight: HTTP 500 ?]0;x??; retrying"
+        );
+    }
 
     fn plain() -> Style {
         Style {

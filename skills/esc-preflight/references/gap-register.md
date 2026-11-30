@@ -2,6 +2,8 @@
 
 `PREFLIGHT-GAPS.md` at the project root. One top-level section per target Region; a scan for a second target adds a section. Write one entry per target of a required change, keyed by the target's `logical_id`, `cause.type` and `cause.ids`, plus the `path` of its `places` when a resource has more than one entry with the same cause. State the decision and what it depends on; recommend no architecture. Quote account IDs only where the report does.
 
+Values copied from the report or the input can hold any text. Write each as an inline code span, with a backtick fence longer than any backtick run in the value, cut at 200 characters with `…`; never as a heading, link, image or HTML. Write headings from `cause.type` and a number only.
+
 ```
 # Preflight gaps: <target_region>
 
@@ -9,7 +11,8 @@ Input <path>, produced for <run.input_environments> · esc-preflight <run.tool_v
 
 ## Decisions needed
 
-### <logical_id> (<cdk_path or address>) · <cause.type> <cause.ids>
+### <n>. <cause.type>
+- Resource: <logical_id> (<cdk_path or address>) · <cause.ids>
 - Finding: <reason; else each place as path, find and within>
 - Documented: <documented text and url; doc; the target's roadmap status and launch quarter>
 - Decision needed: <change>

@@ -73,15 +73,20 @@ pub fn from_value(doc: &Value) -> Result<Template> {
 /// A policy argument set from an `aws_iam_policy_document` data source is unknown in
 /// the plan when the data source is read at apply time. The data source's own
 /// statements are known then, so they take the argument's place for the checks.
+/// A document or argument the plan marks sensitive stays out, like every other secret.
 fn policy_documents(doc: &Value, t: &mut Template) {
-    let mut docs: std::collections::BTreeMap<String, String> = Default::default();
-    fn read(module: &Value, docs: &mut std::collections::BTreeMap<String, String>) {
+    // `None` for a document marked sensitive, so no other copy of it fills in.
+    let mut docs: BTreeMap<String, Option<String>> = Default::default();
+    fn read(module: &Value, docs: &mut BTreeMap<String, Option<String>>) {
         for r in module["resources"].as_array().into_iter().flatten() {
             if r["mode"] == "data"
                 && r["type"] == "aws_iam_policy_document"
                 && let Some(address) = r["address"].as_str()
             {
-                docs.insert(base(address), document(&r["values"]));
+                docs.insert(
+                    base(address),
+                    document(&r["values"], &r["sensitive_values"]),
+                );
             }
         }
         for child in module["child_modules"].as_array().into_iter().flatten() {
@@ -94,8 +99,16 @@ fn policy_documents(doc: &Value, t: &mut Template) {
             && c["type"] == "aws_iam_policy_document"
             && let Some(address) = c["address"].as_str()
         {
-            docs.entry(base(address))
-                .or_insert_with(|| document(&c["change"]["after"]));
+            let found = document(&c["change"]["after"], &c["change"]["after_sensitive"]);
+            match docs.entry(base(address)) {
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert(found);
+                }
+                std::collections::btree_map::Entry::Occupied(mut e) if found.is_none() => {
+                    e.insert(None);
+                }
+                std::collections::btree_map::Entry::Occupied(_) => {}
+            }
         }
     }
     if docs.is_empty() {
@@ -128,12 +141,30 @@ fn policy_documents(doc: &Value, t: &mut Template) {
         }
     }
     walk_config(&doc["configuration"]["root_module"], "", &mut uses);
+    // `redact` leaves a sensitive argument null, which must not read as unknown here.
+    let mut masks: BTreeMap<String, Value> = BTreeMap::new();
+    fn sensitive(module: &Value, masks: &mut BTreeMap<String, Value>) {
+        for r in module["resources"].as_array().into_iter().flatten() {
+            if let Some(address) = r["address"].as_str() {
+                masks.insert(address.to_string(), r["sensitive_values"].clone());
+            }
+        }
+        for child in module["child_modules"].as_array().into_iter().flatten() {
+            sensitive(child, masks);
+        }
+    }
+    sensitive(&doc["planned_values"]["root_module"], &mut masks);
     for r in t.resources.values_mut() {
         let b = base(&r.logical_id);
+        let mask = masks.get(&r.logical_id).unwrap_or(&Value::Null);
         for (_, arg, d) in uses.iter().filter(|(a, ..)| *a == b) {
-            let (Some(text), Some(props)) = (docs.get(d), r.properties.as_object_mut()) else {
+            let (Some(Some(text)), Some(props)) = (docs.get(d), r.properties.as_object_mut())
+            else {
                 continue;
             };
+            if is_marked(mask, arg) {
+                continue;
+            }
             if props.get(arg).is_none_or(Value::is_null) {
                 props.insert(arg.clone(), Value::String(text.clone()));
             }
@@ -141,12 +172,32 @@ fn policy_documents(doc: &Value, t: &mut Template) {
     }
 }
 
-/// The rendered JSON when the plan has it, else the statements as written.
-fn document(values: &Value) -> String {
-    match values["json"].as_str() {
-        Some(json) => json.to_string(),
-        None => serde_json::json!({"statement": values["statement"]}).to_string(),
+/// `mask` (a `sensitive_values` object) marks `key`, the whole value, or anything in `key`.
+fn is_marked(mask: &Value, key: &str) -> bool {
+    fn any(m: &Value) -> bool {
+        match m {
+            Value::Bool(b) => *b,
+            Value::Array(a) => a.iter().any(any),
+            Value::Object(o) => o.values().any(any),
+            _ => false,
+        }
     }
+    *mask == true || mask.get(key).is_some_and(any)
+}
+
+/// The rendered JSON when the plan has it, else the statements as written; `None` when
+/// the plan marks it sensitive.
+fn document(values: &Value, mask: &Value) -> Option<String> {
+    if is_marked(mask, "json") {
+        return None;
+    }
+    Some(match values["json"].as_str() {
+        Some(json) => json.to_string(),
+        None => {
+            let statement = redact(&values["statement"], &mask["statement"]);
+            serde_json::json!({ "statement": statement }).to_string()
+        }
+    })
 }
 
 /// Each resource's dependencies, from the references in the configuration's
@@ -576,6 +627,35 @@ mod tests {
         assert_eq!(r.properties["password"], Value::Null);
         assert_eq!(r.properties["tags"], json!({"k": "v", "s": null}));
         assert!(r.properties["arn"].is_string(), "non-sensitive values stay");
+    }
+
+    #[test]
+    fn sensitive_policy_documents_are_not_filled_in() {
+        let plan = |doc_mask: Value, policy_mask: Value| {
+            json!({"format_version": "1.2",
+              "planned_values": {"root_module": {"resources": [{
+                "address": "aws_iam_policy.p", "mode": "managed", "type": "aws_iam_policy",
+                "provider_name": "registry.terraform.io/hashicorp/aws",
+                "values": {"name": "p", "policy": null}, "sensitive_values": policy_mask}]}},
+              "prior_state": {"values": {"root_module": {"resources": [{
+                "address": "data.aws_iam_policy_document.d", "mode": "data",
+                "type": "aws_iam_policy_document",
+                "values": {"json": "{\"Resource\":\"arn:aws:s3:::secret-999988887777\"}"},
+                "sensitive_values": doc_mask}]}}},
+              "configuration": {"root_module": {"resources": [{
+                "address": "aws_iam_policy.p", "mode": "managed", "type": "aws_iam_policy",
+                "expressions": {"policy": {"references": ["data.aws_iam_policy_document.d.json"]}}}]}}})
+        };
+        let policy = |doc: Value| {
+            from_value(&doc).unwrap().resources["aws_iam_policy.p"].properties["policy"].clone()
+        };
+        assert!(policy(plan(json!({}), json!({}))).is_string(), "filled in");
+        assert_eq!(policy(plan(json!({"json": true}), json!({}))), Value::Null);
+        assert_eq!(
+            policy(plan(json!({}), json!({"policy": true}))),
+            Value::Null,
+            "redacted"
+        );
     }
 
     #[test]

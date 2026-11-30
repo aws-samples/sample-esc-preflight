@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum SourceFormat {
     #[default]
@@ -14,7 +15,8 @@ pub enum SourceFormat {
 }
 
 /// What produced the input; decides which replacement expression applies.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum InputKind {
     /// A CDK cloud assembly, or a template CDK synthesized: edits go to the CDK source.
@@ -38,9 +40,8 @@ pub enum Origin {
 /// Where the input was synthesized (CDK) or planned (Terraform). Values written for
 /// this environment are not hardcoded by hand; they change when the input is
 /// produced for the target instead.
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct DeployEnv {
     pub region: Option<String>,
     pub account: Option<String>,
@@ -76,7 +77,8 @@ impl Resource {
 }
 
 /// A Terraform resource of a provider other than aws or awscc.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct OutOfScope {
     pub address: String,
     pub resource_type: String,
@@ -84,7 +86,8 @@ pub struct OutOfScope {
 }
 
 /// The source that decided a finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum DecidedBy {
     /// The public availability data: the Builder Center capabilities API and the AWS

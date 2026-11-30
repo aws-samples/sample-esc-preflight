@@ -77,10 +77,23 @@ fn locate(client: &Client, provider: &str, path: &str) -> Result<(String, String
         .as_str()
         .ok_or_else(|| ScanError::DataSource(format!("{reg}: no version")))?
         .to_string();
-    let url = format!(
-        "https://raw.githubusercontent.com/hashicorp/terraform-provider-{provider}/v{version}/{path}"
-    );
+    let url = release_url(provider, &version, path).ok_or_else(|| {
+        let shown: String = version.chars().take(40).collect();
+        ScanError::DataSource(format!("{reg}: unexpected version {shown:?}"))
+    })?;
     Ok((version, url))
+}
+
+/// The file of a provider release, for a version such as `6.19.0` or `6.0.0-beta1`. A
+/// version is a path segment of the URL, so anything else, a `/` or `..` that would lead
+/// to another repository, is refused.
+fn release_url(provider: &str, version: &str, path: &str) -> Option<String> {
+    let re = Regex::new(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$").expect("valid pattern");
+    re.is_match(version).then(|| {
+        format!(
+            "https://raw.githubusercontent.com/hashicorp/terraform-provider-{provider}/v{version}/{path}"
+        )
+    })
 }
 
 pub fn parse(aws_version: &str, names: &str, awscc_version: &str, schemas: &str) -> Result<TfMaps> {
@@ -213,6 +226,28 @@ pub(crate) mod tests {
             "aws_cloudwatch_"
         );
         assert_eq!(strip_lookaheads("a(vpc(?!_ipam)|b)"), "a(vpc|b)");
+    }
+
+    #[test]
+    fn only_release_versions_build_a_url() {
+        assert_eq!(
+            release_url("aws", "6.19.0", "names/data/names_data.hcl").as_deref(),
+            Some(
+                "https://raw.githubusercontent.com/hashicorp/terraform-provider-aws/v6.19.0/names/data/names_data.hcl"
+            )
+        );
+        assert!(release_url("aws", "6.0.0-beta1", "x").is_some());
+        for bad in [
+            "1/../../../evil/repo/main",
+            "6.19.0/../../x",
+            "6.19",
+            "6.19.0\n",
+            "latest",
+            "6.19.0-a/b",
+            "",
+        ] {
+            assert!(release_url("aws", bad, "x").is_none(), "{bad:?}");
+        }
     }
 
     #[test]

@@ -114,7 +114,7 @@ pub struct Page {
     pub type_prefixes: Vec<String>,
     /// The documented differences, one entry per list item.
     pub differences: Vec<String>,
-    /// The whole differences section as plain text, for rule matching.
+    /// The whole differences section as plain text; a page without one is a layout check.
     pub text: String,
     /// The "Region availability" section as plain text; empty when the page has none.
     pub regions: String,
@@ -152,24 +152,7 @@ impl GuideData {
     /// Resource-type prefixes of pages mapped by type (DocumentDB, Neptune) whose pages
     /// list Region availability, none of them with `region`.
     pub fn absent_types_from(&self, region: &str) -> Vec<&str> {
-        let listed = |p: &&Page| !p.regions.is_empty();
-        let present: BTreeSet<&str> = self
-            .pages
-            .iter()
-            .filter(listed)
-            .filter(|p| p.regions.contains(region))
-            .flat_map(|p| p.type_prefixes.iter().map(String::as_str))
-            .collect();
-        let mut absent: Vec<&str> = self
-            .pages
-            .iter()
-            .filter(listed)
-            .flat_map(|p| p.type_prefixes.iter().map(String::as_str))
-            .filter(|t| !present.contains(t))
-            .collect();
-        absent.sort_unstable();
-        absent.dedup();
-        absent
+        self.absent(region, |p| &p.type_prefixes)
     }
 
     /// Endpoint prefixes of services a page lists as available in `region`.
@@ -184,20 +167,19 @@ impl GuideData {
     /// Endpoint prefixes of services whose pages list Region availability, none of
     /// them with `region`, named by its description (`China (Beijing)`).
     pub fn absent_from(&self, region: &str) -> Vec<&str> {
-        let listed = |p: &&Page| !p.regions.is_empty();
-        let present: Vec<&str> = self
-            .pages
-            .iter()
-            .filter(listed)
+        self.absent(region, |p| &p.services)
+    }
+
+    /// The `keys` of pages that list Region availability, none of them with `region`.
+    fn absent<'a>(&'a self, region: &str, keys: fn(&Page) -> &Vec<String>) -> Vec<&'a str> {
+        let listed = || self.pages.iter().filter(|p| !p.regions.is_empty());
+        let present: BTreeSet<&str> = listed()
             .filter(|p| p.regions.contains(region))
-            .flat_map(|p| p.services.iter().map(String::as_str))
+            .flat_map(|p| keys(p).iter().map(String::as_str))
             .collect();
-        let mut absent: Vec<&str> = self
-            .pages
-            .iter()
-            .filter(listed)
-            .flat_map(|p| p.services.iter().map(String::as_str))
-            .filter(|s| !present.contains(s))
+        let mut absent: Vec<&str> = listed()
+            .flat_map(|p| keys(p).iter().map(String::as_str))
+            .filter(|k| !present.contains(k))
             .collect();
         absent.sort_unstable();
         absent.dedup();
@@ -276,7 +258,19 @@ pub fn fetch(client: &Client, guide: &'static Guide, want: Option<&Want>) -> Res
     Ok(GuideData { toc_url, ..data })
 }
 
-/// `(slug, title)` of every page under the guide's Services node.
+/// More service pages than this in a table of contents is not a guide layout: the
+/// largest real one has 170.
+const MAX_TOC_PAGES: usize = 500;
+
+/// A page name that is one plain path segment: it is appended to the guide's URL, and
+/// `/`, `.` segments, `?`, `#`, `%` and `\` would lead the request elsewhere.
+fn valid_slug(s: &str) -> bool {
+    s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// `(slug, title)` of every page under the guide's Services node, each page once.
 fn service_pages(toc_json: &str, guide: &Guide) -> Result<Vec<(String, String)>> {
     let bad = |w: &str| ScanError::DataSource(format!("{} table of contents: {w}", guide.name));
     let v: Value = serde_json::from_str(toc_json).map_err(|e| bad(&e.to_string()))?;
@@ -285,13 +279,30 @@ fn service_pages(toc_json: &str, guide: &Guide) -> Result<Vec<(String, String)>>
         .and_then(|c| c.iter().find(|n| n["href"] == guide.services_node))
         .and_then(|n| n["contents"].as_array())
         .ok_or_else(|| bad("no Services node"))?;
-    Ok(services
-        .iter()
-        .filter_map(|n| {
-            let slug = n["href"].as_str()?.strip_suffix(".html")?;
-            Some((slug.to_string(), n["title"].as_str()?.to_string()))
-        })
-        .collect())
+    if services.len() > MAX_TOC_PAGES {
+        return Err(bad(&format!(
+            "{} entries under the Services node, expected at most {MAX_TOC_PAGES}",
+            services.len()
+        )));
+    }
+    let mut seen = BTreeSet::new();
+    let mut pages = Vec::new();
+    for n in services {
+        let Some(slug) = n["href"].as_str().and_then(|h| h.strip_suffix(".html")) else {
+            continue;
+        };
+        let Some(title) = n["title"].as_str() else {
+            continue;
+        };
+        if !valid_slug(slug) {
+            let shown: String = slug.chars().take(40).collect();
+            return Err(bad(&format!("page name {shown:?} is not a plain name")));
+        }
+        if seen.insert(slug) {
+            pages.push((slug.to_string(), title.to_string()));
+        }
+    }
+    Ok(pages)
 }
 
 /// Builds the guide data from fetched pages. Minimum counts are checked by `fetch`.
@@ -345,18 +356,29 @@ fn table(guide: &Guide) -> BTreeMap<String, Mapping> {
         .pages
 }
 
+/// The HTML after the first `<h2>` whose heading, up to the next `</h2>`, contains
+/// `heading`, up to the next `<h2>`. One forward pass: a run of `<h2` with no `</h2>`
+/// between them shares one heading text, so only its first `<h2` is tested, and a page
+/// of nothing but `<h2` cannot take quadratic time.
+fn h2_body<'a>(html: &'a str, heading: &str) -> Option<&'a str> {
+    let mut at = 0;
+    while let Some(open) = html[at..].find("<h2") {
+        let open = at + open;
+        let close = open + html[open..].find("</h2>")?;
+        if html[open..close].contains(heading) {
+            let body = &html[close + 5..];
+            return Some(&body[..body.find("<h2").unwrap_or(body.len())]);
+        }
+        at = close + 5;
+    }
+    None
+}
+
 /// The plain text of the `<h2>` section whose heading contains `heading`.
 fn section(html: &str, heading: &str) -> String {
-    let Some(start) = html.match_indices("<h2").map(|(i, _)| i).find(|&i| {
-        html[i..]
-            .split_once("</h2>")
-            .is_some_and(|(h, _)| h.contains(heading))
-    }) else {
+    let Some(body) = h2_body(html, heading) else {
         return String::new();
     };
-    let body = &html[start..];
-    let body = &body[body.find("</h2>").map_or(0, |i| i + 5)..];
-    let body = &body[..body.find("<h2").unwrap_or(body.len())];
     let mut text = String::new();
     for (i, chunk) in body.split('<').enumerate() {
         let raw = if i == 0 {
@@ -388,19 +410,13 @@ pub(crate) fn unmapped(g: &GuideData) -> Vec<&str> {
 /// carries it; then the paragraphs and table rows outside lists, which some pages use
 /// to state differences.
 fn differences(html: &str) -> (String, Vec<String>) {
-    let Some(start) = html.match_indices("<h2").map(|(i, _)| i).find(|&i| {
-        html[i..]
-            .split_once("</h2>")
-            .is_some_and(|(h, _)| h.contains("differ"))
-    }) else {
+    let Some(body) = h2_body(html, "differ") else {
         return (String::new(), Vec::new());
     };
-    let body = &html[start..];
-    let body = &body[body.find("</h2>").map_or(0, |i| i + 5)..];
-    let body = &body[..body.find("<h2").unwrap_or(body.len())];
 
     let (mut items, mut text, mut cur, mut heading) =
         (Vec::new(), String::new(), String::new(), String::new());
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     let (mut depth, mut in_heading, mut first_nested) = (0usize, false, false);
     // Paragraphs and table rows outside lists.
     let (mut loose, mut block): (Vec<String>, Option<(String, String)>) = (Vec::new(), None);
@@ -430,20 +446,21 @@ fn differences(html: &str) -> (String, Vec<String>) {
                 };
             }
             ("li", false) if depth > 1 => {
-                let t = cur.trim_end();
-                let sep = if first_nested && !t.ends_with(':') {
+                cur.truncate(cur.trim_end().len());
+                let sep = if first_nested && !cur.ends_with(':') {
                     ": "
                 } else if first_nested {
                     " "
                 } else {
                     "; "
                 };
-                cur = format!("{t}{sep}");
+                cur.push_str(sep);
                 first_nested = false;
             }
             ("li", true) if depth == 1 => {
                 let item = squash(&cur);
                 if !item.is_empty() && !item.ends_with(':') {
+                    seen.insert(item.clone());
                     items.push(item);
                 }
                 cur.clear();
@@ -475,7 +492,7 @@ fn differences(html: &str) -> (String, Vec<String>) {
                     } else {
                         format!("{heading}: {b}")
                     };
-                    if !items.contains(&item) {
+                    if !seen.contains(&item) {
                         loose.push(item);
                     }
                 }
@@ -644,6 +661,115 @@ pub(crate) mod tests {
         }
         assert_eq!(for_partition("aws-cn").map(|g| g.name), Some(CHINA.name));
         assert!(for_partition("aws").is_none());
+    }
+
+    /// The first version of `h2_body`, which rescans the page from every `<h2`.
+    fn h2_body_rescanning<'a>(html: &'a str, heading: &str) -> Option<&'a str> {
+        let start = html.match_indices("<h2").map(|(i, _)| i).find(|&i| {
+            html[i..]
+                .split_once("</h2>")
+                .is_some_and(|(h, _)| h.contains(heading))
+        })?;
+        let body = &html[start..];
+        let body = &body[body.find("</h2>").map_or(0, |i| i + 5)..];
+        Some(&body[..body.find("<h2").unwrap_or(body.len())])
+    }
+
+    #[test]
+    fn the_linear_section_search_selects_what_the_rescanning_one_did() {
+        let parts = ["<h2", "</h2>", "<h2>", "differ", "x", "<p>", "</h2"];
+        let mut seqs: Vec<Vec<usize>> = vec![vec![]];
+        let mut checked = 0;
+        for _ in 0..6 {
+            seqs = seqs
+                .iter()
+                .flat_map(|s| {
+                    (0..parts.len()).map(move |i| {
+                        let mut t = s.clone();
+                        t.push(i);
+                        t
+                    })
+                })
+                .collect();
+            for s in &seqs {
+                let html: String = s.iter().map(|&i| parts[i]).collect();
+                for heading in ["differ", "x"] {
+                    assert_eq!(
+                        h2_body(&html, heading),
+                        h2_body_rescanning(&html, heading),
+                        "{html:?} {heading}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 200_000);
+    }
+
+    #[test]
+    fn a_crafted_page_is_parsed_in_linear_time() {
+        let start = std::time::Instant::now();
+        // Each of these took minutes with the rescanning search or the rebuilt strings.
+        let heads = format!("{}</h2>", "<h2".repeat(300_000));
+        assert!(section(&heads, "Region availability").is_empty());
+        let nested = format!("<h2>differ</h2><ul><li><ul>{}", "<li>x".repeat(100_000));
+        let (_, items) = differences(&nested);
+        assert_eq!(items.len(), 0);
+        let loose: String = (0..100_000).map(|i| format!("<p>item {i}</p>")).collect();
+        let (_, items) = differences(&format!("<h2>differ</h2>{loose}"));
+        assert_eq!(items.len(), 100_000);
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn page_names_are_plain_segments() {
+        let toc = |href: &str| {
+            format!(
+                r#"{{"contents":[{{"href":"services.html","contents":[
+                {{"href":"{href}","title":"T"}},{{"href":"lambda.html","title":"L"}}]}}]}}"#
+            )
+        };
+        for ok in ["lambda", "sagemaker-ai", "cognito-idp", "a.b_c-1"] {
+            assert!(
+                service_pages(&toc(&format!("{ok}.html")), &ESC).is_ok(),
+                "{ok}"
+            );
+        }
+        for bad in [
+            "../../../lambda/latest/dg/welcome",
+            "a/b",
+            "..",
+            ".hidden",
+            "a%2e%2e",
+            "a?x=1",
+            "a#b",
+            "a\\\\b",
+            "-x",
+            "",
+            "a\\u001b[2Jb",
+        ] {
+            let e = service_pages(&toc(&format!("{bad}.html")), &ESC).unwrap_err();
+            assert_eq!(e.exit_code(), 3, "{bad}");
+            assert!(!e.to_string().contains('\u{1b}'), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_table_of_contents_is_bounded_and_without_repeats() {
+        let entry = |i: usize| format!(r#"{{"href":"p{i}.html","title":"T"}}"#);
+        let toc = |entries: Vec<String>| {
+            format!(
+                r#"{{"contents":[{{"href":"services.html","contents":[{}]}}]}}"#,
+                entries.join(",")
+            )
+        };
+        let many = toc((0..MAX_TOC_PAGES + 1).map(entry).collect());
+        assert!(service_pages(&many, &ESC).is_err());
+        let limit = toc((0..MAX_TOC_PAGES).map(entry).collect());
+        assert_eq!(service_pages(&limit, &ESC).unwrap().len(), MAX_TOC_PAGES);
+        let twice = toc(vec![entry(1), entry(2), entry(1)]);
+        let pages = service_pages(&twice, &ESC).unwrap();
+        assert_eq!(pages.len(), 2);
     }
 
     #[test]

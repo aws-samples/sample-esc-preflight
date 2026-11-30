@@ -1,4 +1,5 @@
-//! The JSON report and its human-readable summary.
+//! The scan report: findings, required changes and warnings of one scan. The JSON
+//! form is written in output.rs, the terminal summary in summary.rs.
 
 use serde::Serialize;
 
@@ -13,7 +14,8 @@ use crate::provider::knowledge::State;
 use crate::provider::live::LiveProvenance;
 use crate::remediation::{self, Cause, CauseType, Context, RequiredChange, Tier};
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct TerraformProvenance {
     pub aws_provider_version: String,
     pub awscc_provider_version: String,
@@ -75,7 +77,8 @@ pub struct Provenance {
     pub macros: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Summary {
     pub resources: usize,
     pub available: usize,
@@ -115,14 +118,16 @@ pub struct Summary {
 }
 
 /// The input spreads over more zones of its own environment than the target offers.
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ZoneCheck {
     pub used: Vec<String>,
     pub target_offers: usize,
 }
 
 /// What `--fail-on` decides, per category, from the summary.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Outcome {
     /// Not available, a depth value the target does not offer, a feature the ESC
     /// User Guide or another AWS page documents as not available, or an account check
@@ -145,7 +150,8 @@ impl Outcome {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum WarningCode {
     /// The input was produced for another Region than the target.
@@ -169,7 +175,8 @@ pub enum WarningCode {
 
 /// A run-level condition. `code` is stable and `message` is prose for people;
 /// `items` names what the condition is about (types, values, rule ids, Regions).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Warning<C> {
     pub code: C,
     pub message: String,
@@ -729,11 +736,35 @@ use crate::tui::Style;
 pub(crate) const CDK_HINT: &str = "For a CDK app without a hardcoded env:";
 
 /// Text from the input with control characters replaced, so a template cannot send
-/// terminal escape sequences and every character takes one column.
+/// terminal escape sequences and every character takes one column. Invisible format
+/// characters go too: bidi overrides and isolates could reorder what a reader sees,
+/// line separators break the frame, zero-width and tag characters hide text.
 pub(crate) fn clean(s: &str) -> String {
     s.chars()
-        .map(|c| if c.is_control() { '?' } else { c })
+        .map(|c| {
+            if c.is_control() || invisible(c) {
+                '?'
+            } else {
+                c
+            }
+        })
         .collect()
+}
+
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'
+            | '\u{200e}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
 }
 
 pub(crate) fn list(items: &[String], max: usize) -> String {
@@ -809,8 +840,6 @@ pub(crate) mod tests {
     use crate::provider::{PublicData, guide, knowledge, partition, terraform};
     use crate::{depth, deviation, extractor, matcher, reader};
 
-    /// Marks every property of every object in a JSON schema as required: the reports
-    /// always write every key, null where a value is absent.
     /// The JSON Schema of what `T` serializes to: keys it skips are not required.
     pub(crate) fn output_schema<T: schemars::JsonSchema>() -> serde_json::Value {
         let g = schemars::generate::SchemaSettings::default()
@@ -1303,6 +1332,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn invisible_format_characters_from_the_input_are_not_printed() {
+        let ranges = [
+            0xad..=0xad,
+            0x61c..=0x61c,
+            0x180e..=0x180e,
+            0x200b..=0x200b,
+            0x200e..=0x200f,
+            0x2028..=0x202e,
+            0x2060..=0x206f,
+            0xfeff..=0xfeff,
+            0xfff9..=0xfffb,
+            0xe0000..=0xe007f,
+        ];
+        for c in ranges.into_iter().flatten().filter_map(char::from_u32) {
+            assert_eq!(clean(&format!("a{c}b")), "a?b", "U+{:04X}", c as u32);
+        }
+        // Ordinary text, accents and other scripts included, is printed as it is.
+        // Zero-width joiners stay: Persian, Indic and emoji text needs them.
+        let text = "Bucket-ä_é.ß ÄÖÜ 東京 서울 Ελλάδα مرحبا …· می\u{200c}خواهم क्\u{200d}ष";
+        assert_eq!(clean(text), text);
+    }
+
+    #[test]
     fn wrap_keeps_long_words_whole() {
         assert_eq!(
             crate::tui::wrap("a verylongword b", 4),
@@ -1490,6 +1542,45 @@ pub(crate) mod tests {
             },
         );
         assert!(text.contains("not expanding (Function URLs)"), "{text}");
+    }
+
+    #[test]
+    fn a_launch_quarter_from_upstream_prints_no_escape() {
+        let launch = Some("2027 Q1\u{1b}]0;x\u{7}".to_string());
+        let f = |verdict, type_gap| Finding {
+            logical_id: "K".into(),
+            cdk_path: None,
+            resource_type: "AWS::Kendra::Index".into(),
+            service: Some("kendra".into()),
+            verdict,
+            evidence: None,
+            roadmap: Some(crate::matcher::Roadmap {
+                product: "Amazon Kendra".into(),
+                status: State::Planned,
+                launch: launch.clone(),
+            }),
+            note: None,
+            decided_by: DecidedBy::Scanner,
+            divergence: false,
+            depth: vec![],
+            type_gap,
+        };
+        for x in [f(Verdict::NotAvailable, false), f(Verdict::Disputed, true)] {
+            let r = build(
+                prov(SourceFormat::Cloudformation, vec![]),
+                vec![x],
+                Scan::default(),
+                GuideFindings::default(),
+                vec![],
+                &Context::default(),
+            );
+            let text = text_summary(&r, Style::default());
+            assert!(text.contains("planned 2027 Q1?]0;x?"), "{text}");
+            assert!(
+                !text.contains('\u{1b}') && !text.contains('\u{7}'),
+                "{text}"
+            );
+        }
     }
 
     #[test]

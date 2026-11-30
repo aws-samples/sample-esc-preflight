@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+use super::Pages;
 use super::aws_call::{Call, Caller, Outcome, xml_first, xml_values};
 use crate::depth::{self, DepthCheck, DepthKind, DepthSource, Offered};
 use crate::error::{Result, ScanError};
@@ -21,7 +22,8 @@ pub struct Needs {
     pub zones: bool,
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct LiveProvenance {
     pub account_id: String,
     /// When the account was read.
@@ -78,7 +80,10 @@ pub fn run(caller: &Caller, needs: Needs) -> Result<(Live, LiveProvenance)> {
             Some(s) => {
                 let p = s.probe.as_ref().expect("filtered");
                 match caller.call(s, &p.op, &p.method, &p.uri, &[]) {
-                    Outcome::NoEndpoint => ServiceStatus::NotOffered,
+                    Outcome::NoEndpoint => no_endpoint(
+                        caller.no_endpoint_means_not_offered(&s.endpoint_prefix),
+                        &s.endpoint_prefix,
+                    ),
                     o if o.is_denied() => {
                         if *read_only.get_or_insert_with(|| has_read_only(caller, &arn)) {
                             ServiceStatus::Refused
@@ -132,6 +137,17 @@ pub fn run(caller: &Caller, needs: Needs) -> Result<(Live, LiveProvenance)> {
     ))
 }
 
+/// What a host name that does not resolve says about a service.
+fn no_endpoint(shows_absence: bool, prefix: &str) -> ServiceStatus {
+    if shows_absence {
+        ServiceStatus::NotOffered
+    } else {
+        ServiceStatus::Unverified(format!(
+            "{prefix} has no endpoint under the usual Region host name here, which does not show the service is not offered"
+        ))
+    }
+}
+
 /// Every public AWS resource type the CloudFormation registry offers.
 pub fn registry_types(caller: &Caller) -> Result<BTreeSet<String>> {
     let types = paginate(
@@ -157,7 +173,7 @@ pub fn registry_types(caller: &Caller) -> Result<BTreeSet<String>> {
 
 /// Calls a query/EC2-protocol list operation until its token runs out.
 fn paginate(
-    caller: &Caller,
+    caller: &impl Call,
     s: &Service,
     op: &str,
     params: &[(&str, &str)],
@@ -166,6 +182,7 @@ fn paginate(
 ) -> Result<Vec<String>> {
     let mut out = Vec::new();
     let mut next = String::new();
+    let mut pages = Pages::default();
     loop {
         let mut p = params.to_vec();
         if !next.is_empty() {
@@ -176,6 +193,11 @@ fn paginate(
         next = xml_first(&body, token).unwrap_or_default();
         if next.is_empty() {
             return Ok(out);
+        }
+        if !pages.follow(&next) {
+            return Err(ScanError::DataSource(format!(
+                "{op}: the page list does not end"
+            )));
         }
     }
 }
@@ -253,7 +275,6 @@ fn depth_probe(
             "rds",
             "DescribeDBEngineVersions",
             "DBEngineVersion",
-            "Marker",
             &depth::engines(checks, kind),
         ),
         DepthKind::RdsInstanceClass => orderable_classes(caller, checks),
@@ -262,7 +283,6 @@ fn depth_probe(
             "elasticache",
             "DescribeCacheEngineVersions",
             "CacheEngineVersion",
-            "Marker",
             &depth::engines(checks, kind),
         ),
         // Not probed, see `depth::live_probes`.
@@ -276,10 +296,17 @@ fn depth_probe(
 }
 
 /// A Bedrock list call. No endpoint means no models are offered.
-fn bedrock(caller: &Caller, op: &str, uri: &str, list: &str, id: &str) -> Option<BTreeSet<String>> {
+fn bedrock(
+    caller: &impl Call,
+    op: &str,
+    uri: &str,
+    list: &str,
+    id: &str,
+) -> Option<BTreeSet<String>> {
     let s = service("bedrock");
     let mut out = BTreeSet::new();
     let mut next = String::new();
+    let mut pages = Pages::default();
     loop {
         let params: Vec<(&str, &str)> = if next.is_empty() {
             vec![]
@@ -299,7 +326,8 @@ fn bedrock(caller: &Caller, op: &str, uri: &str, list: &str, id: &str) -> Option
                 .filter_map(|m| m[id].as_str().map(str::to_string)),
         );
         match v["nextToken"].as_str() {
-            Some(t) if !t.is_empty() => next = t.to_string(),
+            Some(t) if !t.is_empty() && pages.follow(t) => next = t.to_string(),
+            Some(t) if !t.is_empty() => return None,
             _ => return Some(out),
         }
     }
@@ -342,21 +370,21 @@ fn orderable_classes(
 /// `engine version` pairs for each engine. Each listed version element is read only up
 /// to its first `<EngineVersion>`, so upgrade targets nested inside are not counted.
 fn engine_versions(
-    caller: &Caller,
+    caller: &impl Call,
     prefix: &str,
     op: &str,
     member: &str,
-    token: &str,
     engines: &BTreeSet<String>,
 ) -> Option<BTreeSet<String>> {
     let s = service(prefix);
     let mut out = BTreeSet::new();
     for engine in engines {
         let mut next = String::new();
+        let mut pages = Pages::default();
         loop {
             let mut p = vec![("Engine", engine.as_str())];
             if !next.is_empty() {
-                p.push((token, &next));
+                p.push(("Marker", &next));
             }
             let Outcome::Ok(body) = caller.call(s, op, "POST", "/", &p) else {
                 return None;
@@ -366,9 +394,12 @@ fn engine_versions(
                     out.insert(format!("{engine} {v}"));
                 }
             }
-            next = xml_first(&body, token).unwrap_or_default();
+            next = xml_first(&body, "Marker").unwrap_or_default();
             if next.is_empty() {
                 break;
+            }
+            if !pages.follow(&next) {
+                return None;
             }
         }
     }
@@ -378,6 +409,67 @@ fn engine_versions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_host_name_proves_absence_only_where_it_is_known_to() {
+        assert_eq!(no_endpoint(true, "qbusiness"), ServiceStatus::NotOffered);
+        assert!(matches!(
+            no_endpoint(false, "iam"),
+            ServiceStatus::Unverified(m) if m.starts_with("iam ")
+        ));
+    }
+
+    /// A server whose list never ends: every page names the same next token.
+    struct Endless(&'static str);
+
+    impl Call for Endless {
+        fn call(&self, _: &Service, _: &str, _: &str, _: &str, _: &[(&str, &str)]) -> Outcome {
+            Outcome::Ok(self.0.into())
+        }
+        fn in_region(&self, _: &str) -> Result<Self> {
+            Ok(Endless(self.0))
+        }
+    }
+
+    #[test]
+    fn a_list_that_never_ends_is_an_error() {
+        let page = Endless("<TypeName>a</TypeName><NextToken>same</NextToken>");
+        let e = paginate(
+            &page,
+            service("cloudformation"),
+            "ListTypes",
+            &[],
+            "NextToken",
+            "TypeName",
+        )
+        .unwrap_err();
+        assert_eq!(e.exit_code(), 3);
+    }
+
+    #[test]
+    fn engine_and_model_lists_that_never_end_are_unanswered() {
+        let engines = ["postgres".to_string()].into();
+        let page = Endless(
+            "<DBEngineVersion><EngineVersion>16</EngineVersion></DBEngineVersion><Marker>same</Marker>",
+        );
+        let versions = engine_versions(
+            &page,
+            "rds",
+            "DescribeDBEngineVersions",
+            "DBEngineVersion",
+            &engines,
+        );
+        assert!(versions.is_none());
+        let models = Endless(r#"{"modelSummaries":[{"modelId":"m"}],"nextToken":"same"}"#);
+        let m = bedrock(
+            &models,
+            "ListFoundationModels",
+            "/foundation-models",
+            "modelSummaries",
+            "modelId",
+        );
+        assert!(m.is_none());
+    }
 
     #[test]
     fn shipped_policy_is_read_only() {

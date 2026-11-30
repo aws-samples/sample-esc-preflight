@@ -12,7 +12,7 @@ use super::{input_kind_label, plural_n};
 /// Lines per list before the rest is left to the JSON report.
 const SHOWN: usize = 8;
 
-fn more(f: &mut Frame, pen: &Pen, rest: usize) {
+pub(super) fn more(f: &mut Frame, pen: &Pen, rest: usize) {
     if rest > 0 {
         f.line(format!(
             "    {}",
@@ -36,7 +36,7 @@ fn warnings_section<C>(f: &mut Frame, warnings: &[crate::report::Warning<C>]) {
     f.blank();
 }
 
-fn verdict(f: &mut Frame, glyph: String, text: &str, counts: Vec<String>) {
+pub(super) fn verdict(f: &mut Frame, glyph: String, text: &str, counts: Vec<String>) {
     let pen = f.pen;
     let head = format!("{glyph} {}", pen.bold(text));
     let joined = counts.join(&pen.dim(pen.dot()));
@@ -533,7 +533,8 @@ pub fn compare_summary(c: &Comparison, st: Style, run: &Run) -> String {
     verdict(&mut f, glyph, &text, counts);
 
     let state_label = |st: Option<State>, launch: &Option<String>| match (st, launch) {
-        (Some(State::Planned), Some(q)) => format!("planned {q}"),
+        // The quarter is upstream text, the only part of the label not fixed here.
+        (Some(State::Planned), Some(q)) => format!("planned {}", clean(q)),
         (Some(s), _) => crate::remediation::id(s).replace('-', " "),
         (None, _) => "not listed".into(),
     };
