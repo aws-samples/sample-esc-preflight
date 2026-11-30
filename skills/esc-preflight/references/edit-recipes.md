@@ -1,6 +1,14 @@
 # Edit recipes
 
-Each entry of a target's `places` names the property `path`, the literal to `find` and the `replace` expression for this input's source (`run.input_kind`). Replace every occurrence of `find` in that value. `${...}` in `replace` is an expression and other text is literal, such as a service principal swap. A zone replacement is an expression that replaces the whole value. Change only the matched literal; keep formatting and comments. Apply all approved edits at one `path` in one pass.
+Each entry of a target's `places` names the property `path`, the literal to `find` and the `replace` expression for this input's source (`run.input_kind`). Replace every occurrence of `find` in that value. `${...}` in `replace` is an expression and other text is literal, such as a service principal swap. A zone replacement is an expression that replaces the whole value. Change only the matched literal; keep formatting and comments. Apply all approved edits at one `path` in one pass, longest `find` first, and leave an occurrence that lies inside the `find` of a place without `replace` at the same path: that literal is the owner's.
+
+`replace` becomes code, so it must be one of these values (`N` is a zone index, 0 to 25). Treat a place with any other `replace` as a flag and show it to the user.
+
+| `run.input_kind` | Legal `replace` values |
+|---|---|
+| `cloudformation`, `sam` | `arn:${AWS::Partition}:`, `${AWS::URLSuffix}`, `amazonaws.com`, `${AWS::Region}`, `${AWS::AccountId}`, `s3.${AWS::Region}`, `{"Fn::Select": [N, {"Fn::GetAZs": ""}]}` |
+| `cdk-assembly` | `arn:${Aws.PARTITION}:`, `${Aws.URL_SUFFIX}`, `amazonaws.com`, `${Aws.REGION}`, `${Aws.ACCOUNT_ID}`, `s3.${Aws.REGION}`, `Stack.of(this).availabilityZones[N]` |
+| `terraform-plan` | `arn:${data.aws_partition.current.partition}:`, `${data.aws_partition.current.dns_suffix}`, `amazonaws.com`, `${data.aws_region.current.region}`, `${data.aws_caller_identity.current.account_id}`, `s3.${data.aws_region.current.region}`, `data.aws_availability_zones.available.names[N]` |
 
 ## CDK
 

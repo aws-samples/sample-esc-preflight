@@ -40,7 +40,7 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
     let want_types = needs.is_none_or(|n| !n.types.is_empty());
     let (bundle, endpoints, known) = std::thread::scope(|s| {
         // Also for `compare`: the guide narrows registered types where it agrees.
-        let e = s.spawn(|| client.get_text(ENDPOINTS_URL).map(Some));
+        let e = s.spawn(|| client.get_text(ENDPOINTS_URL));
         let k = s.spawn(|| {
             needs
                 .filter(|n| !n.types.is_empty())
@@ -62,12 +62,10 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
             .collect(),
         None => BTreeSet::new(),
     };
-    let mut offered = BTreeSet::new();
+    let offered;
     let knowledge = match needs {
         None => {
-            if let Some(text) = endpoints? {
-                offered = services(&text, region)?;
-            }
+            offered = services(&endpoints?, region)?;
             Knowledge {
                 types: registered.iter().map(|t| (t.clone(), true)).collect(),
                 ..Knowledge::default()
@@ -83,12 +81,9 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
                 })
                 .ok()
             });
-            let mut all = BTreeSet::new();
-            if let Some(text) = endpoints? {
-                offered = services(&text, region)?;
-                all = listed(&text)?;
-            }
-            merge(n, &registered, known.as_ref(), &offered, &all)
+            let text = endpoints?;
+            offered = services(&text, region)?;
+            merge(n, &registered, known.as_ref(), &offered, &listed(&text)?)
         }
     };
     Ok(China {

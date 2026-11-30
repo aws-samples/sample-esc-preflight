@@ -26,11 +26,6 @@
         "ram"
       ]
     },
-    "artifact": {
-      "services": [
-        "artifact"
-      ]
-    },
     "aws-backup": {
       "services": [
         "backup"
@@ -131,11 +126,6 @@
     "iam-roles-anywhere": {
       "services": [
         "rolesanywhere"
-      ]
-    },
-    "imagebuilder": {
-      "services": [
-        "imagebuilder"
       ]
     },
     "lake-formation": {

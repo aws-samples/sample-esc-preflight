@@ -2,7 +2,6 @@
  "botocore_version": "1.44.2",
  "services": [
   {
-   "api_version": "2015-12-08",
    "endpoint_prefix": "acm",
    "json_version": "1.1",
    "probe": {
@@ -16,7 +15,6 @@
    "target_prefix": "CertificateManager"
   },
   {
-   "api_version": "2017-08-22",
    "endpoint_prefix": "acm-pca",
    "json_version": "1.1",
    "probe": {
@@ -30,7 +28,6 @@
    "target_prefix": "ACMPrivateCA"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "aiops",
    "probe": {
     "method": "GET",
@@ -42,7 +39,6 @@
    "signing_name": "aiops"
   },
   {
-   "api_version": "2015-07-09",
    "endpoint_prefix": "apigateway",
    "probe": {
     "method": "GET",
@@ -54,7 +50,6 @@
    "signing_name": "apigateway"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "arc-region-switch",
    "json_version": "1.0",
    "probe": {
@@ -68,7 +63,6 @@
    "target_prefix": "ArcRegionSwitch"
   },
   {
-   "api_version": "2022-10-30",
    "endpoint_prefix": "arc-zonal-shift",
    "probe": {
     "method": "GET",
@@ -80,7 +74,6 @@
    "signing_name": "arc-zonal-shift"
   },
   {
-   "api_version": "2019-11-01",
    "endpoint_prefix": "access-analyzer",
    "probe": {
     "method": "GET",
@@ -92,21 +85,18 @@
    "signing_name": "access-analyzer"
   },
   {
-   "api_version": "2021-02-01",
    "endpoint_prefix": "account",
    "protocol": "rest-json",
    "service_id": "Account",
    "signing_name": "account"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "account-access",
    "protocol": "rest-json",
    "service_id": "Account Access",
    "signing_name": "account-access"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "account-access-runtime",
    "probe": {
     "method": "GET",
@@ -118,21 +108,18 @@
    "signing_name": "account-access"
   },
   {
-   "api_version": "2025-12-01",
    "endpoint_prefix": "agent-registry",
    "protocol": "rest-json",
    "service_id": "Agent Registry",
    "signing_name": "agent-registry"
   },
   {
-   "api_version": "2025-12-01",
    "endpoint_prefix": "agent-registry-control",
    "protocol": "rest-json",
    "service_id": "Agent Registry Control",
    "signing_name": "agent-registry"
   },
   {
-   "api_version": "2017-07-25",
    "endpoint_prefix": "amplify",
    "probe": {
     "method": "GET",
@@ -144,28 +131,24 @@
    "signing_name": "amplify"
   },
   {
-   "api_version": "2020-08-11",
    "endpoint_prefix": "amplifybackend",
    "protocol": "rest-json",
    "service_id": "AmplifyBackend",
    "signing_name": "amplifybackend"
   },
   {
-   "api_version": "2021-08-11",
    "endpoint_prefix": "amplifyuibuilder",
    "protocol": "rest-json",
    "service_id": "AmplifyUIBuilder",
    "signing_name": "amplifyuibuilder"
   },
   {
-   "api_version": "2018-11-29",
    "endpoint_prefix": "execute-api",
    "protocol": "rest-json",
    "service_id": "ApiGatewayManagementApi",
    "signing_name": "execute-api"
   },
   {
-   "api_version": "2018-11-29",
    "endpoint_prefix": "apigateway",
    "probe": {
     "method": "GET",
@@ -177,7 +160,6 @@
    "signing_name": "apigateway"
   },
   {
-   "api_version": "2019-01-25",
    "endpoint_prefix": "appmesh",
    "probe": {
     "method": "GET",
@@ -189,7 +171,6 @@
    "signing_name": "appmesh"
   },
   {
-   "api_version": "2019-10-09",
    "endpoint_prefix": "appconfig",
    "probe": {
     "method": "GET",
@@ -201,14 +182,12 @@
    "signing_name": "appconfig"
   },
   {
-   "api_version": "2021-11-11",
    "endpoint_prefix": "appconfigdata",
    "protocol": "rest-json",
    "service_id": "AppConfigData",
    "signing_name": "appconfig"
   },
   {
-   "api_version": "2023-05-19",
    "endpoint_prefix": "appfabric",
    "probe": {
     "method": "GET",
@@ -220,7 +199,6 @@
    "signing_name": "appfabric"
   },
   {
-   "api_version": "2020-07-29",
    "endpoint_prefix": "app-integrations",
    "probe": {
     "method": "GET",
@@ -232,7 +210,6 @@
    "signing_name": "app-integrations"
   },
   {
-   "api_version": "2020-05-15",
    "endpoint_prefix": "apprunner",
    "json_version": "1.0",
    "probe": {
@@ -246,7 +223,6 @@
    "target_prefix": "AppRunner"
   },
   {
-   "api_version": "2016-12-01",
    "endpoint_prefix": "appstream2",
    "json_version": "1.1",
    "probe": {
@@ -260,7 +236,6 @@
    "target_prefix": "PhotonAdminProxyService"
   },
   {
-   "api_version": "2017-07-25",
    "endpoint_prefix": "appsync",
    "probe": {
     "method": "GET",
@@ -272,14 +247,12 @@
    "signing_name": "appsync"
   },
   {
-   "api_version": "2020-08-23",
    "endpoint_prefix": "appflow",
    "protocol": "rest-json",
    "service_id": "Appflow",
    "signing_name": "appflow"
   },
   {
-   "api_version": "2016-02-06",
    "endpoint_prefix": "application-autoscaling",
    "json_version": "1.1",
    "probe": {
@@ -293,7 +266,6 @@
    "target_prefix": "AnyScaleFrontendService"
   },
   {
-   "api_version": "2015-11-01",
    "endpoint_prefix": "discovery",
    "json_version": "1.1",
    "probe": {
@@ -307,7 +279,6 @@
    "target_prefix": "AWSPoseidonService_V2015_11_01"
   },
   {
-   "api_version": "2018-11-25",
    "endpoint_prefix": "applicationinsights",
    "json_version": "1.1",
    "probe": {
@@ -321,7 +292,6 @@
    "target_prefix": "EC2WindowsBarleyService"
   },
   {
-   "api_version": "2024-04-15",
    "endpoint_prefix": "application-signals",
    "probe": {
     "method": "GET",
@@ -333,7 +303,6 @@
    "signing_name": "application-signals"
   },
   {
-   "api_version": "2020-09-10",
    "endpoint_prefix": "application-cost-profiler",
    "probe": {
     "method": "GET",
@@ -345,7 +314,6 @@
    "signing_name": "application-cost-profiler"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "artifact",
    "probe": {
     "method": "GET",
@@ -357,7 +325,6 @@
    "signing_name": "artifact"
   },
   {
-   "api_version": "2017-05-18",
    "endpoint_prefix": "athena",
    "json_version": "1.1",
    "probe": {
@@ -371,7 +338,6 @@
    "target_prefix": "AmazonAthena"
   },
   {
-   "api_version": "2017-07-25",
    "endpoint_prefix": "auditmanager",
    "probe": {
     "method": "GET",
@@ -395,7 +361,6 @@
    "signing_name": "autoscaling"
   },
   {
-   "api_version": "2018-01-06",
    "endpoint_prefix": "autoscaling-plans",
    "json_version": "1.1",
    "probe": {
@@ -409,7 +374,6 @@
    "target_prefix": "AnyScaleScalingPlannerFrontendService"
   },
   {
-   "api_version": "2025-08-18",
    "endpoint_prefix": "bcm-dashboards",
    "json_version": "1.0",
    "probe": {
@@ -423,7 +387,6 @@
    "target_prefix": "AWSBCMDashboardsService"
   },
   {
-   "api_version": "2023-11-26",
    "endpoint_prefix": "bcm-data-exports",
    "json_version": "1.1",
    "probe": {
@@ -437,7 +400,6 @@
    "target_prefix": "AWSBillingAndCostManagementDataExports"
   },
   {
-   "api_version": "2024-06-19",
    "endpoint_prefix": "bcm-pricing-calculator",
    "json_version": "1.0",
    "probe": {
@@ -451,7 +413,6 @@
    "target_prefix": "AWSBCMPricingCalculator"
   },
   {
-   "api_version": "2024-11-14",
    "endpoint_prefix": "bcm-recommended-actions",
    "json_version": "1.0",
    "probe": {
@@ -465,7 +426,6 @@
    "target_prefix": "AWSBillingAndCostManagementRecommendedActions"
   },
   {
-   "api_version": "2018-11-15",
    "endpoint_prefix": "backup",
    "probe": {
     "method": "GET",
@@ -477,7 +437,6 @@
    "signing_name": "backup"
   },
   {
-   "api_version": "2021-01-01",
    "endpoint_prefix": "backup-gateway",
    "json_version": "1.0",
    "probe": {
@@ -491,7 +450,6 @@
    "target_prefix": "BackupOnPremises_v20210101"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "backup-search",
    "probe": {
     "method": "GET",
@@ -503,14 +461,12 @@
    "signing_name": "backup-search"
   },
   {
-   "api_version": "2016-08-10",
    "endpoint_prefix": "batch",
    "protocol": "rest-json",
    "service_id": "Batch",
    "signing_name": "batch"
   },
   {
-   "api_version": "2023-04-20",
    "endpoint_prefix": "bedrock",
    "probe": {
     "method": "GET",
@@ -522,7 +478,6 @@
    "signing_name": "bedrock"
   },
   {
-   "api_version": "2023-06-05",
    "endpoint_prefix": "bedrock-agent",
    "probe": {
     "method": "GET",
@@ -534,14 +489,12 @@
    "signing_name": "bedrock"
   },
   {
-   "api_version": "2023-07-26",
    "endpoint_prefix": "bedrock-agent-runtime",
    "protocol": "rest-json",
    "service_id": "Bedrock Agent Runtime",
    "signing_name": "bedrock"
   },
   {
-   "api_version": "2024-02-28",
    "endpoint_prefix": "bedrock-agentcore",
    "probe": {
     "method": "GET",
@@ -553,7 +506,6 @@
    "signing_name": "bedrock-agentcore"
   },
   {
-   "api_version": "2023-06-05",
    "endpoint_prefix": "bedrock-agentcore-control",
    "probe": {
     "method": "GET",
@@ -565,14 +517,12 @@
    "signing_name": "bedrock-agentcore"
   },
   {
-   "api_version": "2023-07-26",
    "endpoint_prefix": "bedrock-data-automation",
    "protocol": "rest-json",
    "service_id": "Bedrock Data Automation",
    "signing_name": "bedrock"
   },
   {
-   "api_version": "2024-06-13",
    "endpoint_prefix": "bedrock-data-automation-runtime",
    "json_version": "1.1",
    "probe": {
@@ -586,7 +536,6 @@
    "target_prefix": "AmazonBedrockKeystoneRuntimeService"
   },
   {
-   "api_version": "2023-09-30",
    "endpoint_prefix": "bedrock-runtime",
    "probe": {
     "method": "GET",
@@ -598,7 +547,6 @@
    "signing_name": "bedrock"
   },
   {
-   "api_version": "2023-09-07",
    "endpoint_prefix": "billing",
    "json_version": "1.0",
    "probe": {
@@ -612,14 +560,12 @@
    "target_prefix": "AWSBilling"
   },
   {
-   "api_version": "2019-09-01",
    "endpoint_prefix": "braket",
    "protocol": "rest-json",
    "service_id": "Braket",
    "signing_name": "braket"
   },
   {
-   "api_version": "2016-10-20",
    "endpoint_prefix": "budgets",
    "json_version": "1.1",
    "probe": {
@@ -633,7 +579,6 @@
    "target_prefix": "AWSBudgetServiceGateway"
   },
   {
-   "api_version": "2018-05-01",
    "endpoint_prefix": "chime",
    "probe": {
     "method": "GET",
@@ -645,7 +590,6 @@
    "signing_name": "chime"
   },
   {
-   "api_version": "2021-04-20",
    "endpoint_prefix": "identity-chime",
    "probe": {
     "method": "GET",
@@ -657,7 +601,6 @@
    "signing_name": "chime"
   },
   {
-   "api_version": "2021-07-15",
    "endpoint_prefix": "media-pipelines-chime",
    "probe": {
     "method": "GET",
@@ -669,7 +612,6 @@
    "signing_name": "chime"
   },
   {
-   "api_version": "2021-07-15",
    "endpoint_prefix": "meetings-chime",
    "probe": {
     "method": "GET",
@@ -681,7 +623,6 @@
    "signing_name": "chime"
   },
   {
-   "api_version": "2021-05-15",
    "endpoint_prefix": "messaging-chime",
    "probe": {
     "method": "GET",
@@ -693,7 +634,6 @@
    "signing_name": "chime"
   },
   {
-   "api_version": "2022-08-03",
    "endpoint_prefix": "voice-chime",
    "probe": {
     "method": "GET",
@@ -705,7 +645,6 @@
    "signing_name": "chime"
   },
   {
-   "api_version": "2022-02-17",
    "endpoint_prefix": "cleanrooms",
    "probe": {
     "method": "GET",
@@ -717,7 +656,6 @@
    "signing_name": "cleanrooms"
   },
   {
-   "api_version": "2023-09-06",
    "endpoint_prefix": "cleanrooms-ml",
    "probe": {
     "method": "GET",
@@ -729,7 +667,6 @@
    "signing_name": "cleanrooms-ml"
   },
   {
-   "api_version": "2017-09-23",
    "endpoint_prefix": "cloud9",
    "json_version": "1.1",
    "probe": {
@@ -743,7 +680,6 @@
    "target_prefix": "AWSCloud9WorkspaceManagementService"
   },
   {
-   "api_version": "2021-09-30",
    "endpoint_prefix": "cloudcontrolapi",
    "json_version": "1.0",
    "probe": {
@@ -757,7 +693,6 @@
    "target_prefix": "CloudApiService"
   },
   {
-   "api_version": "2017-01-11",
    "endpoint_prefix": "clouddirectory",
    "protocol": "rest-json",
    "service_id": "CloudDirectory",
@@ -776,7 +711,6 @@
    "signing_name": "cloudformation"
   },
   {
-   "api_version": "2020-05-31",
    "endpoint_prefix": "cloudfront",
    "probe": {
     "method": "GET",
@@ -788,14 +722,12 @@
    "signing_name": "cloudfront"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "cloudfront-keyvaluestore",
    "protocol": "rest-json",
    "service_id": "CloudFront KeyValueStore",
    "signing_name": "cloudfront-keyvaluestore"
   },
   {
-   "api_version": "2014-05-30",
    "endpoint_prefix": "cloudhsm",
    "json_version": "1.1",
    "probe": {
@@ -809,7 +741,6 @@
    "target_prefix": "CloudHsmFrontendService"
   },
   {
-   "api_version": "2017-04-28",
    "endpoint_prefix": "cloudhsmv2",
    "json_version": "1.1",
    "probe": {
@@ -835,14 +766,12 @@
    "signing_name": "cloudsearch"
   },
   {
-   "api_version": "2013-01-01",
    "endpoint_prefix": "cloudsearchdomain",
    "protocol": "rest-json",
    "service_id": "CloudSearch Domain",
    "signing_name": "cloudsearch"
   },
   {
-   "api_version": "2013-11-01",
    "endpoint_prefix": "cloudtrail",
    "json_version": "1.1",
    "probe": {
@@ -856,14 +785,12 @@
    "target_prefix": "com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101"
   },
   {
-   "api_version": "2021-08-11",
    "endpoint_prefix": "cloudtrail-data",
    "protocol": "rest-json",
    "service_id": "CloudTrail Data",
    "signing_name": "cloudtrail-data"
   },
   {
-   "api_version": "2010-08-01",
    "endpoint_prefix": "monitoring",
    "json_version": "1.0",
    "probe": {
@@ -877,7 +804,6 @@
    "target_prefix": "GraniteServiceVersion20100801"
   },
   {
-   "api_version": "2014-03-28",
    "endpoint_prefix": "logs",
    "json_version": "1.1",
    "probe": {
@@ -891,7 +817,6 @@
    "target_prefix": "Logs_20140328"
   },
   {
-   "api_version": "2016-10-06",
    "endpoint_prefix": "codebuild",
    "json_version": "1.1",
    "probe": {
@@ -905,14 +830,12 @@
    "target_prefix": "CodeBuild_20161006"
   },
   {
-   "api_version": "2022-09-28",
    "endpoint_prefix": "codecatalyst",
    "protocol": "rest-json",
    "service_id": "CodeCatalyst",
    "signing_name": "codecatalyst"
   },
   {
-   "api_version": "2015-04-13",
    "endpoint_prefix": "codecommit",
    "json_version": "1.1",
    "probe": {
@@ -926,7 +849,6 @@
    "target_prefix": "CodeCommit_20150413"
   },
   {
-   "api_version": "2023-12-01",
    "endpoint_prefix": "codeconnections",
    "json_version": "1.0",
    "probe": {
@@ -940,7 +862,6 @@
    "target_prefix": "com.amazonaws.codeconnections.CodeConnections_20231201"
   },
   {
-   "api_version": "2014-10-06",
    "endpoint_prefix": "codedeploy",
    "json_version": "1.1",
    "probe": {
@@ -954,7 +875,6 @@
    "target_prefix": "CodeDeploy_20141006"
   },
   {
-   "api_version": "2019-09-19",
    "endpoint_prefix": "codeguru-reviewer",
    "probe": {
     "method": "GET",
@@ -966,7 +886,6 @@
    "signing_name": "codeguru-reviewer"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "codeguru-security",
    "probe": {
     "method": "GET",
@@ -978,7 +897,6 @@
    "signing_name": "codeguru-security"
   },
   {
-   "api_version": "2019-07-18",
    "endpoint_prefix": "codeguru-profiler",
    "probe": {
     "method": "GET",
@@ -990,7 +908,6 @@
    "signing_name": "codeguru-profiler"
   },
   {
-   "api_version": "2015-07-09",
    "endpoint_prefix": "codepipeline",
    "json_version": "1.1",
    "probe": {
@@ -1004,7 +921,6 @@
    "target_prefix": "CodePipeline_20150709"
   },
   {
-   "api_version": "2019-12-01",
    "endpoint_prefix": "codestar-connections",
    "json_version": "1.0",
    "probe": {
@@ -1018,7 +934,6 @@
    "target_prefix": "com.amazonaws.codestar.connections.CodeStar_connections_20191201"
   },
   {
-   "api_version": "2014-06-30",
    "endpoint_prefix": "cognito-identity",
    "json_version": "1.1",
    "probe": {
@@ -1032,7 +947,6 @@
    "target_prefix": "AWSCognitoIdentityService"
   },
   {
-   "api_version": "2016-04-18",
    "endpoint_prefix": "cognito-idp",
    "json_version": "1.1",
    "probe": {
@@ -1046,7 +960,6 @@
    "target_prefix": "AWSCognitoIdentityProviderService"
   },
   {
-   "api_version": "2014-06-30",
    "endpoint_prefix": "cognito-sync",
    "probe": {
     "method": "GET",
@@ -1058,7 +971,6 @@
    "signing_name": "cognito-sync"
   },
   {
-   "api_version": "2017-11-27",
    "endpoint_prefix": "comprehend",
    "json_version": "1.1",
    "probe": {
@@ -1072,7 +984,6 @@
    "target_prefix": "Comprehend_20171127"
   },
   {
-   "api_version": "2018-10-30",
    "endpoint_prefix": "comprehendmedical",
    "json_version": "1.1",
    "probe": {
@@ -1086,7 +997,6 @@
    "target_prefix": "ComprehendMedical_20181030"
   },
   {
-   "api_version": "2019-11-01",
    "endpoint_prefix": "compute-optimizer",
    "json_version": "1.0",
    "probe": {
@@ -1100,7 +1010,6 @@
    "target_prefix": "ComputeOptimizerService"
   },
   {
-   "api_version": "2025-09-22",
    "endpoint_prefix": "aco-automation",
    "json_version": "1.0",
    "probe": {
@@ -1114,7 +1023,6 @@
    "target_prefix": "ComputeOptimizerAutomationService"
   },
   {
-   "api_version": "2014-11-12",
    "endpoint_prefix": "config",
    "json_version": "1.1",
    "probe": {
@@ -1128,7 +1036,6 @@
    "target_prefix": "StarlingDoveService"
   },
   {
-   "api_version": "2017-08-08",
    "endpoint_prefix": "connect",
    "probe": {
     "method": "GET",
@@ -1140,35 +1047,30 @@
    "signing_name": "connect"
   },
   {
-   "api_version": "2020-08-21",
    "endpoint_prefix": "contact-lens",
    "protocol": "rest-json",
    "service_id": "Connect Contact Lens",
    "signing_name": "connect"
   },
   {
-   "api_version": "2021-01-30",
    "endpoint_prefix": "connect-campaigns",
    "protocol": "rest-json",
    "service_id": "ConnectCampaigns",
    "signing_name": "connect-campaigns"
   },
   {
-   "api_version": "2024-04-23",
    "endpoint_prefix": "connect-campaigns",
    "protocol": "rest-json",
    "service_id": "ConnectCampaignsV2",
    "signing_name": "connect-campaigns"
   },
   {
-   "api_version": "2022-10-03",
    "endpoint_prefix": "cases",
    "protocol": "rest-json",
    "service_id": "ConnectCases",
    "signing_name": "cases"
   },
   {
-   "api_version": "2025-01-29",
    "endpoint_prefix": "health-agent",
    "probe": {
     "method": "GET",
@@ -1180,14 +1082,12 @@
    "signing_name": "health-agent"
   },
   {
-   "api_version": "2018-09-07",
    "endpoint_prefix": "participant.connect",
    "protocol": "rest-json",
    "service_id": "ConnectParticipant",
    "signing_name": "execute-api"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "continuum",
    "probe": {
     "method": "GET",
@@ -1199,21 +1099,18 @@
    "signing_name": "continuum"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "controlcatalog",
    "protocol": "rest-json",
    "service_id": "ControlCatalog",
    "signing_name": "controlcatalog"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "controltower",
    "protocol": "rest-json",
    "service_id": "ControlTower",
    "signing_name": "controltower"
   },
   {
-   "api_version": "2017-10-25",
    "endpoint_prefix": "ce",
    "json_version": "1.1",
    "probe": {
@@ -1227,7 +1124,6 @@
    "target_prefix": "AWSInsightsIndexService"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "cost-optimization-hub",
    "json_version": "1.0",
    "probe": {
@@ -1241,7 +1137,6 @@
    "target_prefix": "CostOptimizationHubService"
   },
   {
-   "api_version": "2017-01-06",
    "endpoint_prefix": "cur",
    "json_version": "1.1",
    "probe": {
@@ -1255,7 +1150,6 @@
    "target_prefix": "AWSOrigamiServiceGatewayService"
   },
   {
-   "api_version": "2020-08-15",
    "endpoint_prefix": "profile",
    "probe": {
     "method": "GET",
@@ -1267,7 +1161,6 @@
    "signing_name": "profile"
   },
   {
-   "api_version": "2017-04-19",
    "endpoint_prefix": "dax",
    "json_version": "1.1",
    "probe": {
@@ -1281,7 +1174,6 @@
    "target_prefix": "AmazonDAXV3"
   },
   {
-   "api_version": "2018-01-12",
    "endpoint_prefix": "dlm",
    "probe": {
     "method": "GET",
@@ -1293,7 +1185,6 @@
    "signing_name": "dlm"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "dsql",
    "probe": {
     "method": "GET",
@@ -1305,7 +1196,6 @@
    "signing_name": "dsql"
   },
   {
-   "api_version": "2012-10-29",
    "endpoint_prefix": "datapipeline",
    "json_version": "1.1",
    "probe": {
@@ -1319,7 +1209,6 @@
    "target_prefix": "DataPipeline"
   },
   {
-   "api_version": "2017-07-25",
    "endpoint_prefix": "databrew",
    "probe": {
     "method": "GET",
@@ -1331,7 +1220,6 @@
    "signing_name": "databrew"
   },
   {
-   "api_version": "2017-07-25",
    "endpoint_prefix": "dataexchange",
    "probe": {
     "method": "GET",
@@ -1343,7 +1231,6 @@
    "signing_name": "dataexchange"
   },
   {
-   "api_version": "2018-11-09",
    "endpoint_prefix": "datasync",
    "json_version": "1.1",
    "probe": {
@@ -1357,7 +1244,6 @@
    "target_prefix": "FmrsService"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "datazone",
    "probe": {
     "method": "GET",
@@ -1369,7 +1255,6 @@
    "signing_name": "datazone"
   },
   {
-   "api_version": "2016-01-01",
    "endpoint_prefix": "dms",
    "json_version": "1.1",
    "probe": {
@@ -1383,14 +1268,12 @@
    "target_prefix": "AmazonDMSv20160101"
   },
   {
-   "api_version": "2018-10-26",
    "endpoint_prefix": "api.detective",
    "protocol": "rest-json",
    "service_id": "Detective",
    "signing_name": "detective"
   },
   {
-   "api_version": "2026-01-01",
    "endpoint_prefix": "aidevops",
    "probe": {
     "method": "GET",
@@ -1402,7 +1285,6 @@
    "signing_name": "aidevops"
   },
   {
-   "api_version": "2020-12-01",
    "endpoint_prefix": "devops-guru",
    "probe": {
     "method": "GET",
@@ -1414,7 +1296,6 @@
    "signing_name": "devops-guru"
   },
   {
-   "api_version": "2015-06-23",
    "endpoint_prefix": "devicefarm",
    "json_version": "1.1",
    "probe": {
@@ -1428,7 +1309,6 @@
    "target_prefix": "DeviceFarm_20150623"
   },
   {
-   "api_version": "2012-10-25",
    "endpoint_prefix": "directconnect",
    "json_version": "1.1",
    "probe": {
@@ -1442,7 +1322,6 @@
    "target_prefix": "OvertureService"
   },
   {
-   "api_version": "2015-04-16",
    "endpoint_prefix": "ds",
    "json_version": "1.1",
    "probe": {
@@ -1456,7 +1335,6 @@
    "target_prefix": "DirectoryService_20150416"
   },
   {
-   "api_version": "2023-05-31",
    "endpoint_prefix": "ds-data",
    "protocol": "rest-json",
    "service_id": "Directory Service Data",
@@ -1475,7 +1353,6 @@
    "signing_name": "rds"
   },
   {
-   "api_version": "2022-11-28",
    "endpoint_prefix": "docdb-elastic",
    "probe": {
     "method": "GET",
@@ -1487,7 +1364,6 @@
    "signing_name": "docdb-elastic"
   },
   {
-   "api_version": "2012-08-10",
    "endpoint_prefix": "dynamodb",
    "json_version": "1.0",
    "probe": {
@@ -1501,7 +1377,6 @@
    "target_prefix": "DynamoDB_20120810"
   },
   {
-   "api_version": "2012-08-10",
    "endpoint_prefix": "streams.dynamodb",
    "json_version": "1.0",
    "probe": {
@@ -1515,7 +1390,6 @@
    "target_prefix": "DynamoDBStreams_20120810"
   },
   {
-   "api_version": "2019-11-02",
    "endpoint_prefix": "ebs",
    "protocol": "rest-json",
    "service_id": "EBS",
@@ -1534,7 +1408,6 @@
    "signing_name": "ec2"
   },
   {
-   "api_version": "2018-04-02",
    "endpoint_prefix": "ec2-instance-connect",
    "json_version": "1.1",
    "protocol": "json",
@@ -1543,7 +1416,6 @@
    "target_prefix": "AWSEC2InstanceConnectService"
   },
   {
-   "api_version": "2015-09-21",
    "endpoint_prefix": "api.ecr",
    "json_version": "1.1",
    "probe": {
@@ -1557,7 +1429,6 @@
    "target_prefix": "AmazonEC2ContainerRegistry_V20150921"
   },
   {
-   "api_version": "2020-10-30",
    "endpoint_prefix": "api.ecr-public",
    "json_version": "1.1",
    "probe": {
@@ -1571,7 +1442,6 @@
    "target_prefix": "SpencerFrontendService"
   },
   {
-   "api_version": "2014-11-13",
    "endpoint_prefix": "ecs",
    "json_version": "1.1",
    "probe": {
@@ -1585,7 +1455,6 @@
    "target_prefix": "AmazonEC2ContainerServiceV20141113"
   },
   {
-   "api_version": "2015-02-01",
    "endpoint_prefix": "elasticfilesystem",
    "probe": {
     "method": "GET",
@@ -1597,7 +1466,6 @@
    "signing_name": "elasticfilesystem"
   },
   {
-   "api_version": "2017-11-01",
    "endpoint_prefix": "eks",
    "probe": {
     "method": "GET",
@@ -1609,14 +1477,12 @@
    "signing_name": "eks"
   },
   {
-   "api_version": "2023-11-26",
    "endpoint_prefix": "eks-auth",
    "protocol": "rest-json",
    "service_id": "EKS Auth",
    "signing_name": "eks-auth"
   },
   {
-   "api_version": "2009-03-31",
    "endpoint_prefix": "elasticmapreduce",
    "json_version": "1.1",
    "probe": {
@@ -1630,7 +1496,6 @@
    "target_prefix": "ElasticMapReduce"
   },
   {
-   "api_version": "2021-07-13",
    "endpoint_prefix": "emr-serverless",
    "probe": {
     "method": "GET",
@@ -1642,7 +1507,6 @@
    "signing_name": "emr-serverless"
   },
   {
-   "api_version": "2020-10-01",
    "endpoint_prefix": "emr-containers",
    "probe": {
     "method": "GET",
@@ -1702,7 +1566,6 @@
    "signing_name": "elasticloadbalancing"
   },
   {
-   "api_version": "2015-01-01",
    "endpoint_prefix": "es",
    "probe": {
     "method": "GET",
@@ -1714,7 +1577,6 @@
    "signing_name": "es"
   },
   {
-   "api_version": "2018-11-14",
    "endpoint_prefix": "elemental-inference",
    "probe": {
     "method": "GET",
@@ -1726,7 +1588,6 @@
    "signing_name": "elemental-inference"
   },
   {
-   "api_version": "2026-09-21",
    "endpoint_prefix": "end-user-messaging",
    "probe": {
     "method": "GET",
@@ -1738,7 +1599,6 @@
    "signing_name": "end-user-messaging"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "entityresolution",
    "probe": {
     "method": "GET",
@@ -1750,7 +1610,6 @@
    "signing_name": "entityresolution"
   },
   {
-   "api_version": "2015-10-07",
    "endpoint_prefix": "events",
    "json_version": "1.1",
    "probe": {
@@ -1764,7 +1623,6 @@
    "target_prefix": "AWSEvents"
   },
   {
-   "api_version": "2018-01-01",
    "endpoint_prefix": "fms",
    "json_version": "1.1",
    "probe": {
@@ -1778,7 +1636,6 @@
    "target_prefix": "AWSFMS_20180101"
   },
   {
-   "api_version": "2018-03-01",
    "endpoint_prefix": "fsx",
    "json_version": "1.1",
    "probe": {
@@ -1792,7 +1649,6 @@
    "target_prefix": "AWSSimbaAPIService_v20180301"
   },
   {
-   "api_version": "2015-08-04",
    "endpoint_prefix": "firehose",
    "json_version": "1.1",
    "probe": {
@@ -1806,7 +1662,6 @@
    "target_prefix": "Firehose_20150804"
   },
   {
-   "api_version": "2019-11-15",
    "endpoint_prefix": "frauddetector",
    "json_version": "1.1",
    "probe": {
@@ -1820,7 +1675,6 @@
    "target_prefix": "AWSHawksNestServiceFacade"
   },
   {
-   "api_version": "2023-09-07",
    "endpoint_prefix": "freetier",
    "json_version": "1.0",
    "probe": {
@@ -1834,7 +1688,6 @@
    "target_prefix": "AWSFreeTierService"
   },
   {
-   "api_version": "2015-10-01",
    "endpoint_prefix": "gamelift",
    "json_version": "1.1",
    "probe": {
@@ -1848,7 +1701,6 @@
    "target_prefix": "GameLift"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "gameliftstreams",
    "probe": {
     "method": "GET",
@@ -1860,35 +1712,30 @@
    "signing_name": "gameliftstreams"
   },
   {
-   "api_version": "2020-11-19",
    "endpoint_prefix": "geo-maps",
    "protocol": "rest-json",
    "service_id": "Geo Maps",
    "signing_name": "geo-maps"
   },
   {
-   "api_version": "2020-11-19",
    "endpoint_prefix": "geo-places",
    "protocol": "rest-json",
    "service_id": "Geo Places",
    "signing_name": "geo-places"
   },
   {
-   "api_version": "2020-11-19",
    "endpoint_prefix": "geo-routes",
    "protocol": "rest-json",
    "service_id": "Geo Routes",
    "signing_name": "geo-routes"
   },
   {
-   "api_version": "2012-06-01",
    "endpoint_prefix": "glacier",
    "protocol": "rest-json",
    "service_id": "Glacier",
    "signing_name": "glacier"
   },
   {
-   "api_version": "2018-08-08",
    "endpoint_prefix": "globalaccelerator",
    "json_version": "1.1",
    "probe": {
@@ -1902,7 +1749,6 @@
    "target_prefix": "GlobalAccelerator_V20180706"
   },
   {
-   "api_version": "2017-03-31",
    "endpoint_prefix": "glue",
    "json_version": "1.1",
    "probe": {
@@ -1916,7 +1762,6 @@
    "target_prefix": "AWSGlue"
   },
   {
-   "api_version": "2017-06-07",
    "endpoint_prefix": "greengrass",
    "probe": {
     "method": "GET",
@@ -1928,7 +1773,6 @@
    "signing_name": "greengrass"
   },
   {
-   "api_version": "2020-11-30",
    "endpoint_prefix": "greengrass",
    "probe": {
     "method": "GET",
@@ -1940,7 +1784,6 @@
    "signing_name": "greengrass"
   },
   {
-   "api_version": "2019-05-23",
    "endpoint_prefix": "groundstation",
    "probe": {
     "method": "GET",
@@ -1952,7 +1795,6 @@
    "signing_name": "groundstation"
   },
   {
-   "api_version": "2017-11-28",
    "endpoint_prefix": "guardduty",
    "probe": {
     "method": "GET",
@@ -1964,7 +1806,6 @@
    "signing_name": "guardduty"
   },
   {
-   "api_version": "2016-08-04",
    "endpoint_prefix": "health",
    "json_version": "1.1",
    "probe": {
@@ -1978,7 +1819,6 @@
    "target_prefix": "AWSHealth_20160804"
   },
   {
-   "api_version": "2017-07-01",
    "endpoint_prefix": "healthlake",
    "json_version": "1.0",
    "probe": {
@@ -2004,14 +1844,12 @@
    "signing_name": "iam"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "iam-toolbox",
    "protocol": "rest-json",
    "service_id": "IAM Toolbox",
    "signing_name": "iam"
   },
   {
-   "api_version": "2020-07-14",
    "endpoint_prefix": "ivsrealtime",
    "protocol": "rest-json",
    "service_id": "IVS RealTime",
@@ -2030,7 +1868,6 @@
    "signing_name": "importexport"
   },
   {
-   "api_version": "2016-02-16",
    "endpoint_prefix": "inspector",
    "json_version": "1.1",
    "probe": {
@@ -2044,21 +1881,18 @@
    "target_prefix": "InspectorService"
   },
   {
-   "api_version": "2023-08-08",
    "endpoint_prefix": "inspector-scan",
    "protocol": "rest-json",
    "service_id": "Inspector Scan",
    "signing_name": "inspector-scan"
   },
   {
-   "api_version": "2020-06-08",
    "endpoint_prefix": "inspector2",
    "protocol": "rest-json",
    "service_id": "Inspector2",
    "signing_name": "inspector2"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "interconnect",
    "json_version": "1.0",
    "probe": {
@@ -2072,7 +1906,6 @@
    "target_prefix": "Interconnect"
   },
   {
-   "api_version": "2021-06-03",
    "endpoint_prefix": "internetmonitor",
    "probe": {
     "method": "GET",
@@ -2084,7 +1917,6 @@
    "signing_name": "internetmonitor"
   },
   {
-   "api_version": "2024-12-01",
    "endpoint_prefix": "invoicing",
    "json_version": "1.0",
    "probe": {
@@ -2098,7 +1930,6 @@
    "target_prefix": "Invoicing"
   },
   {
-   "api_version": "2015-05-28",
    "endpoint_prefix": "iot",
    "probe": {
     "method": "GET",
@@ -2110,7 +1941,6 @@
    "signing_name": "iot"
   },
   {
-   "api_version": "2015-05-28",
    "endpoint_prefix": "data-ats.iot",
    "probe": {
     "method": "GET",
@@ -2122,14 +1952,12 @@
    "signing_name": "iotdata"
   },
   {
-   "api_version": "2017-09-29",
    "endpoint_prefix": "data.jobs.iot",
    "protocol": "rest-json",
    "service_id": "IoT Jobs Data Plane",
    "signing_name": "iot-jobs-data"
   },
   {
-   "api_version": "2025-03-03",
    "endpoint_prefix": "api.iotmanagedintegrations",
    "probe": {
     "method": "GET",
@@ -2141,7 +1969,6 @@
    "signing_name": "iotmanagedintegrations"
   },
   {
-   "api_version": "2020-11-22",
    "endpoint_prefix": "api.iotwireless",
    "probe": {
     "method": "GET",
@@ -2153,7 +1980,6 @@
    "signing_name": "iotwireless"
   },
   {
-   "api_version": "2021-06-17",
    "endpoint_prefix": "iotfleetwise",
    "json_version": "1.0",
    "probe": {
@@ -2167,7 +1993,6 @@
    "target_prefix": "IoTAutobahnControlPlane"
   },
   {
-   "api_version": "2018-10-05",
    "endpoint_prefix": "api.tunneling.iot",
    "json_version": "1.1",
    "probe": {
@@ -2181,7 +2006,6 @@
    "target_prefix": "IoTSecuredTunneling"
   },
   {
-   "api_version": "2019-12-02",
    "endpoint_prefix": "iotsitewise",
    "probe": {
     "method": "GET",
@@ -2193,7 +2017,6 @@
    "signing_name": "iotsitewise"
   },
   {
-   "api_version": "2018-09-06",
    "endpoint_prefix": "iotthingsgraph",
    "json_version": "1.1",
    "probe": {
@@ -2207,14 +2030,12 @@
    "target_prefix": "IotThingsGraphFrontEndService"
   },
   {
-   "api_version": "2021-11-29",
    "endpoint_prefix": "iottwinmaker",
    "protocol": "rest-json",
    "service_id": "IoTTwinMaker",
    "signing_name": "iottwinmaker"
   },
   {
-   "api_version": "2020-09-18",
    "endpoint_prefix": "api.iotdeviceadvisor",
    "probe": {
     "method": "GET",
@@ -2226,7 +2047,6 @@
    "signing_name": "iotdeviceadvisor"
   },
   {
-   "api_version": "2014-11-01",
    "endpoint_prefix": "kms",
    "json_version": "1.1",
    "probe": {
@@ -2240,7 +2060,6 @@
    "target_prefix": "TrentService"
   },
   {
-   "api_version": "2018-11-14",
    "endpoint_prefix": "kafka",
    "probe": {
     "method": "GET",
@@ -2252,7 +2071,6 @@
    "signing_name": "kafka"
   },
   {
-   "api_version": "2021-09-14",
    "endpoint_prefix": "kafkaconnect",
    "probe": {
     "method": "GET",
@@ -2264,7 +2082,6 @@
    "signing_name": "kafkaconnect"
   },
   {
-   "api_version": "2022-10-19",
    "endpoint_prefix": "kendra-ranking",
    "json_version": "1.0",
    "probe": {
@@ -2278,7 +2095,6 @@
    "target_prefix": "AWSKendraRerankingFrontendService"
   },
   {
-   "api_version": "2022-02-10",
    "endpoint_prefix": "cassandra",
    "json_version": "1.0",
    "probe": {
@@ -2292,7 +2108,6 @@
    "target_prefix": "KeyspacesService"
   },
   {
-   "api_version": "2024-09-09",
    "endpoint_prefix": "cassandra-streams",
    "json_version": "1.0",
    "probe": {
@@ -2306,7 +2121,6 @@
    "target_prefix": "KeyspacesStreams"
   },
   {
-   "api_version": "2013-12-02",
    "endpoint_prefix": "kinesis",
    "json_version": "1.1",
    "probe": {
@@ -2320,7 +2134,6 @@
    "target_prefix": "Kinesis_20131202"
   },
   {
-   "api_version": "2015-08-14",
    "endpoint_prefix": "kinesisanalytics",
    "json_version": "1.1",
    "probe": {
@@ -2334,7 +2147,6 @@
    "target_prefix": "KinesisAnalytics_20150814"
   },
   {
-   "api_version": "2018-05-23",
    "endpoint_prefix": "kinesisanalytics",
    "json_version": "1.1",
    "probe": {
@@ -2348,49 +2160,42 @@
    "target_prefix": "KinesisAnalytics_20180523"
   },
   {
-   "api_version": "2017-09-30",
    "endpoint_prefix": "kinesisvideo",
    "protocol": "rest-json",
    "service_id": "Kinesis Video",
    "signing_name": "kinesisvideo"
   },
   {
-   "api_version": "2017-09-30",
    "endpoint_prefix": "kinesisvideo",
    "protocol": "rest-json",
    "service_id": "Kinesis Video Archived Media",
    "signing_name": "kinesisvideo"
   },
   {
-   "api_version": "2017-09-30",
    "endpoint_prefix": "kinesisvideo",
    "protocol": "rest-json",
    "service_id": "Kinesis Video Media",
    "signing_name": "kinesisvideo"
   },
   {
-   "api_version": "2019-12-04",
    "endpoint_prefix": "kinesisvideo",
    "protocol": "rest-json",
    "service_id": "Kinesis Video Signaling",
    "signing_name": "kinesisvideo"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "kinesisvideo",
    "protocol": "rest-json",
    "service_id": "Kinesis Video WebRTC Storage",
    "signing_name": "kinesisvideo"
   },
   {
-   "api_version": "2017-03-31",
    "endpoint_prefix": "lakeformation",
    "protocol": "rest-json",
    "service_id": "LakeFormation",
    "signing_name": "lakeformation"
   },
   {
-   "api_version": "2015-03-31",
    "endpoint_prefix": "lambda",
    "probe": {
     "method": "GET",
@@ -2402,7 +2207,6 @@
    "signing_name": "lambda"
   },
   {
-   "api_version": "2026-04-30",
    "endpoint_prefix": "lambda",
    "probe": {
     "method": "GET",
@@ -2414,7 +2218,6 @@
    "signing_name": "lambda"
   },
   {
-   "api_version": "2025-09-09",
    "endpoint_prefix": "lambda",
    "probe": {
     "method": "GET",
@@ -2426,7 +2229,6 @@
    "signing_name": "lambda"
   },
   {
-   "api_version": "2025-03-07",
    "endpoint_prefix": "lambda",
    "probe": {
     "method": "GET",
@@ -2438,14 +2240,12 @@
    "signing_name": "lambda"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "launchwizard",
    "protocol": "rest-json",
    "service_id": "Launch Wizard",
    "signing_name": "launchwizard"
   },
   {
-   "api_version": "2017-04-19",
    "endpoint_prefix": "models.lex",
    "probe": {
     "method": "GET",
@@ -2457,28 +2257,24 @@
    "signing_name": "lex"
   },
   {
-   "api_version": "2020-08-07",
    "endpoint_prefix": "models-v2-lex",
    "protocol": "rest-json",
    "service_id": "Lex Models V2",
    "signing_name": "lex"
   },
   {
-   "api_version": "2016-11-28",
    "endpoint_prefix": "runtime.lex",
    "protocol": "rest-json",
    "service_id": "Lex Runtime Service",
    "signing_name": "lex"
   },
   {
-   "api_version": "2020-08-07",
    "endpoint_prefix": "runtime-v2-lex",
    "protocol": "rest-json",
    "service_id": "Lex Runtime V2",
    "signing_name": "lex"
   },
   {
-   "api_version": "2018-08-01",
    "endpoint_prefix": "license-manager",
    "json_version": "1.1",
    "probe": {
@@ -2492,21 +2288,18 @@
    "target_prefix": "AWSLicenseManager"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "license-manager-linux-subscriptions",
    "protocol": "rest-json",
    "service_id": "License Manager Linux Subscriptions",
    "signing_name": "license-manager-linux-subscriptions"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "license-manager-user-subscriptions",
    "protocol": "rest-json",
    "service_id": "License Manager User Subscriptions",
    "signing_name": "license-manager-user-subscriptions"
   },
   {
-   "api_version": "2016-11-28",
    "endpoint_prefix": "lightsail",
    "json_version": "1.1",
    "probe": {
@@ -2520,14 +2313,12 @@
    "target_prefix": "Lightsail_20161128"
   },
   {
-   "api_version": "2020-11-19",
    "endpoint_prefix": "geo",
    "protocol": "rest-json",
    "service_id": "Location",
    "signing_name": "geo"
   },
   {
-   "api_version": "2020-12-15",
    "endpoint_prefix": "lookoutequipment",
    "json_version": "1.0",
    "probe": {
@@ -2541,14 +2332,12 @@
    "target_prefix": "AWSLookoutEquipmentFrontendService"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "mpa",
    "protocol": "rest-json",
    "service_id": "MPA",
    "signing_name": "mpa"
   },
   {
-   "api_version": "2017-01-17",
    "endpoint_prefix": "mturk-requester",
    "json_version": "1.1",
    "probe": {
@@ -2562,7 +2351,6 @@
    "target_prefix": "MTurkRequesterServiceV20170117"
   },
   {
-   "api_version": "2020-07-01",
    "endpoint_prefix": "airflow",
    "probe": {
     "method": "GET",
@@ -2574,7 +2362,6 @@
    "signing_name": "airflow"
   },
   {
-   "api_version": "2024-07-26",
    "endpoint_prefix": "airflow-serverless",
    "json_version": "1.0",
    "probe": {
@@ -2588,7 +2375,6 @@
    "target_prefix": "AmazonMWAAServerless"
   },
   {
-   "api_version": "2014-12-12",
    "endpoint_prefix": "machinelearning",
    "json_version": "1.1",
    "probe": {
@@ -2602,7 +2388,6 @@
    "target_prefix": "AmazonML_20141212"
   },
   {
-   "api_version": "2020-01-01",
    "endpoint_prefix": "macie2",
    "probe": {
     "method": "GET",
@@ -2614,7 +2399,6 @@
    "signing_name": "macie2"
   },
   {
-   "api_version": "2023-10-17",
    "endpoint_prefix": "mail-manager",
    "json_version": "1.0",
    "probe": {
@@ -2628,7 +2412,6 @@
    "target_prefix": "MailManagerSvc"
   },
   {
-   "api_version": "2018-09-24",
    "endpoint_prefix": "managedblockchain",
    "probe": {
     "method": "GET",
@@ -2640,14 +2423,12 @@
    "signing_name": "managedblockchain"
   },
   {
-   "api_version": "2023-05-04",
    "endpoint_prefix": "managedblockchain-query",
    "protocol": "rest-json",
    "service_id": "ManagedBlockchain Query",
    "signing_name": "managedblockchain-query"
   },
   {
-   "api_version": "2020-03-01",
    "endpoint_prefix": "agreement-marketplace",
    "json_version": "1.0",
    "probe": {
@@ -2661,7 +2442,6 @@
    "target_prefix": "AWSMPCommerceService_v20200301"
   },
   {
-   "api_version": "2018-09-17",
    "endpoint_prefix": "catalog.marketplace",
    "probe": {
     "method": "GET",
@@ -2673,7 +2453,6 @@
    "signing_name": "aws-marketplace"
   },
   {
-   "api_version": "2015-07-01",
    "endpoint_prefix": "marketplacecommerceanalytics",
    "json_version": "1.1",
    "protocol": "json",
@@ -2682,21 +2461,18 @@
    "target_prefix": "MarketplaceCommerceAnalytics20150701"
   },
   {
-   "api_version": "2023-01-25",
    "endpoint_prefix": "deployment-marketplace",
    "protocol": "rest-json",
    "service_id": "Marketplace Deployment",
    "signing_name": "aws-marketplace"
   },
   {
-   "api_version": "2026-02-05",
    "endpoint_prefix": "discovery-marketplace",
    "protocol": "rest-json",
    "service_id": "Marketplace Discovery",
    "signing_name": "aws-marketplace"
   },
   {
-   "api_version": "2017-01-11",
    "endpoint_prefix": "entitlement.marketplace",
    "json_version": "1.1",
    "protocol": "json",
@@ -2705,7 +2481,6 @@
    "target_prefix": "AWSMPEntitlementService"
   },
   {
-   "api_version": "2016-01-14",
    "endpoint_prefix": "metering.marketplace",
    "json_version": "1.1",
    "protocol": "json",
@@ -2714,14 +2489,12 @@
    "target_prefix": "AWSMPMeteringService"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "reporting-marketplace",
    "protocol": "rest-json",
    "service_id": "Marketplace Reporting",
    "signing_name": "aws-marketplace"
   },
   {
-   "api_version": "2018-11-14",
    "endpoint_prefix": "mediaconnect",
    "probe": {
     "method": "GET",
@@ -2733,7 +2506,6 @@
    "signing_name": "mediaconnect"
   },
   {
-   "api_version": "2017-08-29",
    "endpoint_prefix": "mediaconvert",
    "probe": {
     "method": "GET",
@@ -2745,7 +2517,6 @@
    "signing_name": "mediaconvert"
   },
   {
-   "api_version": "2017-10-14",
    "endpoint_prefix": "medialive",
    "probe": {
     "method": "GET",
@@ -2757,7 +2528,6 @@
    "signing_name": "medialive"
   },
   {
-   "api_version": "2017-10-12",
    "endpoint_prefix": "mediapackage",
    "probe": {
     "method": "GET",
@@ -2769,7 +2539,6 @@
    "signing_name": "mediapackage"
   },
   {
-   "api_version": "2018-11-07",
    "endpoint_prefix": "mediapackage-vod",
    "probe": {
     "method": "GET",
@@ -2781,7 +2550,6 @@
    "signing_name": "mediapackage-vod"
   },
   {
-   "api_version": "2022-12-25",
    "endpoint_prefix": "mediapackagev2",
    "probe": {
     "method": "GET",
@@ -2793,7 +2561,6 @@
    "signing_name": "mediapackagev2"
   },
   {
-   "api_version": "2017-09-01",
    "endpoint_prefix": "mediastore",
    "json_version": "1.1",
    "probe": {
@@ -2807,7 +2574,6 @@
    "target_prefix": "MediaStore_20170901"
   },
   {
-   "api_version": "2017-09-01",
    "endpoint_prefix": "data.mediastore",
    "probe": {
     "method": "GET",
@@ -2819,7 +2585,6 @@
    "signing_name": "mediastore"
   },
   {
-   "api_version": "2018-04-23",
    "endpoint_prefix": "api.mediatailor",
    "probe": {
     "method": "GET",
@@ -2831,7 +2596,6 @@
    "signing_name": "mediatailor"
   },
   {
-   "api_version": "2023-07-19",
    "endpoint_prefix": "medical-imaging",
    "probe": {
     "method": "GET",
@@ -2843,7 +2607,6 @@
    "signing_name": "medical-imaging"
   },
   {
-   "api_version": "2021-01-01",
    "endpoint_prefix": "memory-db",
    "json_version": "1.1",
    "probe": {
@@ -2857,7 +2620,6 @@
    "target_prefix": "AmazonMemoryDB"
   },
   {
-   "api_version": "2017-05-31",
    "endpoint_prefix": "mgh",
    "json_version": "1.1",
    "probe": {
@@ -2871,7 +2633,6 @@
    "target_prefix": "AWSMigrationHub"
   },
   {
-   "api_version": "2021-10-26",
    "endpoint_prefix": "refactor-spaces",
    "probe": {
     "method": "GET",
@@ -2883,7 +2644,6 @@
    "signing_name": "refactor-spaces"
   },
   {
-   "api_version": "2019-06-30",
    "endpoint_prefix": "migrationhub-config",
    "json_version": "1.1",
    "probe": {
@@ -2897,7 +2657,6 @@
    "target_prefix": "AWSMigrationHubMultiAccountService"
   },
   {
-   "api_version": "2021-08-28",
    "endpoint_prefix": "migrationhub-orchestrator",
    "probe": {
     "method": "GET",
@@ -2909,7 +2668,6 @@
    "signing_name": "migrationhub-orchestrator"
   },
   {
-   "api_version": "2020-02-19",
    "endpoint_prefix": "migrationhub-strategy",
    "probe": {
     "method": "GET",
@@ -2933,7 +2691,6 @@
    "signing_name": "rds"
   },
   {
-   "api_version": "2023-11-29",
    "endpoint_prefix": "neptune-graph",
    "probe": {
     "method": "GET",
@@ -2945,7 +2702,6 @@
    "signing_name": "neptune-graph"
   },
   {
-   "api_version": "2020-11-12",
    "endpoint_prefix": "network-firewall",
    "json_version": "1.0",
    "probe": {
@@ -2959,7 +2715,6 @@
    "target_prefix": "NetworkFirewall_20201112"
   },
   {
-   "api_version": "2025-10-30",
    "endpoint_prefix": "network-security-manager",
    "probe": {
     "method": "GET",
@@ -2971,7 +2726,6 @@
    "signing_name": "network-security-manager"
   },
   {
-   "api_version": "2023-04-19",
    "endpoint_prefix": "networkflowmonitor",
    "probe": {
     "method": "GET",
@@ -2983,7 +2737,6 @@
    "signing_name": "networkflowmonitor"
   },
   {
-   "api_version": "2019-07-05",
    "endpoint_prefix": "networkmanager",
    "probe": {
     "method": "GET",
@@ -2995,7 +2748,6 @@
    "signing_name": "networkmanager"
   },
   {
-   "api_version": "2023-08-01",
    "endpoint_prefix": "networkmonitor",
    "probe": {
     "method": "GET",
@@ -3007,7 +2759,6 @@
    "signing_name": "networkmonitor"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "notifications",
    "probe": {
     "method": "GET",
@@ -3019,7 +2770,6 @@
    "signing_name": "notifications"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "notifications-contacts",
    "probe": {
     "method": "GET",
@@ -3031,21 +2781,18 @@
    "signing_name": "notifications-contacts"
   },
   {
-   "api_version": "2025-08-22",
    "endpoint_prefix": "nova-act",
    "protocol": "rest-json",
    "service_id": "Nova Act",
    "signing_name": "nova-act"
   },
   {
-   "api_version": "2022-06-10",
    "endpoint_prefix": "oam",
    "protocol": "rest-json",
    "service_id": "OAM",
    "signing_name": "oam"
   },
   {
-   "api_version": "2022-01-01",
    "endpoint_prefix": "osis",
    "probe": {
     "method": "GET",
@@ -3057,14 +2804,12 @@
    "signing_name": "osis"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "observabilityadmin",
    "protocol": "rest-json",
    "service_id": "ObservabilityAdmin",
    "signing_name": "observabilityadmin"
   },
   {
-   "api_version": "2022-11-28",
    "endpoint_prefix": "omics",
    "probe": {
     "method": "GET",
@@ -3076,7 +2821,6 @@
    "signing_name": "omics"
   },
   {
-   "api_version": "2021-01-01",
    "endpoint_prefix": "es",
    "probe": {
     "method": "GET",
@@ -3088,7 +2832,6 @@
    "signing_name": "es"
   },
   {
-   "api_version": "2021-11-01",
    "endpoint_prefix": "aoss",
    "json_version": "1.0",
    "probe": {
@@ -3102,7 +2845,6 @@
    "target_prefix": "OpenSearchServerless"
   },
   {
-   "api_version": "2016-11-28",
    "endpoint_prefix": "organizations",
    "json_version": "1.1",
    "probe": {
@@ -3116,7 +2858,6 @@
    "target_prefix": "AWSOrganizationsV20161128"
   },
   {
-   "api_version": "2019-12-03",
    "endpoint_prefix": "outposts",
    "probe": {
     "method": "GET",
@@ -3128,7 +2869,6 @@
    "signing_name": "outposts"
   },
   {
-   "api_version": "2023-02-10",
    "endpoint_prefix": "pcs",
    "json_version": "1.0",
    "probe": {
@@ -3142,7 +2882,6 @@
    "target_prefix": "AWSParallelComputingService"
   },
   {
-   "api_version": "2018-02-27",
    "endpoint_prefix": "pi",
    "json_version": "1.1",
    "probe": {
@@ -3156,7 +2895,6 @@
    "target_prefix": "PerformanceInsightsv20180227"
   },
   {
-   "api_version": "2025-04-04",
    "endpoint_prefix": "partnercentral-account",
    "json_version": "1.0",
    "probe": {
@@ -3170,7 +2908,6 @@
    "target_prefix": "PartnerCentralAccount"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "partnercentral-benefits",
    "json_version": "1.0",
    "probe": {
@@ -3184,7 +2921,6 @@
    "target_prefix": "PartnerCentralBenefitsService"
   },
   {
-   "api_version": "2024-03-18",
    "endpoint_prefix": "partnercentral-channel",
    "json_version": "1.0",
    "probe": {
@@ -3198,7 +2934,6 @@
    "target_prefix": "PartnerCentralChannel"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "partnercentral-selling",
    "json_version": "1.0",
    "probe": {
@@ -3212,7 +2947,6 @@
    "target_prefix": "AWSPartnerCentralSelling"
   },
   {
-   "api_version": "2021-09-14",
    "endpoint_prefix": "controlplane.payment-cryptography",
    "json_version": "1.0",
    "probe": {
@@ -3226,14 +2960,12 @@
    "target_prefix": "PaymentCryptographyControlPlane"
   },
   {
-   "api_version": "2022-02-03",
    "endpoint_prefix": "dataplane.payment-cryptography",
    "protocol": "rest-json",
    "service_id": "Payment Cryptography Data",
    "signing_name": "payment-cryptography"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "pca-connector-ad",
    "probe": {
     "method": "GET",
@@ -3245,7 +2977,6 @@
    "signing_name": "pca-connector-ad"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "pca-connector-scep",
    "probe": {
     "method": "GET",
@@ -3257,7 +2988,6 @@
    "signing_name": "pca-connector-scep"
   },
   {
-   "api_version": "2018-05-22",
    "endpoint_prefix": "personalize",
    "json_version": "1.1",
    "probe": {
@@ -3271,21 +3001,18 @@
    "target_prefix": "AmazonPersonalize"
   },
   {
-   "api_version": "2018-03-22",
    "endpoint_prefix": "personalize-events",
    "protocol": "rest-json",
    "service_id": "Personalize Events",
    "signing_name": "personalize"
   },
   {
-   "api_version": "2018-05-22",
    "endpoint_prefix": "personalize-runtime",
    "protocol": "rest-json",
    "service_id": "Personalize Runtime",
    "signing_name": "personalize"
   },
   {
-   "api_version": "2016-12-01",
    "endpoint_prefix": "pinpoint",
    "probe": {
     "method": "GET",
@@ -3297,7 +3024,6 @@
    "signing_name": "mobiletargeting"
   },
   {
-   "api_version": "2018-07-26",
    "endpoint_prefix": "email",
    "probe": {
     "method": "GET",
@@ -3309,7 +3035,6 @@
    "signing_name": "ses"
   },
   {
-   "api_version": "2018-09-05",
    "endpoint_prefix": "sms-voice.pinpoint",
    "probe": {
     "method": "GET",
@@ -3321,7 +3046,6 @@
    "signing_name": "sms-voice"
   },
   {
-   "api_version": "2018-09-05",
    "endpoint_prefix": "sms-voice.pinpoint",
    "probe": {
     "method": "GET",
@@ -3333,7 +3057,6 @@
    "signing_name": "sms-voice"
   },
   {
-   "api_version": "2022-03-31",
    "endpoint_prefix": "sms-voice",
    "json_version": "1.0",
    "probe": {
@@ -3347,7 +3070,6 @@
    "target_prefix": "PinpointSMSVoiceV2"
   },
   {
-   "api_version": "2015-10-07",
    "endpoint_prefix": "pipes",
    "probe": {
     "method": "GET",
@@ -3359,7 +3081,6 @@
    "signing_name": "pipes"
   },
   {
-   "api_version": "2016-06-10",
    "endpoint_prefix": "polly",
    "probe": {
     "method": "GET",
@@ -3371,7 +3092,6 @@
    "signing_name": "polly"
   },
   {
-   "api_version": "2017-10-15",
    "endpoint_prefix": "api.pricing",
    "json_version": "1.1",
    "probe": {
@@ -3385,14 +3105,12 @@
    "target_prefix": "AWSPriceListService"
   },
   {
-   "api_version": "2025-08-05",
    "endpoint_prefix": "pricingplanmanager",
    "protocol": "rest-json",
    "service_id": "Pricing Plan Manager",
    "signing_name": "pricingplanmanager"
   },
   {
-   "api_version": "2020-07-20",
    "endpoint_prefix": "proton",
    "json_version": "1.0",
    "probe": {
@@ -3406,7 +3124,6 @@
    "target_prefix": "AwsProton20200720"
   },
   {
-   "api_version": "2023-11-27",
    "endpoint_prefix": "data.qapps",
    "probe": {
     "method": "GET",
@@ -3418,7 +3135,6 @@
    "signing_name": "qapps"
   },
   {
-   "api_version": "2023-11-27",
    "endpoint_prefix": "qbusiness",
    "probe": {
     "method": "GET",
@@ -3430,7 +3146,6 @@
    "signing_name": "qbusiness"
   },
   {
-   "api_version": "2020-10-19",
    "endpoint_prefix": "wisdom",
    "probe": {
     "method": "GET",
@@ -3442,7 +3157,6 @@
    "signing_name": "wisdom"
   },
   {
-   "api_version": "2018-04-01",
    "endpoint_prefix": "quicksight",
    "probe": {
     "method": "GET",
@@ -3454,7 +3168,6 @@
    "signing_name": "quicksight"
   },
   {
-   "api_version": "2018-01-04",
    "endpoint_prefix": "ram",
    "protocol": "rest-json",
    "service_id": "RAM",
@@ -3473,14 +3186,12 @@
    "signing_name": "rds"
   },
   {
-   "api_version": "2018-08-01",
    "endpoint_prefix": "rds-data",
    "protocol": "rest-json",
    "service_id": "RDS Data",
    "signing_name": "rds-data"
   },
   {
-   "api_version": "2023-05-15",
    "endpoint_prefix": "rtbfabric",
    "probe": {
     "method": "GET",
@@ -3492,7 +3203,6 @@
    "signing_name": "rtbfabric"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "rum",
    "protocol": "rest-json",
    "service_id": "RUM",
@@ -3511,7 +3221,6 @@
    "signing_name": "redshift"
   },
   {
-   "api_version": "2019-12-20",
    "endpoint_prefix": "redshift-data",
    "json_version": "1.1",
    "probe": {
@@ -3525,7 +3234,6 @@
    "target_prefix": "RedshiftData"
   },
   {
-   "api_version": "2021-04-21",
    "endpoint_prefix": "redshift-serverless",
    "json_version": "1.1",
    "probe": {
@@ -3539,7 +3247,6 @@
    "target_prefix": "RedshiftServerless"
   },
   {
-   "api_version": "2016-06-27",
    "endpoint_prefix": "rekognition",
    "json_version": "1.1",
    "probe": {
@@ -3553,21 +3260,18 @@
    "target_prefix": "RekognitionService"
   },
   {
-   "api_version": "2022-07-28",
    "endpoint_prefix": "resource-explorer-2",
    "protocol": "rest-json",
    "service_id": "Resource Explorer 2",
    "signing_name": "resource-explorer-2"
   },
   {
-   "api_version": "2017-11-27",
    "endpoint_prefix": "resource-groups",
    "protocol": "rest-json",
    "service_id": "Resource Groups",
    "signing_name": "resource-groups"
   },
   {
-   "api_version": "2017-01-26",
    "endpoint_prefix": "tagging",
    "json_version": "1.1",
    "probe": {
@@ -3581,7 +3285,6 @@
    "target_prefix": "ResourceGroupsTaggingAPI_20170126"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "rolesanywhere",
    "probe": {
     "method": "GET",
@@ -3593,7 +3296,6 @@
    "signing_name": "rolesanywhere"
   },
   {
-   "api_version": "2013-04-01",
    "endpoint_prefix": "route53",
    "probe": {
     "method": "GET",
@@ -3605,7 +3307,6 @@
    "signing_name": "route53"
   },
   {
-   "api_version": "2014-05-15",
    "endpoint_prefix": "route53domains",
    "json_version": "1.1",
    "probe": {
@@ -3619,7 +3320,6 @@
    "target_prefix": "Route53Domains_v20140515"
   },
   {
-   "api_version": "2019-12-02",
    "endpoint_prefix": "route53-recovery-cluster",
    "json_version": "1.0",
    "probe": {
@@ -3633,7 +3333,6 @@
    "target_prefix": "ToggleCustomerAPI"
   },
   {
-   "api_version": "2020-11-02",
    "endpoint_prefix": "route53-recovery-control-config",
    "probe": {
     "method": "GET",
@@ -3645,7 +3344,6 @@
    "signing_name": "route53-recovery-control-config"
   },
   {
-   "api_version": "2019-12-02",
    "endpoint_prefix": "route53-recovery-readiness",
    "probe": {
     "method": "GET",
@@ -3657,7 +3355,6 @@
    "signing_name": "route53-recovery-readiness"
   },
   {
-   "api_version": "2022-09-27",
    "endpoint_prefix": "route53globalresolver",
    "probe": {
     "method": "GET",
@@ -3669,7 +3366,6 @@
    "signing_name": "route53globalresolver"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "route53profiles",
    "probe": {
     "method": "GET",
@@ -3681,7 +3377,6 @@
    "signing_name": "route53profiles"
   },
   {
-   "api_version": "2018-04-01",
    "endpoint_prefix": "route53resolver",
    "json_version": "1.1",
    "probe": {
@@ -3695,7 +3390,6 @@
    "target_prefix": "Route53Resolver"
   },
   {
-   "api_version": "2006-03-01",
    "endpoint_prefix": "s3",
    "probe": {
     "method": "GET",
@@ -3707,7 +3401,6 @@
    "signing_name": "s3"
   },
   {
-   "api_version": "2018-08-20",
    "endpoint_prefix": "s3-control",
    "probe": {
     "method": "GET",
@@ -3719,7 +3412,6 @@
    "signing_name": "s3"
   },
   {
-   "api_version": "2025-05-05",
    "endpoint_prefix": "s3files",
    "probe": {
     "method": "GET",
@@ -3731,7 +3423,6 @@
    "signing_name": "s3files"
   },
   {
-   "api_version": "2017-07-25",
    "endpoint_prefix": "s3-outposts",
    "probe": {
     "method": "GET",
@@ -3743,7 +3434,6 @@
    "signing_name": "s3-outposts"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "s3tables",
    "probe": {
     "method": "GET",
@@ -3755,7 +3445,6 @@
    "signing_name": "s3tables"
   },
   {
-   "api_version": "2025-07-15",
    "endpoint_prefix": "s3vectors",
    "protocol": "rest-json",
    "service_id": "S3Vectors",
@@ -3774,7 +3463,6 @@
    "signing_name": "ses"
   },
   {
-   "api_version": "2019-09-27",
    "endpoint_prefix": "email",
    "probe": {
     "method": "GET",
@@ -3786,7 +3474,6 @@
    "signing_name": "ses"
   },
   {
-   "api_version": "2016-11-23",
    "endpoint_prefix": "states",
    "json_version": "1.0",
    "probe": {
@@ -3812,7 +3499,6 @@
    "signing_name": "sns"
   },
   {
-   "api_version": "2012-11-05",
    "endpoint_prefix": "sqs",
    "json_version": "1.0",
    "probe": {
@@ -3826,7 +3512,6 @@
    "target_prefix": "AmazonSQS"
   },
   {
-   "api_version": "2014-11-06",
    "endpoint_prefix": "ssm",
    "json_version": "1.1",
    "probe": {
@@ -3840,7 +3525,6 @@
    "target_prefix": "AmazonSSM"
   },
   {
-   "api_version": "2021-05-03",
    "endpoint_prefix": "ssm-contacts",
    "json_version": "1.1",
    "probe": {
@@ -3854,21 +3538,18 @@
    "target_prefix": "SSMContacts"
   },
   {
-   "api_version": "2021-05-01",
    "endpoint_prefix": "ssm-guiconnect",
    "protocol": "rest-json",
    "service_id": "SSM GuiConnect",
    "signing_name": "ssm-guiconnect"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "ssm-incidents",
    "protocol": "rest-json",
    "service_id": "SSM Incidents",
    "signing_name": "ssm-incidents"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "ssm-quicksetup",
    "probe": {
     "method": "GET",
@@ -3880,7 +3561,6 @@
    "signing_name": "ssm-quicksetup"
   },
   {
-   "api_version": "2019-06-10",
    "endpoint_prefix": "portal.sso",
    "probe": {
     "method": "GET",
@@ -3892,7 +3572,6 @@
    "signing_name": "awsssoportal"
   },
   {
-   "api_version": "2020-07-20",
    "endpoint_prefix": "sso",
    "json_version": "1.1",
    "probe": {
@@ -3906,7 +3585,6 @@
    "target_prefix": "SWBExternalService"
   },
   {
-   "api_version": "2019-06-10",
    "endpoint_prefix": "oidc",
    "protocol": "rest-json",
    "service_id": "SSO OIDC",
@@ -3925,7 +3603,6 @@
    "signing_name": "sts"
   },
   {
-   "api_version": "2012-01-25",
    "endpoint_prefix": "swf",
    "json_version": "1.0",
    "probe": {
@@ -3939,7 +3616,6 @@
    "target_prefix": "SimpleWorkflowService"
   },
   {
-   "api_version": "2017-07-24",
    "endpoint_prefix": "api.sagemaker",
    "json_version": "1.1",
    "probe": {
@@ -3953,7 +3629,6 @@
    "target_prefix": "SageMaker"
   },
   {
-   "api_version": "2019-11-07",
    "endpoint_prefix": "a2i-runtime.sagemaker",
    "probe": {
     "method": "GET",
@@ -3965,14 +3640,12 @@
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2020-07-01",
    "endpoint_prefix": "featurestore-runtime.sagemaker",
    "protocol": "rest-json",
    "service_id": "SageMaker FeatureStore Runtime",
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2020-05-27",
    "endpoint_prefix": "sagemaker-geospatial",
    "probe": {
     "method": "GET",
@@ -3984,42 +3657,36 @@
    "signing_name": "sagemaker-geospatial"
   },
   {
-   "api_version": "2022-09-30",
    "endpoint_prefix": "metrics.sagemaker",
    "protocol": "rest-json",
    "service_id": "SageMaker Metrics",
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2017-05-13",
    "endpoint_prefix": "runtime.sagemaker",
    "protocol": "rest-json",
    "service_id": "SageMaker Runtime",
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2025-02-10",
    "endpoint_prefix": "training-session-runtime.sagemaker",
    "protocol": "rest-json",
    "service_id": "SageMakerTrainingSessionRuntime",
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2020-09-23",
    "endpoint_prefix": "edge.sagemaker",
    "protocol": "rest-json",
    "service_id": "Sagemaker Edge",
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2026-02-01",
    "endpoint_prefix": "job-runtime.sagemaker",
    "protocol": "rest-json",
    "service_id": "SagemakerJobRuntime",
    "signing_name": "sagemaker"
   },
   {
-   "api_version": "2021-06-30",
    "endpoint_prefix": "scheduler",
    "probe": {
     "method": "GET",
@@ -4031,7 +3698,6 @@
    "signing_name": "scheduler"
   },
   {
-   "api_version": "2017-10-17",
    "endpoint_prefix": "secretsmanager",
    "json_version": "1.1",
    "probe": {
@@ -4045,21 +3711,18 @@
    "target_prefix": "secretsmanager"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "security-ir",
    "protocol": "rest-json",
    "service_id": "Security IR",
    "signing_name": "security-ir"
   },
   {
-   "api_version": "2025-09-06",
    "endpoint_prefix": "securityagent",
    "protocol": "rest-json",
    "service_id": "SecurityAgent",
    "signing_name": "securityagent"
   },
   {
-   "api_version": "2018-10-26",
    "endpoint_prefix": "securityhub",
    "probe": {
     "method": "GET",
@@ -4071,7 +3734,6 @@
    "signing_name": "securityhub"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "securitylake",
    "probe": {
     "method": "GET",
@@ -4083,7 +3745,6 @@
    "signing_name": "securitylake"
   },
   {
-   "api_version": "2017-09-08",
    "endpoint_prefix": "serverlessrepo",
    "probe": {
     "method": "GET",
@@ -4095,7 +3756,6 @@
    "signing_name": "serverlessrepo"
   },
   {
-   "api_version": "2015-12-10",
    "endpoint_prefix": "servicecatalog",
    "json_version": "1.1",
    "probe": {
@@ -4109,7 +3769,6 @@
    "target_prefix": "AWS242ServiceCatalogService"
   },
   {
-   "api_version": "2020-06-24",
    "endpoint_prefix": "servicecatalog-appregistry",
    "probe": {
     "method": "GET",
@@ -4121,7 +3780,6 @@
    "signing_name": "servicecatalog"
   },
   {
-   "api_version": "2019-06-24",
    "endpoint_prefix": "servicequotas",
    "json_version": "1.1",
    "probe": {
@@ -4135,7 +3793,6 @@
    "target_prefix": "ServiceQuotasV20190624"
   },
   {
-   "api_version": "2017-03-14",
    "endpoint_prefix": "servicediscovery",
    "json_version": "1.1",
    "probe": {
@@ -4149,7 +3806,6 @@
    "target_prefix": "Route53AutoNaming_v20170314"
   },
   {
-   "api_version": "2016-06-02",
    "endpoint_prefix": "shield",
    "json_version": "1.1",
    "probe": {
@@ -4163,14 +3819,12 @@
    "target_prefix": "AWSShield_20160616"
   },
   {
-   "api_version": "2017-08-25",
    "endpoint_prefix": "data-signer",
    "protocol": "rest-json",
    "service_id": "Signer Data",
    "signing_name": "signer"
   },
   {
-   "api_version": "2023-01-01",
    "endpoint_prefix": "signin",
    "protocol": "rest-json",
    "service_id": "Signin",
@@ -4189,14 +3843,12 @@
    "signing_name": "sdb"
   },
   {
-   "api_version": "2025-09-26",
    "endpoint_prefix": "sdb",
    "protocol": "rest-json",
    "service_id": "SimpleDBv2",
    "signing_name": "sdb"
   },
   {
-   "api_version": "2021-08-04",
    "endpoint_prefix": "snow-device-management",
    "probe": {
     "method": "GET",
@@ -4208,7 +3860,6 @@
    "signing_name": "snow-device-management"
   },
   {
-   "api_version": "2016-06-30",
    "endpoint_prefix": "snowball",
    "json_version": "1.1",
    "probe": {
@@ -4222,7 +3873,6 @@
    "target_prefix": "AWSIESnowballJobManagementService"
   },
   {
-   "api_version": "2024-01-01",
    "endpoint_prefix": "social-messaging",
    "probe": {
     "method": "GET",
@@ -4234,14 +3884,12 @@
    "signing_name": "social-messaging"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "ssm-sap",
    "protocol": "rest-json",
    "service_id": "Ssm Sap",
    "signing_name": "ssm-sap"
   },
   {
-   "api_version": "2013-06-30",
    "endpoint_prefix": "storagegateway",
    "json_version": "1.1",
    "probe": {
@@ -4255,7 +3903,6 @@
    "target_prefix": "StorageGateway_20130630"
   },
   {
-   "api_version": "2024-01-01",
    "endpoint_prefix": "scn",
    "probe": {
     "method": "GET",
@@ -4267,7 +3914,6 @@
    "signing_name": "scn"
   },
   {
-   "api_version": "2013-04-15",
    "endpoint_prefix": "support",
    "json_version": "1.1",
    "probe": {
@@ -4281,14 +3927,12 @@
    "target_prefix": "AWSSupport_20130415"
   },
   {
-   "api_version": "2021-08-20",
    "endpoint_prefix": "supportapp",
    "protocol": "rest-json",
    "service_id": "Support App",
    "signing_name": "supportapp"
   },
   {
-   "api_version": "2026-06-30",
    "endpoint_prefix": "supportauthz",
    "probe": {
     "method": "GET",
@@ -4300,21 +3944,18 @@
    "signing_name": "supportauthz"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "sustainability",
    "protocol": "rest-json",
    "service_id": "Sustainability",
    "signing_name": "sustainability"
   },
   {
-   "api_version": "2018-05-10",
    "endpoint_prefix": "tax",
    "protocol": "rest-json",
    "service_id": "TaxSettings",
    "signing_name": "tax"
   },
   {
-   "api_version": "2018-06-27",
    "endpoint_prefix": "textract",
    "json_version": "1.1",
    "probe": {
@@ -4328,7 +3969,6 @@
    "target_prefix": "Textract"
   },
   {
-   "api_version": "2023-01-27",
    "endpoint_prefix": "timestream-influxdb",
    "json_version": "1.0",
    "probe": {
@@ -4342,7 +3982,6 @@
    "target_prefix": "AmazonTimestreamInfluxDB"
   },
   {
-   "api_version": "2018-11-01",
    "endpoint_prefix": "query.timestream",
    "json_version": "1.0",
    "probe": {
@@ -4356,7 +3995,6 @@
    "target_prefix": "Timestream_20181101"
   },
   {
-   "api_version": "2018-11-01",
    "endpoint_prefix": "ingest.timestream",
    "json_version": "1.0",
    "probe": {
@@ -4370,7 +4008,6 @@
    "target_prefix": "Timestream_20181101"
   },
   {
-   "api_version": "2017-10-26",
    "endpoint_prefix": "transcribe",
    "json_version": "1.1",
    "probe": {
@@ -4384,7 +4021,6 @@
    "target_prefix": "Transcribe"
   },
   {
-   "api_version": "2018-11-05",
    "endpoint_prefix": "transfer",
    "json_version": "1.1",
    "probe": {
@@ -4398,7 +4034,6 @@
    "target_prefix": "TransferService"
   },
   {
-   "api_version": "2017-07-01",
    "endpoint_prefix": "translate",
    "json_version": "1.1",
    "probe": {
@@ -4412,7 +4047,6 @@
    "target_prefix": "AWSShineFrontendService_20170701"
   },
   {
-   "api_version": "2022-09-15",
    "endpoint_prefix": "trustedadvisor",
    "probe": {
     "method": "GET",
@@ -4424,7 +4058,6 @@
    "signing_name": "trustedadvisor"
   },
   {
-   "api_version": "2022-11-30",
    "endpoint_prefix": "vpc-lattice",
    "probe": {
     "method": "GET",
@@ -4436,7 +4069,6 @@
    "signing_name": "vpc-lattice"
   },
   {
-   "api_version": "2021-12-01",
    "endpoint_prefix": "verifiedpermissions",
    "json_version": "1.0",
    "probe": {
@@ -4450,7 +4082,6 @@
    "target_prefix": "VerifiedPermissions"
   },
   {
-   "api_version": "2021-09-27",
    "endpoint_prefix": "voiceid",
    "json_version": "1.0",
    "probe": {
@@ -4464,7 +4095,6 @@
    "target_prefix": "VoiceID"
   },
   {
-   "api_version": "2015-08-24",
    "endpoint_prefix": "waf",
    "json_version": "1.1",
    "probe": {
@@ -4478,7 +4108,6 @@
    "target_prefix": "AWSWAF_20150824"
   },
   {
-   "api_version": "2016-11-28",
    "endpoint_prefix": "waf-regional",
    "json_version": "1.1",
    "probe": {
@@ -4492,7 +4121,6 @@
    "target_prefix": "AWSWAF_Regional_20161128"
   },
   {
-   "api_version": "2019-07-29",
    "endpoint_prefix": "wafv2",
    "json_version": "1.1",
    "probe": {
@@ -4506,7 +4134,6 @@
    "target_prefix": "AWSWAF_20190729"
   },
   {
-   "api_version": "2020-03-31",
    "endpoint_prefix": "wellarchitected",
    "probe": {
     "method": "GET",
@@ -4518,7 +4145,6 @@
    "signing_name": "wellarchitected"
   },
   {
-   "api_version": "2024-02-01",
    "endpoint_prefix": "admin.wickr",
    "probe": {
     "method": "GET",
@@ -4530,7 +4156,6 @@
    "signing_name": "wickr"
   },
   {
-   "api_version": "2020-10-19",
    "endpoint_prefix": "wisdom",
    "probe": {
     "method": "GET",
@@ -4542,7 +4167,6 @@
    "signing_name": "wisdom"
   },
   {
-   "api_version": "2016-05-01",
    "endpoint_prefix": "workdocs",
    "probe": {
     "method": "GET",
@@ -4554,7 +4178,6 @@
    "signing_name": "workdocs"
   },
   {
-   "api_version": "2017-10-01",
    "endpoint_prefix": "workmail",
    "json_version": "1.1",
    "probe": {
@@ -4568,14 +4191,12 @@
    "target_prefix": "WorkMailService"
   },
   {
-   "api_version": "2019-05-01",
    "endpoint_prefix": "workmailmessageflow",
    "protocol": "rest-json",
    "service_id": "WorkMailMessageFlow",
    "signing_name": "workmailmessageflow"
   },
   {
-   "api_version": "2015-04-08",
    "endpoint_prefix": "workspaces",
    "json_version": "1.1",
    "probe": {
@@ -4589,7 +4210,6 @@
    "target_prefix": "WorkspacesService"
   },
   {
-   "api_version": "2023-08-22",
    "endpoint_prefix": "thinclient",
    "probe": {
     "method": "GET",
@@ -4601,7 +4221,6 @@
    "signing_name": "thinclient"
   },
   {
-   "api_version": "2020-07-08",
    "endpoint_prefix": "workspaces-web",
    "probe": {
     "method": "GET",
@@ -4613,7 +4232,6 @@
    "signing_name": "workspaces-web"
   },
   {
-   "api_version": "2022-07-26",
    "endpoint_prefix": "workspaces-instances",
    "json_version": "1.0",
    "probe": {
@@ -4627,14 +4245,12 @@
    "target_prefix": "EUCMIFrontendAPIService"
   },
   {
-   "api_version": "2016-04-12",
    "endpoint_prefix": "xray",
    "protocol": "rest-json",
    "service_id": "XRay",
    "signing_name": "xray"
   },
   {
-   "api_version": "2020-08-01",
    "endpoint_prefix": "aps",
    "probe": {
     "method": "GET",
@@ -4646,7 +4262,6 @@
    "signing_name": "aps"
   },
   {
-   "api_version": "2022-06-23",
    "endpoint_prefix": "b2bi",
    "json_version": "1.0",
    "probe": {
@@ -4660,21 +4275,18 @@
    "target_prefix": "B2BI"
   },
   {
-   "api_version": "2021-07-30",
    "endpoint_prefix": "billingconductor",
    "protocol": "rest-json",
    "service_id": "billingconductor",
    "signing_name": "billingconductor"
   },
   {
-   "api_version": "2017-10-11",
    "endpoint_prefix": "chatbot",
    "protocol": "rest-json",
    "service_id": "chatbot",
    "signing_name": "chatbot"
   },
   {
-   "api_version": "2018-09-22",
    "endpoint_prefix": "codeartifact",
    "probe": {
     "method": "GET",
@@ -4686,14 +4298,12 @@
    "signing_name": "codeartifact"
   },
   {
-   "api_version": "2019-10-15",
    "endpoint_prefix": "codestar-notifications",
    "protocol": "rest-json",
    "service_id": "codestar notifications",
    "signing_name": "codestar-notifications"
   },
   {
-   "api_version": "2023-10-12",
    "endpoint_prefix": "deadline",
    "probe": {
     "method": "GET",
@@ -4705,7 +4315,6 @@
    "signing_name": "deadline"
   },
   {
-   "api_version": "2020-02-26",
    "endpoint_prefix": "drs",
    "probe": {
     "method": "GET",
@@ -4717,7 +4326,6 @@
    "signing_name": "drs"
   },
   {
-   "api_version": "2023-07-27",
    "endpoint_prefix": "evs",
    "json_version": "1.0",
    "probe": {
@@ -4731,7 +4339,6 @@
    "target_prefix": "AmazonElasticVMwareService"
   },
   {
-   "api_version": "2020-12-01",
    "endpoint_prefix": "fis",
    "probe": {
     "method": "GET",
@@ -4743,7 +4350,6 @@
    "signing_name": "fis"
   },
   {
-   "api_version": "2018-06-26",
    "endpoint_prefix": "forecast",
    "json_version": "1.1",
    "probe": {
@@ -4757,7 +4363,6 @@
    "target_prefix": "AmazonForecast"
   },
   {
-   "api_version": "2018-06-26",
    "endpoint_prefix": "forecastquery",
    "json_version": "1.1",
    "protocol": "json",
@@ -4766,7 +4371,6 @@
    "target_prefix": "AmazonForecastRuntime"
   },
   {
-   "api_version": "2020-08-18",
    "endpoint_prefix": "grafana",
    "probe": {
     "method": "GET",
@@ -4778,7 +4382,6 @@
    "signing_name": "grafana"
   },
   {
-   "api_version": "2020-06-15",
    "endpoint_prefix": "identitystore",
    "json_version": "1.1",
    "probe": {
@@ -4792,28 +4395,24 @@
    "target_prefix": "AWSIdentityStore"
   },
   {
-   "api_version": "2019-12-02",
    "endpoint_prefix": "imagebuilder",
    "protocol": "rest-json",
    "service_id": "imagebuilder",
    "signing_name": "imagebuilder"
   },
   {
-   "api_version": "2020-07-14",
    "endpoint_prefix": "ivs",
    "protocol": "rest-json",
    "service_id": "ivs",
    "signing_name": "ivs"
   },
   {
-   "api_version": "2020-07-14",
    "endpoint_prefix": "ivschat",
    "protocol": "rest-json",
    "service_id": "ivschat",
    "signing_name": "ivschat"
   },
   {
-   "api_version": "2019-02-03",
    "endpoint_prefix": "kendra",
    "json_version": "1.1",
    "probe": {
@@ -4827,7 +4426,6 @@
    "target_prefix": "AWSKendraFrontendService"
   },
   {
-   "api_version": "2021-04-28",
    "endpoint_prefix": "m2",
    "probe": {
     "method": "GET",
@@ -4839,7 +4437,6 @@
    "signing_name": "m2"
   },
   {
-   "api_version": "2020-02-26",
    "endpoint_prefix": "mgn",
    "probe": {
     "method": "GET",
@@ -4851,7 +4448,6 @@
    "signing_name": "mgn"
   },
   {
-   "api_version": "2017-11-27",
    "endpoint_prefix": "mq",
    "probe": {
     "method": "GET",
@@ -4863,7 +4459,6 @@
    "signing_name": "mq"
   },
   {
-   "api_version": "2023-08-01",
    "endpoint_prefix": "neptune-db",
    "probe": {
     "method": "GET",
@@ -4875,7 +4470,6 @@
    "signing_name": "neptune-db"
   },
   {
-   "api_version": "2024-08-20",
    "endpoint_prefix": "odb",
    "json_version": "1.0",
    "probe": {
@@ -4889,14 +4483,12 @@
    "target_prefix": "Odb"
   },
   {
-   "api_version": "2021-06-15",
    "endpoint_prefix": "rbin",
    "protocol": "rest-json",
    "service_id": "rbin",
    "signing_name": "rbin"
   },
   {
-   "api_version": "2022-05-13",
    "endpoint_prefix": "repostspace",
    "probe": {
     "method": "GET",
@@ -4908,7 +4500,6 @@
    "signing_name": "repostspace"
   },
   {
-   "api_version": "2020-04-30",
    "endpoint_prefix": "resiliencehub",
    "probe": {
     "method": "GET",
@@ -4920,7 +4511,6 @@
    "signing_name": "resiliencehub"
   },
   {
-   "api_version": "2026-02-17",
    "endpoint_prefix": "resiliencehub",
    "probe": {
     "method": "GET",
@@ -4932,14 +4522,12 @@
    "signing_name": "resiliencehub"
   },
   {
-   "api_version": "2019-06-28",
    "endpoint_prefix": "savingsplans",
    "protocol": "rest-json",
    "service_id": "savingsplans",
    "signing_name": "savingsplans"
   },
   {
-   "api_version": "2019-12-02",
    "endpoint_prefix": "schemas",
    "probe": {
     "method": "GET",
@@ -4951,7 +4539,6 @@
    "signing_name": "schemas"
   },
   {
-   "api_version": "2017-08-25",
    "endpoint_prefix": "signer",
    "probe": {
     "method": "GET",
@@ -4963,14 +4550,12 @@
    "signing_name": "signer"
   },
   {
-   "api_version": "2017-10-11",
    "endpoint_prefix": "synthetics",
    "protocol": "rest-json",
    "service_id": "synthetics",
    "signing_name": "synthetics"
   },
   {
-   "api_version": "2024-07-01",
    "endpoint_prefix": "uxc",
    "probe": {
     "method": "GET",

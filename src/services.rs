@@ -12,6 +12,8 @@ pub struct Service {
     pub endpoint_prefix: String,
     pub signing_name: String,
     pub protocol: String,
+    /// Only query and EC2 requests send it.
+    #[serde(default)]
     pub api_version: String,
     pub target_prefix: Option<String>,
     pub json_version: Option<String>,
@@ -94,7 +96,7 @@ impl Index {
 }
 
 /// `Cognito Identity Provider` and `cognito-identity-provider` -> `cognitoidentityprovider`.
-fn normalize(s: &str) -> String {
+pub(crate) fn normalize(s: &str) -> String {
     s.chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
@@ -104,6 +106,10 @@ fn normalize(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How many probes the bundled table has, and the hash of their list.
+    const PROBES: usize = 329;
+    const PROBE_HASH: u64 = 0x4ae8_8de1_9ca8_8dac;
 
     /// Live mode is read-only: every service probe is a read call.
     #[test]
@@ -120,6 +126,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Live mode makes one call per probe, so the list of calls is pinned: a regeneration
+    /// of the table that adds or swaps an operation fails here until the new list has
+    /// been read. The `Get` probes are named in full, the rest by a hash of the list.
+    #[test]
+    fn the_probe_list_is_pinned() {
+        #[derive(Deserialize)]
+        struct File {
+            services: Vec<Service>,
+        }
+        let file: File =
+            serde_json::from_str(include_str!("../data/botocore-services.json")).unwrap();
+        let mut probes: Vec<String> = file
+            .services
+            .iter()
+            .filter_map(|s| {
+                s.probe
+                    .as_ref()
+                    .map(|p| format!("{}: {}", s.service_id, p.op))
+            })
+            .collect();
+        probes.sort();
+        let gets: Vec<&str> = probes
+            .iter()
+            .filter(|p| p.split(": ").nth(1).is_some_and(|o| o.starts_with("Get")))
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            gets,
+            [
+                "API Gateway: GetAccount",
+                "ApiGatewayV2: GetApis",
+                "AuditManager: GetAccountStatus",
+                "Compute Optimizer: GetEnrollmentStatus",
+                "Cost Optimization Hub: GetPreferences",
+                "DLM: GetLifecyclePolicies",
+                "Lambda Web: GetWebAccountSettings",
+                "Lex Model Building Service: GetBots",
+                "Lightsail: GetInstances",
+                "Pinpoint: GetApps",
+                "Resource Groups Tagging API: GetResources",
+                "STS: GetCallerIdentity",
+            ]
+        );
+        // FNV-1a over the sorted `service: operation` lines.
+        let hash = probes
+            .join("\n")
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
+        assert_eq!(
+            (probes.len(), hash),
+            (PROBES, PROBE_HASH),
+            "the probe list changed; read it before pinning the new hash:\n{}",
+            probes.join("\n")
+        );
     }
 
     #[test]

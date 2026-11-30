@@ -22,6 +22,38 @@ pub mod terraform;
 use crate::error::Result;
 use crate::extractor::PartitionFacts;
 
+/// Pages followed per list call. The longest real list, the Knowledge MCP dump of
+/// CloudFormation types, takes about 23.
+pub const MAX_PAGES: usize = 100;
+
+/// The page tokens of one list call, so a server that never ends its list, or hands
+/// back the token it was just given, cannot keep the scan running or growing.
+pub struct Pages {
+    seen: std::collections::BTreeSet<String>,
+    limit: usize,
+}
+
+impl Default for Pages {
+    fn default() -> Self {
+        Self::new(MAX_PAGES)
+    }
+}
+
+impl Pages {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            seen: Default::default(),
+            limit,
+        }
+    }
+
+    /// Records the token that follows a page: `true` if another page may be read, `false`
+    /// if the token was seen before or the page limit is reached.
+    pub fn follow(&mut self, token: &str) -> bool {
+        self.seen.len() + 1 < self.limit && self.seen.insert(token.to_string())
+    }
+}
+
 /// Everything the public tier knows after one fetch.
 #[derive(Debug, Clone)]
 pub struct PublicData {
@@ -244,7 +276,22 @@ pub fn availability(
 mod tests {
     use super::*;
 
-    /// Hits the real public sources. Run with `cargo test -- --ignored`.
+    #[test]
+    fn a_token_loop_or_a_runaway_list_stops() {
+        let mut p = Pages::default();
+        assert!(p.follow("a") && p.follow("b"));
+        assert!(!p.follow("a"), "a repeated token ends the list");
+        let mut p = Pages::default();
+        let followed = (0..MAX_PAGES * 2)
+            .take_while(|i| p.follow(&i.to_string()))
+            .count();
+        assert_eq!(
+            followed,
+            MAX_PAGES - 1,
+            "the last page read has no successor"
+        );
+    }
+
     #[test]
     fn the_china_guide_narrows_availability() {
         let mut g = guide::tests::fixture();
@@ -301,6 +348,7 @@ mod tests {
         assert_eq!(k.services.get("WorkSpaces"), Some(&false));
     }
 
+    /// Hits the real public sources. Run with `cargo test -- --ignored`.
     #[test]
     #[ignore = "network"]
     fn live_public_fetch() {

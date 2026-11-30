@@ -16,7 +16,8 @@ use crate::provider::knowledge::{Knowledge, State};
 use crate::rules::{self, Kind, Rule, Source};
 pub use crate::rules::{RuleRemediation, Severity};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Deviation {
     pub logical_id: String,
     pub resource_type: String,
@@ -43,7 +44,8 @@ impl Deviation {
 }
 
 /// The differences one guide page documents for a service the input uses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Documented {
     pub page: String,
     pub url: String,
@@ -52,7 +54,8 @@ pub struct Documented {
 
 /// Something a resource needs that stays outside the target, or that the move cannot
 /// take along, from a dependency rule. The owner decides.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Dependency {
     pub logical_id: String,
     pub resource_type: String,
@@ -72,7 +75,8 @@ pub struct GuideFindings {
     pub documented: Vec<Documented>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct GuideProvenance {
     pub toc_url: String,
     /// Guide pages read, for the terminal summary.

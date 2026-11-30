@@ -16,7 +16,7 @@ ESC_PREFLIGHT_PROFILE=<profile> cargo test -- --ignored live_esc   # live mode i
 
 The ignored tests catch drift in the outside world: every quoted sentence of the rules must still be on its page, every guide rule on the live user guide of its partition, and the public sources must still answer in the shape the code reads. `live_china_guide_and_endpoints` lists where the AWS China User Guide's Region availability and the AWS SDK endpoint data disagree; a new entry points to a stale page or a launch. Run them before a release and after changing `data/`. The offline tests read a recorded Knowledge MCP response, `tests/fixtures/knowledge.json`; record it again when tests should see newer data.
 
-The terminal summaries and the JSON reports are compared against golden files in `tests/fixtures/`. After an intended output change, run `UPDATE_GOLDEN=1 cargo test`, which also regenerates the JSON schemas in `schema/`, and review the diff. If a JSON field is removed or renamed, or its meaning changes, increment `SCHEMA_VERSION` in `src/output.rs` and the version the agent skill checks.
+The terminal summaries and the JSON reports are compared against golden files in `tests/fixtures/`. After an intended output change, run `UPDATE_GOLDEN=1 cargo test`, which also regenerates the JSON schemas in `schema/`, and review the diff. Only the tests build the schemas, so a report type derives its schema as `#[cfg_attr(test, derive(schemars::JsonSchema))]`. If a JSON field is removed or renamed, or its meaning changes, increment `SCHEMA_VERSION` in `src/output.rs` and the version the agent skill checks.
 
 ## How the Code Fits Together
 
@@ -48,8 +48,8 @@ Availability data is never bundled. Every run fetches it, so the output reflects
 | `cfn-products.json` | CloudFormation namespaces and types whose product name does not follow from the namespace | By hand; the ignored tests fail on a name the sources no longer list |
 | `cfn-service-overrides.json` | CloudFormation namespaces whose SDK endpoint prefix is not the lowercased namespace | By hand |
 | `esc-guide-pages.json`, `cn-guide-pages.json`, `gov-guide-pages.json` | User guide pages per service, for the ESC, AWS China and AWS GovCloud (US) guides | By hand, when the live guide test lists an unmapped page |
-| `botocore-services.json`, `partitions.json` | Services and partition facts | `uv run --with botocore python3 scripts/gen-botocore-services.py <names_data.hcl>`, for a new partition or Region |
-| `cdk-sdk-v2-to-v3.json` | CDK SDK name mapping | Copied from `aws-cdk-lib` |
+| `botocore-services.json`, `partitions.json` | Services and partition facts | `uv run --with botocore python3 scripts/gen-botocore-services.py <names_data.hcl>`, for a new partition or Region. Live mode makes one call per probe in the table, so a changed probe list fails `the_probe_list_is_pinned` in `src/services.rs` until the new list has been read and its hash pinned |
+| `cdk-sdk-v2-to-v3.json` | CDK SDK name mapping | From `aws-cdk-lib`, without the entries that differ from the SDK v3 name only by hyphens, which the lookup ignores |
 
 ## Rules
 
@@ -78,7 +78,7 @@ Availability data is never bundled. Every run fetches it, so the output reflects
 
 Every rule rests on a source. A `guide` source must match a difference on the user guide of its `partition` (default `aws-eusc`; also `aws-cn` and `aws-us-gov`), as a list item, paragraph or table row of the page's differences section, and the rule stops firing when the sentence leaves the guide. A guide rule's scope is that partition or Regions in it; a difference two guides state is two rules. A `doc` source quotes a sentence from docs.aws.amazon.com or docs.amazonaws.cn verbatim. `scope` limits a rule to partitions or Regions, and `when` lists alternative conditions on property paths; the structs in `src/rules.rs` define every field.
 
-Three constraints keep rules from contradicting the availability data:
+Four constraints keep rules from contradicting the availability data:
 
 - A rule's `feature` names the product the sentence restricts. Where the public data lists it as available, the blocker becomes a guide conflict warning instead.
 - A blocker deviation rule without conditions lists Terraform `aws_*` types only, unless it carries a `remediation`; the availability data already decides CloudFormation types. Rules for AWS China and AWS GovCloud (US) may list CloudFormation types too, because those schema bundles register types their guides call unavailable.
@@ -108,6 +108,7 @@ These are the main gaps, and good places to contribute:
 - Live quota checks cover VPCs, internet gateways, Elastic IPs and Lambda reserved concurrency only.
 - `plan` covers the most frequent resource types; others are reported as needing a decision.
 - AWS China publishes no product, roadmap or config value data, so those checks need live mode there.
+- In live mode, a service whose host name does not resolve is `not offered` only in ESC, where services answer at `<prefix>.<Region>.<suffix>`. Outside ESC, and for the ESC services the AWS SDK places under `api.amazonwebservices.eu` hosts (`ESC_OTHER_HOSTS`), it is `unverified`. Services with one endpoint per partition, such as IAM and Route 53, are called at their own host (`GLOBAL_ENDPOINTS` in `src/provider/aws_call.rs`).
 
 ## Releases
 

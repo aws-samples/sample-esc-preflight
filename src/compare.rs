@@ -32,7 +32,8 @@ pub struct Comparison {
 
 pub type CompareWarning = crate::report::Warning<CompareWarningCode>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum CompareWarningCode {
     /// No public availability data covers the target: products and config values are
@@ -69,7 +70,8 @@ pub struct CompareProvenance {
     pub compared_types: usize,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CompareSummary {
     pub products: usize,
     pub resource_types: usize,
@@ -77,7 +79,8 @@ pub struct CompareSummary {
     pub properties: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ProductGap {
     pub name: String,
     /// The state in `to`; null when the server does not list the product there.
@@ -86,7 +89,8 @@ pub struct ProductGap {
     pub to_launch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct TypeGap {
     pub resource_type: String,
     /// The product the type belongs to, as `from` lists it.
@@ -96,14 +100,16 @@ pub struct TypeGap {
     pub to_state: Option<State>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ConfigGap {
     /// The parent key, such as `AWS::EC2::Instance::InstanceType`.
     pub key: String,
     pub missing: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PropertyGap {
     pub resource_type: String,
     pub missing: Vec<String>,

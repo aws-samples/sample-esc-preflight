@@ -17,7 +17,8 @@ use crate::type_mapper::{Check, Mapping, TypeMapper};
 /// Every not-available finding carries advice.
 const NOT_AVAILABLE_NOTE: &str = "Not available in the target region. Remove the resource from the deployment there or replace it with a service the region offers.";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
     Available,
@@ -52,14 +53,16 @@ pub struct Live {
     pub offered: crate::depth::Offered,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum LiveCheckKind {
     TypeRegistry,
     ServiceApi,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Listed {
     Available,
@@ -68,7 +71,8 @@ pub enum Listed {
 }
 
 /// What each source said about one resource.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Evidence {
     /// The public availability data for the type, operation or service. A listed type
     /// can still be not available, when its product is not expanding to the target.
@@ -82,7 +86,8 @@ pub struct Evidence {
 }
 
 /// The product's state in the target region, when it is not available there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Roadmap {
     pub product: String,
     pub status: State,
@@ -116,7 +121,8 @@ impl Roadmap {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Finding {
     pub logical_id: String,
     pub cdk_path: Option<String>,

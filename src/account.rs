@@ -13,7 +13,8 @@ use crate::provider::aws_call::{Call, Outcome, xml_first, xml_values};
 use crate::rules::{self, Kind};
 use crate::services::service;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct AccountChecks {
     /// `opt-in-not-required`, `opted-in` or `not-opted-in`, as EC2 reports it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,7 +52,8 @@ impl AccountChecks {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct QuotaCheck {
     pub rule: String,
     pub service_code: String,
@@ -72,14 +74,16 @@ pub struct QuotaCheck {
     pub doc: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum QuotaSource {
     Applied,
     Default,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ScpCheck {
     pub status: ScpStatus,
     /// Service control policies that apply to the account, through its OUs and root.
@@ -92,7 +96,8 @@ pub struct ScpCheck {
     pub services_denied: Vec<ScpServiceDenial>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ScpServiceDenial {
     /// The IAM service prefix, such as `lambda`.
     pub service: String,
@@ -103,7 +108,8 @@ pub struct ScpServiceDenial {
     pub policy: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ScpStatus {
     Evaluated,
@@ -113,7 +119,8 @@ pub enum ScpStatus {
     ManagementAccount,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ScpPolicy {
     pub id: String,
     pub name: String,
@@ -123,7 +130,8 @@ pub struct ScpPolicy {
     pub conditional: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ScpVerdict {
     /// A Deny statement's `aws:RequestedRegion` condition matches the target.
@@ -134,7 +142,8 @@ pub enum ScpVerdict {
     NotEvaluated,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SsmParameterCheck {
     pub name: String,
     /// Where the input uses it: resource logical ids or `Parameters/<name>`.
@@ -143,7 +152,8 @@ pub struct SsmParameterCheck {
     pub exists: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Skipped {
     pub check: String,
     pub reason: String,
@@ -267,6 +277,10 @@ const ORGANIZATIONS_REGION: &[(&str, &str)] = &[
     ("aws-us-gov", "us-gov-west-1"),
     ("aws-cn", "cn-northwest-1"),
 ];
+
+/// Levels of an organization's hierarchy followed: the account, up to five OUs and the
+/// root. More means the answers do not end.
+const MAX_HIERARCHY: usize = 32;
 
 pub fn run(
     caller: &impl Call,
@@ -509,6 +523,9 @@ fn scp<C: Call>(
         if root {
             break;
         }
+        if targets.len() > MAX_HIERARCHY {
+            return Err("organizations:ListParents: the hierarchy does not end".into());
+        }
     }
     let mut contents: BTreeMap<String, String> = BTreeMap::new();
     let mut policies = Vec::new();
@@ -517,6 +534,7 @@ fn scp<C: Call>(
     for t in &targets {
         levels.push((t.clone(), Vec::new()));
         let mut next = String::new();
+        let mut pages = crate::provider::Pages::default();
         loop {
             let mut p = vec![
                 ("TargetId", t.as_str()),
@@ -551,7 +569,12 @@ fn scp<C: Call>(
                 });
             }
             match v["NextToken"].as_str() {
-                Some(n) if !n.is_empty() => next = n.to_string(),
+                Some(n) if !n.is_empty() && pages.follow(n) => next = n.to_string(),
+                Some(n) if !n.is_empty() => {
+                    return Err(
+                        "organizations:ListPoliciesForTarget: the page list does not end".into(),
+                    );
+                }
                 _ => break,
             }
         }
@@ -583,7 +606,7 @@ fn services_denied(
                         && s.get("Condition").is_none()
                         && s.get("NotResource").is_none()
                         && patterns(&s["Resource"]).iter().any(|r| r == "*")
-                        && (patterns(&s["Action"]).iter().any(|p| covers(p, &action))
+                        && (patterns(&s["Action"]).iter().any(|p| glob_ci(p, &action))
                             || (s.get("NotAction").is_some()
                                 && !patterns(&s["NotAction"])
                                     .iter()
@@ -608,7 +631,8 @@ fn services_denied(
                     && (s.get("Resource").is_none()
                         || patterns(&s["Resource"]).iter().any(|r| r == "*"))
                     && patterns(&s["Action"]).iter().any(|p| {
-                        covers(p, &action) || p.to_ascii_lowercase().starts_with(&format!("{svc}:"))
+                        glob_ci(p, &action)
+                            || p.to_ascii_lowercase().starts_with(&format!("{svc}:"))
                     })
             });
             if !allowed {
@@ -641,11 +665,6 @@ fn patterns(v: &Value) -> Vec<String> {
             .collect(),
         _ => Vec::new(),
     }
-}
-
-/// `pattern` matches every action of `svc:*`: `*`, `svc:*` or a wildcard covering it.
-fn covers(pattern: &str, service_all: &str) -> bool {
-    glob_ci(pattern, service_all)
 }
 
 fn glob_ci(pattern: &str, s: &str) -> bool {
@@ -727,18 +746,40 @@ fn operator_matches(op: &str, values: &[&str], region: &str) -> Option<bool> {
     }
 }
 
-/// IAM wildcards: `*` any run, `?` one character.
+/// IAM wildcards: `*` any run, `?` one character. Linear in the pattern times the text:
+/// on a mismatch only the last `*` retries, one character further on. The patterns come
+/// from the organization's policies, so a recursive matcher could be made to take
+/// exponential time.
 fn glob(pattern: &str, s: &str) -> bool {
-    fn go(p: &[u8], s: &[u8]) -> bool {
-        match (p.first(), s.first()) {
-            (None, None) => true,
-            (Some(b'*'), _) => go(&p[1..], s) || (!s.is_empty() && go(p, &s[1..])),
-            (Some(b'?'), Some(_)) => go(&p[1..], &s[1..]),
-            (Some(a), Some(b)) if a == b => go(&p[1..], &s[1..]),
-            _ => false,
+    let (p, s) = (pattern.as_bytes(), s.as_bytes());
+    let (mut pi, mut si) = (0, 0);
+    // Where the last `*` stands in the pattern, and the text position it now covers to.
+    let mut star: Option<(usize, usize)> = None;
+    while si < s.len() {
+        match p.get(pi) {
+            Some(b'*') => {
+                star = Some((pi, si));
+                pi += 1;
+            }
+            Some(b'?') => {
+                pi += 1;
+                si += 1;
+            }
+            Some(a) if *a == s[si] => {
+                pi += 1;
+                si += 1;
+            }
+            _ => match star {
+                Some((sp, ss)) => {
+                    pi = sp + 1;
+                    si = ss + 1;
+                    star = Some((sp, ss + 1));
+                }
+                None => return false,
+            },
         }
     }
-    go(pattern.as_bytes(), s.as_bytes())
+    p[pi..].iter().all(|b| *b == b'*')
 }
 
 #[cfg(test)]
@@ -796,6 +837,134 @@ mod tests {
     fn globs() {
         assert!(glob("eu-*", "eu-west-1") && glob("us-?ast-1", "us-east-1"));
         assert!(!glob("eu-*", "us-east-1") && !glob("eu-west-?", "eu-west-10"));
+    }
+
+    /// The recursive matcher the iterative one replaced.
+    fn glob_recursive(p: &[u8], s: &[u8]) -> bool {
+        match (p.first(), s.first()) {
+            (None, None) => true,
+            (Some(b'*'), _) => {
+                glob_recursive(&p[1..], s) || (!s.is_empty() && glob_recursive(p, &s[1..]))
+            }
+            (Some(b'?'), Some(_)) => glob_recursive(&p[1..], &s[1..]),
+            (Some(a), Some(b)) if a == b => glob_recursive(&p[1..], &s[1..]),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn the_iterative_glob_agrees_with_the_recursive_one() {
+        let alphabet = *b"ab*?";
+        let words = |max: usize, letters: &[u8]| {
+            let mut all: Vec<Vec<u8>> = vec![vec![]];
+            let mut layer = all.clone();
+            for _ in 0..max {
+                layer = layer
+                    .iter()
+                    .flat_map(|w| {
+                        letters.iter().map(move |c| {
+                            let mut n = w.clone();
+                            n.push(*c);
+                            n
+                        })
+                    })
+                    .collect();
+                all.extend(layer.clone());
+            }
+            all
+        };
+        let (patterns, texts) = (words(5, &alphabet), words(5, b"ab?*"));
+        for p in &patterns {
+            for t in &texts {
+                let (ps, ts) = (
+                    std::str::from_utf8(p).unwrap(),
+                    std::str::from_utf8(t).unwrap(),
+                );
+                assert_eq!(glob(ps, ts), glob_recursive(p, t), "{ps:?} {ts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pattern_of_many_stars_does_not_take_exponential_time() {
+        let start = std::time::Instant::now();
+        // Twenty-five repeats took about two minutes with the recursive matcher.
+        let pattern = format!("{}b", "*a".repeat(25));
+        assert!(!glob(&pattern, &"a".repeat(60)));
+        assert!(glob(
+            &format!("{}b", "*a".repeat(25)),
+            &format!("{}b", "a".repeat(60))
+        ));
+        let long = format!("{}c", "*".repeat(5000));
+        assert!(!glob(&long, &"a".repeat(5000)));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
+
+    /// An organization whose answers never end: a policy list with one page token, and
+    /// a hierarchy with a new parent at every level.
+    struct Runaway;
+
+    impl Call for Runaway {
+        fn call(&self, _: &Service, op: &str, _: &str, _: &str, p: &[(&str, &str)]) -> Outcome {
+            match op {
+                "DescribeOrganization" => {
+                    ok(r#"{"Organization":{"MasterAccountId":"444455556666"}}"#)
+                }
+                "ListParents" => {
+                    let n: usize = p[0].1.trim_start_matches("ou-").parse().unwrap_or(0);
+                    ok(&format!(
+                        r#"{{"Parents":[{{"Id":"ou-{}","Type":"ORGANIZATIONAL_UNIT"}}]}}"#,
+                        n + 1
+                    ))
+                }
+                "ListPoliciesForTarget" => ok(r#"{"Policies":[],"NextToken":"same"}"#),
+                _ => Outcome::Error("unexpected".into()),
+            }
+        }
+        fn in_region(&self, _: &str) -> crate::error::Result<Self> {
+            Ok(Runaway)
+        }
+    }
+
+    #[test]
+    fn an_organization_that_never_ends_is_an_error() {
+        let services = BTreeSet::new();
+        // Not the management account, so the hierarchy is read.
+        let e = scp(
+            &Runaway,
+            "aws-eusc",
+            "111122223333",
+            "eusc-de-east-1",
+            &services,
+        )
+        .unwrap_err();
+        assert!(e.contains("does not end"), "{e}");
+    }
+
+    #[test]
+    fn a_policy_list_that_never_ends_is_an_error() {
+        struct Policies;
+        impl Call for Policies {
+            fn call(&self, s: &Service, op: &str, m: &str, u: &str, p: &[(&str, &str)]) -> Outcome {
+                match op {
+                    "ListParents" => ok(r#"{"Parents":[]}"#),
+                    "DescribeOrganization" => ok(r#"{"Organization":{"MasterAccountId":"1"}}"#),
+                    _ => Runaway.call(s, op, m, u, p),
+                }
+            }
+            fn in_region(&self, _: &str) -> crate::error::Result<Self> {
+                Ok(Policies)
+            }
+        }
+        let e = scp(
+            &Policies,
+            "aws-eusc",
+            "111122223333",
+            "eusc-de-east-1",
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(e.contains("ListPoliciesForTarget"), "{e}");
     }
 
     #[test]

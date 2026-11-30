@@ -28,22 +28,48 @@ pub fn read(path: &str, target_region: &str) -> Result<Template> {
     if p.is_dir() {
         return read_dir(p, target_region);
     }
-    let text = std::fs::read_to_string(p).map_err(|e| ScanError::Input(format!("{path}: {e}")))?;
+    // The path the user names may be a pipe or device (`/dev/stdin`, `<(...)`); only
+    // its size is capped. Paths found inside the input must be regular files.
+    let err = |e: &dyn std::fmt::Display| ScanError::Input(format!("{path}: {e}"));
+    let file = std::fs::File::open(p).map_err(|e| err(&e))?;
+    let text = bounded(file, MAX_INPUT_BYTES).map_err(|e| err(&e))?;
     parse_with_env(&text, cdk::env_of(p))
 }
 
 pub fn read_stdin() -> Result<String> {
-    let mut s = String::new();
-    std::io::stdin()
-        .read_to_string(&mut s)
-        .map_err(|e| ScanError::Input(format!("stdin: {e}")))?;
-    Ok(s)
+    bounded(std::io::stdin(), MAX_INPUT_BYTES).map_err(|e| ScanError::Input(format!("stdin: {e}")))
 }
 
+/// A named input or stdin larger than this is refused. CloudFormation takes templates
+/// of 1 MB and Terraform plans of real configurations are far smaller.
+pub(crate) const MAX_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 /// Template extensions tried in a directory; anything else is never read.
 const EXTENSIONS: &[&str] = &["json", "yaml", "yml", "template"];
-/// Larger files are skipped when looking for a template.
-const MAX_CANDIDATE_BYTES: u64 = 20 * 1024 * 1024;
+/// Larger files are skipped when looking for a template; also the cap for a manifest.
+pub(crate) const MAX_CANDIDATE_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Reads a regular file of at most `max` bytes. A device, FIFO or directory is refused
+/// before it is opened, so a `manifest.json` linked to `/dev/zero` or a named pipe can
+/// neither exhaust memory nor block the scan.
+pub(crate) fn read_bounded(path: &Path, max: u64) -> Result<String> {
+    let err = |e: &dyn std::fmt::Display| ScanError::Input(format!("{}: {e}", path.display()));
+    if !std::fs::metadata(path).map_err(|e| err(&e))?.is_file() {
+        return Err(err(&"not a regular file"));
+    }
+    let file = std::fs::File::open(path).map_err(|e| err(&e))?;
+    bounded(file, max).map_err(|e| err(&e))
+}
+
+fn bounded(r: impl Read, max: u64) -> std::result::Result<String, String> {
+    let mut bytes = Vec::new();
+    r.take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > max {
+        return Err(format!("larger than {} MB", max >> 20));
+    }
+    String::from_utf8(bytes).map_err(|_| "stream did not contain valid UTF-8".to_string())
+}
 
 fn read_dir(dir: &Path, target_region: &str) -> Result<Template> {
     let shown = dir.display();
@@ -74,7 +100,7 @@ fn read_dir(dir: &Path, target_region: &str) -> Result<Template> {
         {
             continue;
         }
-        if let Ok(text) = std::fs::read_to_string(f)
+        if let Ok(text) = read_bounded(f, MAX_CANDIDATE_BYTES)
             && let Ok(t) = parse_with_env(&text, cdk::env_of(f))
         {
             found.push((f.clone(), t));
@@ -122,16 +148,55 @@ fn yaml_document(text: &str) -> Result<Value> {
     // CloudFormation accepts flow collections (`{ ... }`, `[ ... ]`) whose continuation
     // lines are not indented past the line that opens them; YAML does not. Such input is
     // read again with those lines indented. Input that parses as is takes the first path.
-    let docs = Yaml::load_from_str(text).or_else(|e| {
-        indent_flow_continuations(text)
-            .and_then(|fixed| Yaml::load_from_str(&fixed).ok())
-            .ok_or_else(|| ScanError::Input(format!("not valid JSON or YAML: {e}")))
-    })?;
+    let docs = match load(text)? {
+        Ok(docs) => docs,
+        Err(e) => match indent_flow_continuations(text).as_deref().map(load) {
+            Some(Ok(Ok(docs))) => docs,
+            Some(Err(rejected)) => return Err(rejected),
+            _ => return Err(ScanError::Input(format!("not valid JSON or YAML: {e}"))),
+        },
+    };
     let first = docs
         .into_iter()
         .next()
         .ok_or_else(|| ScanError::Input("empty template".into()))?;
-    yaml_to_json(&first)
+    yaml_to_json(&first, 0)
+}
+
+/// Nesting deeper than this is refused, about the limit serde_json applies to JSON.
+const MAX_YAML_DEPTH: usize = 128;
+
+/// Loads YAML after one pass over the parser events, which refuses aliases and deep
+/// nesting before the loader expands or recurses into anything. The loader copies an
+/// anchor for every alias, so a large scalar aliased many times exhausts memory, and
+/// CloudFormation does not accept aliases. The inner error is the YAML syntax error.
+fn load(text: &str) -> Result<std::result::Result<Vec<Yaml<'static>>, String>> {
+    use saphyr_parser::Event;
+    let mut depth = 0usize;
+    for event in saphyr_parser::Parser::new_from_str(text) {
+        // A syntax error is the loader's to report.
+        let Ok((event, _)) = event else { break };
+        match event {
+            Event::Alias(_) => {
+                return Err(ScanError::Input(
+                    "YAML aliases are not supported in CloudFormation".into(),
+                ));
+            }
+            Event::SequenceStart(..) | Event::MappingStart(..) => {
+                depth += 1;
+                if depth > MAX_YAML_DEPTH {
+                    return Err(too_deep());
+                }
+            }
+            Event::SequenceEnd | Event::MappingEnd => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(Yaml::load_from_str(text).map_err(|e| e.to_string()))
+}
+
+fn too_deep() -> ScanError {
+    ScanError::Input(format!("nested deeper than {MAX_YAML_DEPTH} levels"))
 }
 
 /// Indents the continuation lines of multi-line flow collections past the line that
@@ -198,15 +263,29 @@ fn indent_flow_continuations(text: &str) -> Option<String> {
             scalar = Some(indent(body));
         }
         out.push_str(&line_out);
+        // Padding repeats the opener's indentation on every continuation line; real
+        // templates grow by a few percent, crafted ones by orders of magnitude.
+        if out.len() > 2 * text.len() + (1 << 20) {
+            return None;
+        }
     }
     changed.then_some(out)
 }
 
-fn yaml_to_json(node: &Yaml) -> Result<Value> {
+/// `depth` counts collections; the event pass already bounds it, this keeps the
+/// recursion bounded on its own.
+fn yaml_to_json(node: &Yaml, depth: usize) -> Result<Value> {
+    if matches!(node, Yaml::Sequence(_) | Yaml::Mapping(_)) && depth >= MAX_YAML_DEPTH {
+        return Err(too_deep());
+    }
     Ok(match node {
         Yaml::Value(s) => scalar(s),
         Yaml::Representation(raw, _, _) => Value::String(raw.to_string()),
-        Yaml::Sequence(seq) => Value::Array(seq.iter().map(yaml_to_json).collect::<Result<_>>()?),
+        Yaml::Sequence(seq) => Value::Array(
+            seq.iter()
+                .map(|x| yaml_to_json(x, depth + 1))
+                .collect::<Result<_>>()?,
+        ),
         Yaml::Mapping(map) => {
             let mut out = Map::new();
             for (k, v) in map {
@@ -215,22 +294,21 @@ fn yaml_to_json(node: &Yaml) -> Result<Value> {
                     Yaml::Representation(raw, _, _) => raw.to_string(),
                     _ => return Err(ScanError::Input("unsupported complex mapping key".into())),
                 };
-                out.insert(key, yaml_to_json(v)?);
+                out.insert(key, yaml_to_json(v, depth + 1)?);
             }
             Value::Object(out)
         }
         Yaml::Tagged(tag, inner) => {
             if tag.handle != "!" {
-                return yaml_to_json(inner);
+                return yaml_to_json(inner, depth);
             }
-            short_form(&tag.suffix, yaml_to_json(inner)?)
+            short_form(&tag.suffix, yaml_to_json(inner, depth)?)
         }
-        Yaml::Alias(_) => {
-            return Err(ScanError::Input(
-                "YAML aliases are not supported in CloudFormation".into(),
-            ));
+        // `load` refuses aliases before the loader sees them, and the loader resolves
+        // any it gets, so no alias node is left.
+        Yaml::Alias(_) | Yaml::BadValue => {
+            return Err(ScanError::Input("invalid YAML value".into()));
         }
-        Yaml::BadValue => return Err(ScanError::Input("invalid YAML value".into())),
     })
 }
 
@@ -322,7 +400,7 @@ fn from_value(doc: &Value, env: Option<DeployEnv>) -> Result<Template> {
             )
         })?;
     let mut flat = Map::new();
-    expand_for_each(resources, &mut flat)?;
+    expand_for_each(resources, &mut flat, &mut Budget::default())?;
     let sam = crate::sam::is_sam(doc.get("Transform"));
     let mut template = Template {
         macros: macros(doc.get("Transform")),
@@ -429,10 +507,49 @@ fn from_value(doc: &Value, env: Option<DeployEnv>) -> Result<Template> {
     Ok(template)
 }
 
+/// Expanded resources per template. CloudFormation allows 500 resources per template,
+/// so only crafted nesting reaches this; it would otherwise grow exponentially with the
+/// depth of nested loops.
+const MAX_FOR_EACH: usize = 10_000;
+/// Loop items per template, which cost work even when a body adds no resource.
+const MAX_FOR_EACH_ITEMS: usize = 10 * MAX_FOR_EACH;
+/// Rough bytes of expanded template, so a large body repeated by a loop is bounded too.
+const MAX_FOR_EACH_BYTES: usize = 256 << 20;
+
+/// What `Fn::ForEach` expansion has produced so far.
+#[derive(Default)]
+struct Budget {
+    resources: usize,
+    items: usize,
+    bytes: usize,
+}
+
+impl Budget {
+    fn spend(&mut self, id: &str, resources: usize, bytes: usize) -> Result<()> {
+        self.resources += resources;
+        self.items += 1;
+        self.bytes += bytes;
+        if self.resources > MAX_FOR_EACH
+            || self.items > MAX_FOR_EACH_ITEMS
+            || self.bytes > MAX_FOR_EACH_BYTES
+        {
+            return Err(ScanError::Input(format!(
+                "{id}: Fn::ForEach expands to more than {MAX_FOR_EACH} resources, {MAX_FOR_EACH_ITEMS} items or {} MB",
+                MAX_FOR_EACH_BYTES >> 20
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Expands `Fn::ForEach` (the `AWS::LanguageExtensions` transform). A literal collection
 /// is expanded per item; one given by a parameter keeps the unexpanded template once,
 /// which still has the resource types.
-fn expand_for_each(resources: &Map<String, Value>, out: &mut Map<String, Value>) -> Result<()> {
+fn expand_for_each(
+    resources: &Map<String, Value>,
+    out: &mut Map<String, Value>,
+    budget: &mut Budget,
+) -> Result<()> {
     for (id, body) in resources {
         if !id.starts_with("Fn::ForEach::") {
             out.insert(id.clone(), body.clone());
@@ -451,15 +568,24 @@ fn expand_for_each(resources: &Map<String, Value>, out: &mut Map<String, Value>)
             None => Vec::new(),
         };
         if items.is_empty() {
-            expand_for_each(inner, out)?;
+            expand_for_each(inner, out, budget)?;
             continue;
         }
         for item in items {
             let mut expanded = Map::new();
+            let mut bytes = 0;
             for (k, v) in inner {
-                expanded.insert(substitute(k, ident, item), substitute_all(v, ident, item));
+                expanded.insert(
+                    substitute(k, ident, item),
+                    substitute_all(v, ident, item, &mut bytes),
+                );
             }
-            expand_for_each(&expanded, out)?;
+            let added = expanded
+                .keys()
+                .filter(|k| !k.starts_with("Fn::ForEach::"))
+                .count();
+            budget.spend(id, added, bytes)?;
+            expand_for_each(&expanded, out, budget)?;
         }
     }
     Ok(())
@@ -472,13 +598,28 @@ fn substitute(s: &str, ident: &str, item: &str) -> String {
         .replace(&format!("&{{{ident}}}"), &clean)
 }
 
-fn substitute_all(v: &Value, ident: &str, item: &str) -> Value {
+/// Adds the rough size of the copy to `bytes`.
+fn substitute_all(v: &Value, ident: &str, item: &str, bytes: &mut usize) -> Value {
+    // A node's own cost, about what a `Value` takes.
+    *bytes += 32;
     match v {
-        Value::String(s) => Value::String(substitute(s, ident, item)),
-        Value::Array(a) => Value::Array(a.iter().map(|x| substitute_all(x, ident, item)).collect()),
+        Value::String(s) => {
+            let s = substitute(s, ident, item);
+            *bytes += s.len();
+            Value::String(s)
+        }
+        Value::Array(a) => Value::Array(
+            a.iter()
+                .map(|x| substitute_all(x, ident, item, bytes))
+                .collect(),
+        ),
         Value::Object(m) => Value::Object(
             m.iter()
-                .map(|(k, x)| (substitute(k, ident, item), substitute_all(x, ident, item)))
+                .map(|(k, x)| {
+                    let k = substitute(k, ident, item);
+                    *bytes += k.len();
+                    (k, substitute_all(x, ident, item, bytes))
+                })
                 .collect(),
         ),
         other => other.clone(),
@@ -666,6 +807,109 @@ Resources:
         for d in [one, two, cdk, tf] {
             std::fs::remove_dir_all(d).unwrap();
         }
+    }
+
+    #[test]
+    fn yaml_aliases_are_refused_before_they_expand() {
+        let text = "Resources:\n  B:\n    Type: &t AWS::S3::Bucket\n  C:\n    Type: *t\n";
+        let err = parse_text(text).unwrap_err();
+        assert_eq!(err.exit_code(), 1);
+        assert!(
+            err.to_string().contains("aliases are not supported"),
+            "{err}"
+        );
+        // Also when the flow retry is what parses.
+        let retry = "Resources:\n  B:\n    Type: &t AWS::S3::Bucket\n    Properties:\n      Tags: [{\n      Key: *t, Value: v\n      }]\n";
+        let err = parse_text(retry).unwrap_err();
+        assert!(
+            err.to_string().contains("aliases are not supported"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn deep_yaml_nesting_is_an_input_error() {
+        let nested = |n: usize| format!("X:\n{}v\n", "- ".repeat(n));
+        assert!(yaml_document(&nested(MAX_YAML_DEPTH - 1)).is_ok());
+        for n in [MAX_YAML_DEPTH + 1, 50_000] {
+            let err = yaml_document(&nested(n)).unwrap_err();
+            assert!(err.to_string().contains("nested deeper"), "{err}");
+        }
+    }
+
+    #[test]
+    fn the_flow_retry_is_bounded() {
+        // The opener's indentation is repeated on every continuation line.
+        let text = format!(
+            "Resources:\n{}X: [a,\n{}]\n",
+            " ".repeat(20_000),
+            "b,\n".repeat(2_000)
+        );
+        assert!(indent_flow_continuations(&text).is_none());
+        let err = parse_text(&text).unwrap_err();
+        assert!(err.to_string().contains("not valid JSON or YAML"), "{err}");
+    }
+
+    #[test]
+    fn for_each_expansion_is_bounded() {
+        let mut body = json!({"${C}R": {"Type": "AWS::SQS::Queue"}});
+        let items: Vec<String> = (0..30).map(|i| format!("i{i}")).collect();
+        for ident in ["A", "B", "C"] {
+            body = json!({ format!("Fn::ForEach::{ident}"): [ident, items, body] });
+        }
+        // Distinct ids at each level: 27,000 resources.
+        let text = json!({ "Resources": body })
+            .to_string()
+            .replace("${C}R", "${A}${B}${C}R");
+        let err = parse_text(&text).unwrap_err();
+        assert_eq!(err.exit_code(), 1);
+        assert!(err.to_string().contains("Fn::ForEach expands"), "{err}");
+        assert!(
+            Budget::default()
+                .spend("x", 1, MAX_FOR_EACH_BYTES + 1)
+                .is_err()
+        );
+        let mut items = Budget::default();
+        assert!((0..=MAX_FOR_EACH_ITEMS).any(|_| items.spend("x", 0, 0).is_err()));
+    }
+
+    #[test]
+    fn reads_are_bounded_to_regular_files() {
+        assert!(
+            bounded(&b"abcd"[..], 3)
+                .unwrap_err()
+                .contains("larger than")
+        );
+        assert_eq!(bounded(&b"abc"[..], 3).unwrap(), "abc");
+        let dir = scratch("bounded", &[]);
+        let err = read_bounded(&dir, MAX_INPUT_BYTES).unwrap_err();
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The path the user names may be a device or pipe, such as `/dev/stdin` or `<(...)`.
+    #[cfg(unix)]
+    #[test]
+    fn a_named_device_is_read() {
+        let err = read("/dev/null", "eusc-de-east-1").unwrap_err();
+        assert!(!err.to_string().contains("not a regular file"), "{err}");
+    }
+
+    /// A `manifest.json` next to a template that is a device would be read forever.
+    #[cfg(unix)]
+    #[test]
+    fn a_manifest_that_is_not_a_file_is_ignored() {
+        let dir = scratch(
+            "devzero",
+            &[(
+                "stack.json",
+                r#"{"Resources":{"B":{"Type":"AWS::S3::Bucket"}}}"#,
+            )],
+        );
+        std::os::unix::fs::symlink("/dev/zero", dir.join("manifest.json")).unwrap();
+        let t = read(dir.join("stack.json").to_str().unwrap(), "eusc-de-east-1").unwrap();
+        assert_eq!(t.resources["B"].env, None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

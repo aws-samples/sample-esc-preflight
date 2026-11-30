@@ -66,8 +66,10 @@ def main() -> None:
             "endpoint_prefix": meta["endpointPrefix"],
             "signing_name": meta.get("signingName", meta["endpointPrefix"]),
             "protocol": protocol,
-            "api_version": meta["apiVersion"],
         }
+        if protocol in ("query", "ec2"):
+            # Only these protocols send the version, as a request parameter.
+            entry["api_version"] = meta["apiVersion"]
         if protocol == "json":
             entry["target_prefix"] = meta["targetPrefix"]
             entry["json_version"] = meta.get("jsonVersion", "1.0")
