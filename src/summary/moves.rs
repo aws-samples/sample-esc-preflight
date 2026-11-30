@@ -521,7 +521,7 @@ pub fn compare_summary(c: &Comparison, st: Style, run: &Run) -> String {
             .filter(|g| g.to_state == Some(state))
             .count();
         if products && n > 0 {
-            counts.push(pen.red(&format!("{n} {label}")));
+            counts.push(pen.red(&format!("{} {label}", plural_n(n, "product"))));
         }
     }
     let gaps = s.products + s.resource_types + s.config_values + s.properties;

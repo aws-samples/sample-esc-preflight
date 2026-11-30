@@ -92,7 +92,7 @@ pub enum DecidedBy {
     Public,
     /// A read-only call to the target account.
     Live,
-    /// A difference on the ESC User Guide.
+    /// A difference on the user guide of the target's partition.
     Guide,
     /// The target's CloudFormation resource schema.
     Schema,

@@ -75,6 +75,14 @@ impl<'a> TypeMapper<'a> {
         }
     }
 
+    /// The SDK endpoint prefix of a CloudFormation resource type, when known.
+    pub fn cfn_service(&self, t: &str) -> Option<String> {
+        match self.map_cfn_type(t) {
+            Mapping::Resource { service, .. } => service,
+            _ => None,
+        }
+    }
+
     fn map_cfn(&self, t: &str, props: &Value) -> Mapping {
         if t.starts_with("Custom::") || t == "AWS::CloudFormation::CustomResource" {
             return custom_resource(t, props);

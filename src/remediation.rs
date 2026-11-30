@@ -35,7 +35,8 @@ impl Tier {
 pub enum CauseType {
     /// The resource is not available in the target.
     Availability,
-    /// The ESC User Guide or another AWS page documents the feature as not available.
+    /// The partition's user guide or another AWS page documents the feature as not
+    /// available.
     Deviation,
     /// Something the resource needs stays outside the target (a dependency rule).
     Dependency,
@@ -612,9 +613,12 @@ fn join_unique<'a>(parts: impl Iterator<Item = &'a str>) -> String {
 }
 
 pub fn deviation(d: &Deviation, ctx: &Context) -> RequiredChange {
+    let guide = ctx.facts.map_or("user guide", |f| {
+        crate::provider::guide::name_for(&f.target_region)
+    });
     let by = match d.decided_by {
-        DecidedBy::Guide => "the ESC User Guide",
-        _ => "AWS",
+        DecidedBy::Guide => format!("the {guide}"),
+        _ => "AWS".into(),
     };
     let reason = format!(
         "{} uses a feature {by} documents as different: \"{}\" ({})",

@@ -119,13 +119,87 @@ fn parse_with_env(text: &str, env: Option<DeployEnv>) -> Result<Template> {
 }
 
 fn yaml_document(text: &str) -> Result<Value> {
-    let docs = Yaml::load_from_str(text)
-        .map_err(|e| ScanError::Input(format!("not valid JSON or YAML: {e}")))?;
+    // CloudFormation accepts flow collections (`{ ... }`, `[ ... ]`) whose continuation
+    // lines are not indented past the line that opens them; YAML does not. Such input is
+    // read again with those lines indented. Input that parses as is takes the first path.
+    let docs = Yaml::load_from_str(text).or_else(|e| {
+        indent_flow_continuations(text)
+            .and_then(|fixed| Yaml::load_from_str(&fixed).ok())
+            .ok_or_else(|| ScanError::Input(format!("not valid JSON or YAML: {e}")))
+    })?;
     let first = docs
         .into_iter()
         .next()
         .ok_or_else(|| ScanError::Input("empty template".into()))?;
     yaml_to_json(&first)
+}
+
+/// Indents the continuation lines of multi-line flow collections past the line that
+/// opens them, or `None` when nothing needs it. Only spaces are inserted, so line numbers
+/// stay; block scalars and quoted strings are left as they are.
+fn indent_flow_continuations(text: &str) -> Option<String> {
+    let indent = |l: &str| l.len() - l.trim_start_matches(' ').len();
+    let (mut out, mut changed) = (String::with_capacity(text.len() + 256), false);
+    let mut depth = 0usize;
+    // Indentation of the line that opened the outermost open collection.
+    let mut opener = 0usize;
+    // Indentation of a block scalar's header line while inside the scalar.
+    let mut scalar: Option<usize> = None;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        if let Some(h) = scalar {
+            if body.trim().is_empty() || indent(body) > h {
+                out.push_str(line);
+                continue;
+            }
+            scalar = None;
+        }
+        let mut line_out = line.to_string();
+        if depth > 0 && !body.trim().is_empty() && indent(body) <= opener {
+            line_out.insert_str(0, &" ".repeat(opener + 2 - indent(body)));
+            changed = true;
+        }
+        let start_depth = depth;
+        let (mut quote, mut prev) = (None::<char>, ' ');
+        let chars: Vec<char> = body.chars().collect();
+        let (mut i, mut code_end) = (0, chars.len());
+        while i < chars.len() {
+            let c = chars[i];
+            match quote {
+                Some('"') if c == '\\' => i += 1,
+                Some('"') if c == '"' => quote = None,
+                Some('\'') if c == '\'' && chars.get(i + 1) == Some(&'\'') => i += 1,
+                Some('\'') if c == '\'' => quote = None,
+                Some(_) => {}
+                None if c == '#' && prev.is_whitespace() => {
+                    code_end = i;
+                    break;
+                }
+                None if c == '"' || c == '\'' => quote = Some(c),
+                None if c == '{' || c == '[' => depth += 1,
+                None if c == '}' || c == ']' => depth = depth.saturating_sub(1),
+                None => {}
+            }
+            prev = c;
+            i += 1;
+        }
+        if start_depth == 0 && depth > 0 {
+            opener = indent(body);
+        }
+        // A block scalar header outside flow context: `key: |`, `key: >-` and the like.
+        // A trailing comment is not part of the header.
+        let code: String = chars[..code_end].iter().collect();
+        let t = code.trim_end();
+        if depth == 0
+            && t.rsplit(' ')
+                .next()
+                .is_some_and(|w| w.starts_with(['|', '>']) && w.len() <= 3)
+        {
+            scalar = Some(indent(body));
+        }
+        out.push_str(&line_out);
+    }
+    changed.then_some(out)
 }
 
 fn yaml_to_json(node: &Yaml) -> Result<Value> {
@@ -414,6 +488,21 @@ fn substitute_all(v: &Value, ident: &str, item: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flow_collections_indented_as_cloudformation_accepts() {
+        let text = "Resources:\n  T:\n    Type: AWS::SNS::Topic\n    Properties:\n      Tags: [{\n      Key: a, Value: \"x {y}\"\n      }]\n      TopicName: t\n";
+        assert!(Yaml::load_from_str(text).is_err(), "strict YAML rejects it");
+        let t = parse_text(text).unwrap();
+        let p = &t.resources["T"].properties;
+        assert_eq!(p["Tags"][0]["Value"], "x {y}");
+        assert_eq!(p["TopicName"], "t");
+        // Valid input is left alone, a block scalar with braces is not a collection.
+        assert!(indent_flow_continuations("a: |\n  {\nb: 1\n").is_none());
+        assert!(indent_flow_continuations("a: | # note\n  {\nb: 1\n").is_none());
+        assert!(indent_flow_continuations("a: >- # {\n  x {\nb: 1\n").is_none());
+        assert!(parse_text("Resources:\n  T:\n    Type: X\n    Properties: [\n").is_err());
+    }
     use serde_json::json;
 
     #[test]

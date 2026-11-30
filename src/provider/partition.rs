@@ -67,6 +67,17 @@ pub fn facts(target_region: &str) -> Result<PartitionFacts> {
     })
 }
 
+/// The Region's description, as the user guides name it, such as `China (Beijing)`.
+pub fn region_name(region: &str) -> Option<String> {
+    let doc: Value =
+        serde_json::from_str(PARTITIONS_JSON).expect("bundled partitions are valid JSON");
+    doc["partitions"].as_array()?.iter().find_map(|p| {
+        p["regions"][region]["description"]
+            .as_str()
+            .map(str::to_string)
+    })
+}
+
 /// Region ids of a partition, without its `-global` pseudo-region.
 fn regions(p: &Value) -> impl Iterator<Item = &String> {
     p["regions"]

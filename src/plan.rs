@@ -69,6 +69,9 @@ pub enum PlanWarningCode {
     LayersOnly,
     /// References form a cycle, so the order within it is not decided by them.
     ReferenceCycle,
+    /// A move into AWS GovCloud (US): the guide names data of the input's services that
+    /// can leave the GovCloud Regions.
+    ExportControlled,
 }
 
 fn warning(code: PlanWarningCode, message: String) -> PlanWarning {
@@ -181,6 +184,28 @@ pub fn build(
             PlanWarningCode::NoSourceRegion,
             "The plan knows no source Region: the input names none the partition data knows, and --from is not set. Pass --from so the plan can apply partition limits.".into(),
         ));
+    }
+    // Into AWS GovCloud (US) from another partition: data that stays outside the
+    // GovCloud Regions matters for export-controlled workloads.
+    if facts.target_partition == "aws-us-gov" && crosses == Some(true) {
+        let pages = report
+            .data_provenance
+            .user_guide
+            .as_ref()
+            .map(|g| g.export_controlled.clone())
+            .unwrap_or_default();
+        if !pages.is_empty() {
+            let names: Vec<String> = pages.iter().map(|(t, _)| t.clone()).collect();
+            warnings.push(PlanWarning::new(
+                PlanWarningCode::ExportControlled,
+                format!(
+                    "The AWS GovCloud (US) User Guide lists data that can leave the GovCloud Regions in normal operation for {}. Keep export-controlled data out of those fields: {}.",
+                    names.join(", "),
+                    pages.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>().join(" ")
+                ),
+                names,
+            ));
+        }
     }
     let (blocked, whole) = blockers(report);
     if !whole.is_empty() {
@@ -630,10 +655,16 @@ mod tests {
     fn across_partitions_documented_fallbacks_or_unknown() {
         let p = plan(APP, "eusc-de-east-1", Some("eu-central-1"));
         assert_eq!(p.data_provenance.crosses_partition, Some(true));
+        // No AWS page says the export can be copied to another partition.
         let t = by_id(&p, "Table");
-        assert_eq!(t.path, MovePath::Restore, "export and import");
-        assert!(!t.fallback, "the export crosses partitions itself");
-        assert_eq!(t.crosses_partition, Some(true));
+        assert_eq!(t.path, MovePath::Unknown);
+        assert!(
+            t.note
+                .as_deref()
+                .is_some_and(|n| n.contains("is not documented to work")),
+            "{:?}",
+            t.note
+        );
         let k = by_id(&p, "Key");
         assert_eq!(
             (k.path, k.data),
@@ -756,6 +787,27 @@ mod tests {
             text.contains("+ Ready for eu-west-1\n") || text.contains("+ Ready for eu-west-1 "),
             "{text}"
         );
+    }
+
+    #[test]
+    fn moves_into_govcloud_name_export_controlled_data() {
+        let t = reader::parse_text(APP).unwrap();
+        let facts = partition::facts("us-gov-west-1").unwrap();
+        let mut report = crate::report::tests::empty_report("us-gov-west-1");
+        report.data_provenance.user_guide = Some(crate::deviation::GuideProvenance {
+            toc_url: String::new(),
+            pages: 1,
+            stale_rules: Vec::new(),
+            export_controlled: vec![("AWS Lambda".into(), "https://example.com/l".into())],
+        });
+        let code = |from: &str| {
+            build(&report, &t, &facts, Some(from))
+                .warnings
+                .iter()
+                .any(|w| w.code == PlanWarningCode::ExportControlled)
+        };
+        assert!(code("eu-central-1"), "into GovCloud");
+        assert!(!code("us-gov-east-1"), "within GovCloud");
     }
 
     #[test]

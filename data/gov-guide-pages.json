@@ -1,0 +1,821 @@
+{
+  "_comment": "Maps AWS GovCloud (US) User Guide service pages to SDK endpoint prefixes. A page not listed here maps to the endpoint prefix equal to its file name. `types` attaches a page to resource types instead. An empty entry marks a page that documents no deployable service.",
+  "pages": {
+    "CodeStar-connections": {
+      "services": [
+        "codestar-connections",
+        "codeconnections"
+      ]
+    },
+    "govcloud-abapsdk": {},
+    "govcloud-abp": {
+      "services": [
+        "apigateway"
+      ]
+    },
+    "govcloud-acb": {
+      "services": [
+        "codebuild"
+      ]
+    },
+    "govcloud-acc": {
+      "services": [
+        "codecommit"
+      ]
+    },
+    "govcloud-acm": {
+      "services": [
+        "acm"
+      ]
+    },
+    "govcloud-acmpca": {
+      "services": [
+        "acm-pca"
+      ]
+    },
+    "govcloud-acp": {
+      "services": [
+        "codepipeline"
+      ]
+    },
+    "govcloud-aka": {
+      "services": [
+        "kinesisanalytics"
+      ]
+    },
+    "govcloud-alf": {
+      "services": [
+        "lakeformation"
+      ]
+    },
+    "govcloud-amb": {
+      "services": [
+        "managedblockchain"
+      ]
+    },
+    "govcloud-amp": {
+      "services": [
+        "aps"
+      ]
+    },
+    "govcloud-ams-acc": {},
+    "govcloud-appas": {
+      "services": [
+        "application-autoscaling"
+      ]
+    },
+    "govcloud-appc": {
+      "services": [
+        "appconfig"
+      ]
+    },
+    "govcloud-appstream2": {
+      "services": [
+        "appstream2"
+      ]
+    },
+    "govcloud-aqs": {
+      "services": [
+        "quicksight"
+      ]
+    },
+    "govcloud-arc-zonal-shift": {
+      "services": [
+        "arc-zonal-shift"
+      ]
+    },
+    "govcloud-arg": {
+      "services": [
+        "resource-groups"
+      ]
+    },
+    "govcloud-arh": {
+      "services": [
+        "resiliencehub"
+      ]
+    },
+    "govcloud-artifact": {
+      "services": [
+        "artifact"
+      ]
+    },
+    "govcloud-as": {
+      "services": [
+        "autoscaling"
+      ]
+    },
+    "govcloud-ash": {
+      "services": [
+        "securityhub"
+      ]
+    },
+    "govcloud-ashv2": {
+      "services": [
+        "securityhub"
+      ]
+    },
+    "govcloud-asl": {
+      "services": [
+        "securitylake"
+      ]
+    },
+    "govcloud-asm": {
+      "services": [
+        "secretsmanager"
+      ]
+    },
+    "govcloud-athena": {
+      "services": [
+        "athena"
+      ]
+    },
+    "govcloud-aurora": {
+      "types": [
+        "AWS::RDS::DBCluster",
+        "aws_rds_cluster",
+        "awscc_rds_dbcluster"
+      ]
+    },
+    "govcloud-awsas": {
+      "services": [
+        "autoscaling-plans"
+      ]
+    },
+    "govcloud-batch": {
+      "services": [
+        "batch"
+      ]
+    },
+    "govcloud-beanstalk": {
+      "services": [
+        "elasticbeanstalk"
+      ]
+    },
+    "govcloud-bedrock": {
+      "services": [
+        "bedrock"
+      ]
+    },
+    "govcloud-bedrock-agentcore": {
+      "services": [
+        "bedrock-agentcore",
+        "bedrock-agentcore-control"
+      ]
+    },
+    "govcloud-bint": {},
+    "govcloud-bkp": {
+      "services": [
+        "backup"
+      ]
+    },
+    "govcloud-cds": {
+      "services": [
+        "clouddirectory"
+      ]
+    },
+    "govcloud-cfn": {
+      "services": [
+        "cloudformation"
+      ]
+    },
+    "govcloud-chime-sdk": {
+      "services": [
+        "identity-chime",
+        "media-pipelines-chime",
+        "meetings-chime",
+        "messaging-chime",
+        "voice-chime"
+      ]
+    },
+    "govcloud-cloudcontrolapi": {
+      "services": [
+        "cloudcontrolapi"
+      ]
+    },
+    "govcloud-cloudhsm": {
+      "services": [
+        "cloudhsmv2"
+      ]
+    },
+    "govcloud-cloudhsm-classic": {
+      "services": [
+        "cloudhsm"
+      ]
+    },
+    "govcloud-cloudshell": {},
+    "govcloud-cm": {
+      "services": [
+        "servicediscovery"
+      ]
+    },
+    "govcloud-cmp": {
+      "services": [
+        "comprehend"
+      ]
+    },
+    "govcloud-cmpm": {
+      "services": [
+        "comprehendmedical"
+      ]
+    },
+    "govcloud-codedeploy": {
+      "services": [
+        "codedeploy"
+      ]
+    },
+    "govcloud-cog": {
+      "services": [
+        "cognito-idp",
+        "cognito-identity"
+      ]
+    },
+    "govcloud-compute-optimizer": {
+      "services": [
+        "compute-optimizer"
+      ]
+    },
+    "govcloud-con": {
+      "services": [
+        "connect"
+      ]
+    },
+    "govcloud-config": {
+      "services": [
+        "config"
+      ]
+    },
+    "govcloud-console": {},
+    "govcloud-controltower": {
+      "services": [
+        "controltower"
+      ]
+    },
+    "govcloud-ct": {
+      "services": [
+        "cloudtrail"
+      ]
+    },
+    "govcloud-cw": {
+      "services": [
+        "monitoring"
+      ]
+    },
+    "govcloud-cwan": {
+      "types": [
+        "AWS::NetworkManager::CoreNetwork",
+        "aws_networkmanager_core_network"
+      ]
+    },
+    "govcloud-cwe": {
+      "services": [
+        "events"
+      ]
+    },
+    "govcloud-cwl": {
+      "services": [
+        "logs"
+      ]
+    },
+    "govcloud-dc": {
+      "services": [
+        "directconnect"
+      ]
+    },
+    "govcloud-dcdb": {
+      "types": [
+        "AWS::DocDB::",
+        "aws_docdb_",
+        "awscc_docdb_"
+      ]
+    },
+    "govcloud-ddb": {
+      "services": [
+        "dynamodb"
+      ]
+    },
+    "govcloud-deeplearningamis": {},
+    "govcloud-det": {
+      "services": [
+        "api.detective"
+      ]
+    },
+    "govcloud-devops-agent": {},
+    "govcloud-dms": {
+      "services": [
+        "dms"
+      ]
+    },
+    "govcloud-drs": {
+      "services": [
+        "drs"
+      ]
+    },
+    "govcloud-ds": {
+      "services": [
+        "ds"
+      ]
+    },
+    "govcloud-dsy": {
+      "services": [
+        "datasync"
+      ]
+    },
+    "govcloud-ebs": {
+      "services": [
+        "ebs",
+        "ec2"
+      ]
+    },
+    "govcloud-ec2": {
+      "services": [
+        "ec2"
+      ]
+    },
+    "govcloud-ec2ib": {
+      "services": [
+        "imagebuilder"
+      ]
+    },
+    "govcloud-ecr": {
+      "services": [
+        "api.ecr"
+      ]
+    },
+    "govcloud-ecs": {
+      "services": [
+        "ecs"
+      ]
+    },
+    "govcloud-efs": {
+      "services": [
+        "elasticfilesystem"
+      ]
+    },
+    "govcloud-eks": {
+      "services": [
+        "eks"
+      ]
+    },
+    "govcloud-elb": {
+      "services": [
+        "elasticloadbalancing"
+      ]
+    },
+    "govcloud-elc": {
+      "services": [
+        "elasticache"
+      ]
+    },
+    "govcloud-emr": {
+      "services": [
+        "elasticmapreduce"
+      ]
+    },
+    "govcloud-eum": {
+      "services": [
+        "sms-voice"
+      ]
+    },
+    "govcloud-eventbridge": {
+      "services": [
+        "events",
+        "schemas",
+        "pipes",
+        "scheduler"
+      ]
+    },
+    "govcloud-fargate": {},
+    "govcloud-fis": {
+      "services": [
+        "fis"
+      ]
+    },
+    "govcloud-fms": {
+      "services": [
+        "fms"
+      ]
+    },
+    "govcloud-fsx": {
+      "services": [
+        "fsx"
+      ]
+    },
+    "govcloud-geo": {
+      "services": [
+        "geo",
+        "geo-maps",
+        "geo-places",
+        "geo-routes"
+      ]
+    },
+    "govcloud-gl": {
+      "services": [
+        "glacier"
+      ]
+    },
+    "govcloud-glue": {
+      "services": [
+        "glue"
+      ]
+    },
+    "govcloud-guardduty": {
+      "services": [
+        "guardduty"
+      ]
+    },
+    "govcloud-health": {
+      "services": [
+        "health"
+      ]
+    },
+    "govcloud-iam": {
+      "services": [
+        "iam"
+      ]
+    },
+    "govcloud-importexport": {
+      "services": [
+        "snowball"
+      ]
+    },
+    "govcloud-inspector2": {
+      "services": [
+        "inspector2"
+      ]
+    },
+    "govcloud-iot-twinmaker": {
+      "services": [
+        "iottwinmaker"
+      ]
+    },
+    "govcloud-iotcore": {
+      "services": [
+        "iot",
+        "data-ats.iot"
+      ]
+    },
+    "govcloud-IotDevDefender": {
+      "types": [
+        "AWS::IoT::SecurityProfile",
+        "AWS::IoT::ScheduledAudit",
+        "AWS::IoT::AccountAuditConfiguration",
+        "AWS::IoT::MitigationAction",
+        "AWS::IoT::CustomMetric",
+        "AWS::IoT::Dimension"
+      ]
+    },
+    "govcloud-iotdevman": {
+      "types": [
+        "AWS::IoT::JobTemplate",
+        "AWS::IoT::FleetMetric",
+        "AWS::IoT::ThingGroup",
+        "AWS::IoT::ThingType"
+      ]
+    },
+    "govcloud-iotgreengrass": {
+      "services": [
+        "greengrass"
+      ]
+    },
+    "govcloud-iotgreengrassv2": {
+      "services": [
+        "greengrass"
+      ]
+    },
+    "govcloud-iotsitewise": {
+      "services": [
+        "iotsitewise"
+      ]
+    },
+    "govcloud-kendra": {
+      "services": [
+        "kendra"
+      ]
+    },
+    "govcloud-keyspaces": {
+      "services": [
+        "cassandra"
+      ]
+    },
+    "govcloud-kinesis": {
+      "services": [
+        "kinesis"
+      ]
+    },
+    "govcloud-kinesisfirehose": {
+      "services": [
+        "firehose"
+      ]
+    },
+    "govcloud-kinesisvideo": {
+      "services": [
+        "kinesisvideo"
+      ]
+    },
+    "govcloud-kiro": {},
+    "govcloud-kms": {
+      "services": [
+        "kms"
+      ]
+    },
+    "govcloud-lambda": {
+      "services": [
+        "lambda"
+      ]
+    },
+    "govcloud-lex": {
+      "services": [
+        "models-v2-lex",
+        "runtime-v2-lex",
+        "models.lex",
+        "runtime.lex"
+      ]
+    },
+    "govcloud-licensemanager": {
+      "services": [
+        "license-manager"
+      ]
+    },
+    "govcloud-mainframe-modernization": {
+      "services": [
+        "m2"
+      ]
+    },
+    "govcloud-marketplace": {},
+    "govcloud-mdb": {
+      "services": [
+        "memory-db"
+      ]
+    },
+    "govcloud-mdc": {},
+    "govcloud-mediaconvert": {
+      "services": [
+        "mediaconvert"
+      ]
+    },
+    "govcloud-mgn": {
+      "services": [
+        "mgn"
+      ]
+    },
+    "govcloud-mq": {
+      "services": [
+        "mq"
+      ]
+    },
+    "govcloud-msk": {
+      "services": [
+        "kafka"
+      ]
+    },
+    "govcloud-mwaa": {
+      "services": [
+        "airflow"
+      ]
+    },
+    "govcloud-neptune": {
+      "types": [
+        "AWS::Neptune::",
+        "aws_neptune_",
+        "awscc_neptune_"
+      ]
+    },
+    "govcloud-nf": {
+      "services": [
+        "network-firewall"
+      ]
+    },
+    "govcloud-opensearch": {
+      "services": [
+        "es"
+      ]
+    },
+    "govcloud-organizations": {
+      "services": [
+        "organizations"
+      ]
+    },
+    "govcloud-outposts": {
+      "services": [
+        "outposts"
+      ]
+    },
+    "govcloud-parallelcluster": {},
+    "govcloud-pcs": {
+      "services": [
+        "pcs"
+      ]
+    },
+    "govcloud-pinp": {
+      "services": [
+        "pinpoint"
+      ]
+    },
+    "govcloud-polly": {
+      "services": [
+        "polly"
+      ]
+    },
+    "govcloud-r53": {
+      "services": [
+        "route53"
+      ]
+    },
+    "govcloud-ram": {
+      "services": [
+        "ram"
+      ]
+    },
+    "govcloud-rds": {
+      "services": [
+        "rds"
+      ]
+    },
+    "govcloud-redshift": {
+      "services": [
+        "redshift"
+      ]
+    },
+    "govcloud-rekognition": {
+      "services": [
+        "rekognition"
+      ]
+    },
+    "govcloud-res": {},
+    "govcloud-rosa": {},
+    "govcloud-s3": {
+      "services": [
+        "s3"
+      ]
+    },
+    "govcloud-s3-outposts": {
+      "services": [
+        "s3-outposts"
+      ]
+    },
+    "govcloud-sagemaker": {
+      "services": [
+        "api.sagemaker"
+      ]
+    },
+    "govcloud-sar": {
+      "services": [
+        "serverlessrepo"
+      ]
+    },
+    "govcloud-sc": {
+      "services": [
+        "servicecatalog",
+        "servicecatalog-appregistry"
+      ]
+    },
+    "govcloud-servicequotas": {
+      "services": [
+        "servicequotas"
+      ]
+    },
+    "govcloud-ses": {
+      "services": [
+        "email"
+      ]
+    },
+    "govcloud-Signer": {
+      "services": [
+        "signer"
+      ]
+    },
+    "govcloud-sns": {
+      "services": [
+        "sns"
+      ]
+    },
+    "govcloud-sqs": {
+      "services": [
+        "sqs"
+      ]
+    },
+    "govcloud-ssm": {
+      "services": [
+        "ssm"
+      ]
+    },
+    "govcloud-sso": {
+      "services": [
+        "sso",
+        "identitystore"
+      ]
+    },
+    "govcloud-step-functions": {
+      "services": [
+        "states"
+      ]
+    },
+    "govcloud-storagegateway": {
+      "services": [
+        "storagegateway"
+      ]
+    },
+    "govcloud-support": {
+      "services": [
+        "support"
+      ]
+    },
+    "govcloud-support-uops": {},
+    "govcloud-swf": {
+      "services": [
+        "swf"
+      ]
+    },
+    "govcloud-ta": {
+      "services": [
+        "trustedadvisor"
+      ]
+    },
+    "govcloud-tf": {
+      "services": [
+        "transfer"
+      ]
+    },
+    "govcloud-timestream": {
+      "services": [
+        "ingest.timestream",
+        "query.timestream",
+        "timestream-influxdb"
+      ]
+    },
+    "govcloud-transform": {},
+    "govcloud-transit-gateway": {
+      "services": [
+        "ec2"
+      ]
+    },
+    "govcloud-translate": {
+      "services": [
+        "translate"
+      ]
+    },
+    "govcloud-tsc": {
+      "services": [
+        "transcribe"
+      ]
+    },
+    "govcloud-txtrct": {
+      "services": [
+        "textract"
+      ]
+    },
+    "govcloud-verified-access": {
+      "types": [
+        "AWS::EC2::VerifiedAccess",
+        "aws_verifiedaccess_"
+      ]
+    },
+    "govcloud-verifiedpermissions": {
+      "services": [
+        "verifiedpermissions"
+      ]
+    },
+    "govcloud-vmware": {},
+    "govcloud-vpc": {
+      "services": [
+        "ec2"
+      ]
+    },
+    "govcloud-vpn": {
+      "types": [
+        "AWS::EC2::VPN",
+        "AWS::EC2::CustomerGateway",
+        "aws_vpn_",
+        "aws_customer_gateway"
+      ]
+    },
+    "govcloud-vpnclient": {
+      "types": [
+        "AWS::EC2::ClientVpn",
+        "aws_ec2_client_vpn"
+      ]
+    },
+    "govcloud-waf": {
+      "services": [
+        "wafv2",
+        "waf"
+      ]
+    },
+    "govcloud-wellarchitected": {
+      "services": [
+        "wellarchitected"
+      ]
+    },
+    "govcloud-wickr": {},
+    "govcloud-workspaces": {
+      "services": [
+        "workspaces"
+      ]
+    },
+    "govcloud-xray": {
+      "services": [
+        "xray"
+      ]
+    }
+  }
+}

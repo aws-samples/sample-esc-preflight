@@ -272,9 +272,9 @@ impl Scope {
             Some(p) => *p == facts.target_partition,
             None => facts.target_account.is_some(),
         };
-        ((self.partitions.is_empty() && self.regions.is_empty())
-            || self.partitions.contains(&facts.target_partition)
-            || self.regions.contains(&facts.target_region))
+        // Partitions and Regions both set: the target must be in both.
+        (self.partitions.is_empty() || self.partitions.contains(&facts.target_partition))
+            && (self.regions.is_empty() || self.regions.contains(&facts.target_region))
             && !self.except_regions.contains(&facts.target_region)
             && (!self.within_partition || within)
     }
@@ -283,9 +283,12 @@ impl Scope {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Source {
-    /// A difference on the ESC User Guide page `page` that contains `text` and every
-    /// fragment in `also`. Checked against the live guide on every run.
+    /// A difference on the page `page` of the user guide of `partition` (default the
+    /// ESC User Guide) that contains `text` and every fragment in `also`. Checked against
+    /// the live guide on every run.
     Guide {
+        #[serde(default = "esc_partition")]
+        partition: String,
         page: String,
         text: String,
         #[serde(default)]
@@ -293,6 +296,10 @@ pub enum Source {
     },
     /// A sentence on an AWS page, quoted verbatim. Checked by the network test.
     Doc { url: String, quote: String },
+}
+
+fn esc_partition() -> String {
+    crate::provider::guide::ESC.partition.into()
 }
 
 impl Source {
@@ -330,7 +337,7 @@ pub struct RuleRemediation {
 
 /// `all` conditions must all match; otherwise `path` is tested with at most one of
 /// `equals` or `one_of` (case-insensitive; booleans and numbers as text), `prefix`,
-/// `contains`, `not_in` (a string value outside the list), `no_other_region` (a string
+/// `contains`, `not_in` (a value outside the list; booleans and numbers as text), `no_other_region` (a string
 /// value without a breaking Region or zone hazard, so no hazard fix changes it) or `absent`
 /// (no value), and without one it needs a non-empty value. `contains` also searches
 /// intrinsic functions, as JSON text.
@@ -407,8 +414,7 @@ impl Cond {
                 v.as_str()
                     .is_some_and(|s| !crate::extractor::names_other_region(s, facts))
             } else if !self.not_in.is_empty() {
-                v.as_str()
-                    .is_some_and(|s| !self.not_in.iter().any(|x| x.eq_ignore_ascii_case(s)))
+                text(v).is_some_and(|s| !self.not_in.iter().any(|x| x.eq_ignore_ascii_case(&s)))
             } else {
                 !matches!(v, Value::Null | Value::Bool(false))
                     && v.as_array().is_none_or(|a| !a.is_empty())
@@ -416,6 +422,13 @@ impl Cond {
                     && v.as_str().is_none_or(|s| !s.is_empty())
             }
         })
+    }
+
+    /// Tests that the property is omitted, for a rule about the service's behaviour
+    /// when it is not set.
+    #[cfg(test)]
+    pub fn omitted(&self) -> bool {
+        self.absent && self.all.is_empty()
     }
 
     /// One operator per condition, and a path unless it combines others.
@@ -501,16 +514,69 @@ mod tests {
             }
             assert!(r.when.iter().all(Cond::well_formed), "{}", r.id);
             match &r.source {
-                Source::Guide { page, text, also } => assert!(
-                    !page.is_empty() && !text.is_empty() && also.iter().all(|a| !a.is_empty()),
-                    "{}",
-                    r.id
-                ),
+                Source::Guide {
+                    partition,
+                    page,
+                    text,
+                    also,
+                } => {
+                    assert!(
+                        !page.is_empty() && !text.is_empty() && also.iter().all(|a| !a.is_empty()),
+                        "{}",
+                        r.id
+                    );
+                    // A guide rule applies to its guide's partition only.
+                    assert!(
+                        crate::provider::guide::for_partition(partition).is_some(),
+                        "{}: no guide for {partition}",
+                        r.id
+                    );
+                    let in_partition = |region: &String| {
+                        partition::facts(region).is_ok_and(|f| f.target_partition == *partition)
+                    };
+                    assert!(
+                        (r.scope.partitions == [partition.clone()]
+                            || (r.scope.partitions.is_empty() && !r.scope.regions.is_empty()))
+                            && r.scope.regions.iter().all(in_partition),
+                        "{}: the scope must be the guide's partition or Regions in it",
+                        r.id
+                    );
+                    // China publishes no products, so its rules name no feature.
+                    assert!(
+                        partition != "aws-cn" || r.feature.is_none(),
+                        "{}: no feature for China",
+                        r.id
+                    );
+                }
                 Source::Doc { url, quote } => assert!(
-                    url.starts_with("https://docs.aws.amazon.com/") && !quote.is_empty(),
+                    (url.starts_with("https://docs.aws.amazon.com/")
+                        || url.starts_with("https://docs.amazonaws.cn/"))
+                        && !quote.is_empty(),
                     "{}",
                     r.id
                 ),
+            }
+            // The availability data decides CloudFormation types; a rule that blocks one
+            // by type alone needs a substitute, or a partition whose schema bundle
+            // registers types its guide calls unavailable.
+            if r.kind == Kind::Deviation
+                && r.when.is_empty()
+                && r.severity == Severity::Blocker
+                && r.remediation.is_none()
+                && r.types.iter().any(|t| t.starts_with("AWS::"))
+            {
+                let bundle_partitions = |p: &str| p == "aws-cn" || p == "aws-us-gov";
+                assert!(
+                    (!r.scope.partitions.is_empty()
+                        && r.scope.partitions.iter().all(|p| bundle_partitions(p)))
+                        || (!r.scope.regions.is_empty()
+                            && r.scope.regions.iter().all(|x| {
+                                partition::facts(x)
+                                    .is_ok_and(|f| bundle_partitions(&f.target_partition))
+                            })),
+                    "{}: a type-only CloudFormation blocker needs a remediation outside China and GovCloud",
+                    r.id
+                );
             }
             for p in &r.scope.partitions {
                 assert!(
@@ -549,15 +615,35 @@ mod tests {
         let euw1 = partition::facts("eu-west-1").unwrap();
         let guide = |r: &&Rule| matches!(r.source, Source::Guide { .. });
         let n = |f| for_target(Kind::Deviation, f).filter(guide).count();
-        assert_eq!(
-            n(&esc),
+        let of = |p: &str| {
             all()
                 .iter()
                 .filter(|r| r.kind == Kind::Deviation)
-                .filter(guide)
+                .filter(|r| {
+                    matches!(&r.source, Source::Guide { partition, .. } if partition == p)
+                        && r.scope.regions.is_empty()
+                })
                 .count()
+        };
+        assert_eq!(n(&esc), of("aws-eusc"));
+        let bjs = partition::facts("cn-north-1").unwrap();
+        assert_eq!(
+            n(&bjs)
+                - all()
+                    .iter()
+                    .filter(|r| r.kind == Kind::Deviation && guide(r))
+                    .filter(|r| r.scope.regions.iter().any(|x| x == "cn-north-1"))
+                    .count(),
+            of("aws-cn")
         );
-        assert_eq!(n(&euw1), 0, "the guide rules are ESC rules");
+        assert_eq!(n(&euw1), 0, "the global partition has no guide rules");
+        let both = Scope {
+            partitions: vec!["aws-cn".into()],
+            regions: vec!["cn-northwest-1".into()],
+            ..Scope::default()
+        };
+        assert!(!both.applies(&partition::facts("cn-north-1").unwrap()));
+        assert!(both.applies(&partition::facts("cn-northwest-1").unwrap()));
         let any = Scope::default();
         assert!(any.applies(&euw1) && any.applies(&esc));
         let one = Scope {
@@ -565,6 +651,20 @@ mod tests {
             ..Scope::default()
         };
         assert!(one.applies(&euw1) && !one.applies(&esc));
+    }
+
+    #[test]
+    fn not_in_and_one_of_compare_numbers_as_text() {
+        let f = partition::facts("eu-west-1").unwrap();
+        let c = |json: &str| serde_json::from_str::<Cond>(json).unwrap();
+        let not_zero = c(r#"{"path": "W", "not_in": ["0"]}"#);
+        assert!(not_zero.matches(&serde_json::json!({"W": 72}), &f));
+        assert!(!not_zero.matches(&serde_json::json!({"W": 0}), &f));
+        assert!(!not_zero.matches(&serde_json::json!({"W": "0"}), &f));
+        assert!(!not_zero.matches(&serde_json::json!({}), &f));
+        let flag = c(r#"{"path": "B", "one_of": ["true"]}"#);
+        assert!(flag.matches(&serde_json::json!({"B": true}), &f));
+        assert!(!flag.matches(&serde_json::json!({"B": false}), &f));
     }
 
     #[test]

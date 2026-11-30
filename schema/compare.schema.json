@@ -477,7 +477,7 @@
           ]
         },
         "user_guide_url": {
-          "description": "The ESC User Guide's table of contents, when the target is in its partition.",
+          "description": "The user guide's table of contents, when the target's partition has one (ESC,\nAWS China, AWS GovCloud (US)).",
           "type": [
             "string",
             "null"

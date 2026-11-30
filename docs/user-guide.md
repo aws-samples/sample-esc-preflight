@@ -12,7 +12,7 @@ Every finding that needs action becomes a required change. Its tier says who dec
 | `propose` | Apply after review; the change states its precondition and consequence | the deployment account instead of a literal account ID |
 | `flag` | Your decision | an unavailable service, a documented deviation, a dependency |
 
-Each change names the resources and properties it applies to, the replacement in the language of your input, and the source that decided it, such as the ESC User Guide or live mode. For an unavailable service, the report can name a known mitigation, such as another AWS service, with the AWS page that describes it.
+Each change names the resources and properties it applies to, the replacement in the language of your input, and the source that decided it, such as the user guide of the target's partition or live mode. For an unavailable service, the report can name a known mitigation, such as another AWS service, with the AWS page that describes it.
 
 Hardcoded values either break in the target, because they name another Region, partition or account, or only tie the input to one Region. Pass `--from <region>` for a template that does not state its Region: literals of that Region then become fixes.
 
@@ -20,7 +20,7 @@ Some findings only need attention:
 
 - **Disputed**: the type exists in the target, but the service is only planned there. Test before relying on it.
 - **Caveat**: the feature works with a documented difference. Read the quoted sentence.
-- **Guide conflict**: the ESC User Guide and the availability data disagree. Ask your AWS team to confirm.
+- **Guide conflict**: the partition's user guide and the availability data disagree. Ask your AWS team to confirm.
 
 None of these blocks deployment. In CI, `--fail-on` takes one category: `blocker` fails the build on what cannot deploy, `hazard` on hardcoded values and dependencies, and `disputed` on disputed findings, guide conflicts and resources the scan cannot assess. The JSON report follows the schemas in [`schema/`](../schema); for automation, read its codes and counts, not its text.
 
@@ -40,7 +40,7 @@ The role needs [`iam/esc-preflight-readonly.json`](../iam/esc-preflight-readonly
 
 `plan` runs the scan, then says how each resource reaches the target. It follows a move done with IaC:
 
-1. Deploy the stacks in the target. Data stores that restore from a copy, such as a DynamoDB table imported from an S3 export, deploy from it.
+1. Deploy the stacks in the target. Data stores that restore from a copy, such as a DynamoDB table imported from an S3 export within a partition, deploy from it.
 2. Fill the data stores the stacks created, such as a bucket through S3 Replication.
 3. Switch traffic: drain the source queues, and re-encrypt data under the new KMS keys.
 4. Retire the source.
@@ -50,6 +50,8 @@ esc-preflight plan template.yaml --from eu-central-1 --out plan.json
 ```
 
 The summary lists the data to fill, what to handle at the switch, what a scan blocker stops, and what needs a decision, then the steps in order. A resource with no known way is not impossible to move; no documented mechanism covers it yet. Each mechanism rests on a quoted sentence of the AWS documentation, linked in the JSON.
+
+For a move into AWS GovCloud (US), the plan also names the services whose GovCloud guide page lists data that can leave the GovCloud Regions, so export-controlled data stays out of those fields.
 
 `plan` changes nothing and takes the scan options except `--fail-on` and `--all`.
 
@@ -67,6 +69,6 @@ ESC publishes no CloudFormation schemas, so for ESC, properties are compared onl
 
 ## See Also
 
-- [AWS European Sovereign Cloud User Guide](https://docs.aws.eu/esc/latest/userguide/services.html): the documented service differences
+- [AWS European Sovereign Cloud User Guide](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China User Guide](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US) User Guide](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html): the documented service differences
 - [AWS Capabilities by Region](https://builder.aws.com/build/capabilities): the public availability data
 - [Development](DEVELOPMENT.md): rules, data and tests

@@ -77,6 +77,10 @@ pub struct Knowledge {
     pub config: BTreeMap<String, BTreeSet<String>>,
     /// Filter values the server does not know.
     pub unknown: BTreeSet<String>,
+    /// CloudFormation types and SDK service ids the partition's user guide decided.
+    pub by_guide: BTreeSet<String>,
+    /// SDK service ids the AWS SDK endpoint data does not list in any partition.
+    pub unlisted: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

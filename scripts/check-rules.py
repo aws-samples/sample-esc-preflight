@@ -9,8 +9,10 @@ tf-schema.json is `terraform providers schema -json` for the aws and awscc provi
 
 Every type must exist, every condition path must resolve on at least one of the
 rule's types, and every type of a rule with conditions must be reached by one. An
-exemption's paths are conditions without a test. AWS SAM types have no registry
-schema, so their paths are not checked.
+exemption's paths are conditions without a test. AWS SAM types, CDK types
+(`AWS::CDK::*`) and custom resources (`Custom::*`) have no registry schema, so their
+paths are not checked; nor are `awscc_*` types when tf-schema.json lacks the awscc
+provider.
 """
 
 import json
@@ -20,6 +22,7 @@ from pathlib import Path
 
 RULES = Path(__file__).resolve().parent.parent / "data" / "rules.json"
 SAM_PREFIX = "AWS::Serverless::"
+NO_SCHEMA = (SAM_PREFIX, "AWS::CDK::", "Custom::")
 
 
 def cfn_schemas(zip_path):
@@ -47,6 +50,13 @@ def cfn_node(schema, path):
             node = defs.get(node["$ref"].split("/")[-1], {})
         if node.get("type") == "array" or "items" in node:
             return deref(node.get("items", {}))
+        # A choice of shapes (`oneOf`, `anyOf`): any alternative's properties.
+        alts = node.get("oneOf") or node.get("anyOf")
+        if alts and "properties" not in node:
+            props = {}
+            for a in alts:
+                props.update(deref(a).get("properties", {}))
+            return {**node, "properties": props}
         return node
 
     node = {"properties": schema.get("properties", {})}
@@ -55,7 +65,10 @@ def cfn_node(schema, path):
         props = node.get("properties")
         if props is None:
             # Free-form objects (maps, JSON) accept any key.
-            return {} if node.get("type") == "object" else None
+            types = node.get("type")
+            types = types if isinstance(types, list) else [types]
+            free = "object" in types or "patternProperties" in node
+            return {} if free else None
         if key not in props:
             return None
         node = props[key]
@@ -116,11 +129,14 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     cfn, tf = cfn_schemas(sys.argv[1]), tf_schemas(sys.argv[2])
+    awscc = any(t.startswith("awscc_") for t in tf)
+    if not awscc:
+        print("note: tf-schema.json has no awscc provider; awscc types are not checked")
     errors = []
     for r in json.load(open(RULES, encoding="utf-8"))["rules"]:
         known = {}
         for t in r.get("types", []):
-            if t.startswith(SAM_PREFIX):
+            if t.startswith(NO_SCHEMA) or (t.startswith("awscc_") and not awscc):
                 known[t] = lambda p, v: True
             elif t.startswith("AWS::"):
                 if t in cfn:

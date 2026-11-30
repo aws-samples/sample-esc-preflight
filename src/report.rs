@@ -57,7 +57,7 @@ pub struct Provenance {
     /// The public availability data; null when no public source covers the target, so
     /// live mode decides alone.
     pub knowledge: Option<KnowledgeProvenance>,
-    /// ESC User Guide service pages, when the target is in its partition.
+    /// The user guide's service pages, when the target's partition has one.
     pub user_guide: Option<GuideProvenance>,
     /// When the public data was fetched; `live.fetched_at` is when the account was read.
     pub fetched_at: String,
@@ -99,7 +99,7 @@ pub struct Summary {
     pub depth_blockers: usize,
     /// Account checks that block deployment (see `account`).
     pub account_blockers: usize,
-    /// Resources that use a feature the ESC User Guide or another AWS page documents as
+    /// Resources that use a feature the partition's user guide or another AWS page documents as
     /// not available.
     pub deviation_blockers: usize,
     /// Guide restrictions the public availability data contradicts; warnings, not blockers.
@@ -157,7 +157,7 @@ pub enum WarningCode {
     /// No source answered for instance types, engine versions or node types the input
     /// sets (AWS China publishes none), so they were not checked.
     ValuesUnchecked,
-    /// The ESC User Guide and the public availability data disagree.
+    /// The partition's user guide and the public availability data disagree.
     GuideConflict,
     /// Rules matched, but the guide no longer contains their sentence.
     StaleRules,
@@ -201,7 +201,7 @@ pub struct Report {
     pub deviations: Vec<Deviation>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub dependencies: Vec<Dependency>,
-    /// Differences the ESC User Guide documents for the services in the input.
+    /// Differences the partition's user guide documents for the services in the input.
     pub documented_differences: Vec<Documented>,
     pub environment_literals: Vec<EnvLiterals>,
     pub required_changes: Vec<RequiredChange>,
@@ -450,7 +450,16 @@ fn availability_change(f: &Finding, target: &str, ctx: &Context) -> RequiredChan
         .as_deref()
         .unwrap_or("the resource type's service");
     let custom = f.resource_type.starts_with("Custom::");
-    let type_gap = f.type_gap && !custom;
+    // A roadmap state, not CloudFormation, is the reason for a type with one.
+    let type_gap = f.type_gap && f.roadmap.is_none() && !custom;
+    // A documented single-Region substitute answers the type whether the type itself is
+    // missing or the product is not coming to the partition.
+    let substitute = || {
+        ctx.facts
+            .filter(|_| ctx.single_region)
+            .and_then(|facts| crate::deviation::substitute_for(&f.resource_type, facts))
+            .map(|m| m.action)
+    };
     let short = if custom {
         remediation::brief(
             format!("custom resource calls {svc}"),
@@ -461,14 +470,9 @@ fn availability_change(f: &Finding, target: &str, ctx: &Context) -> RequiredChan
             Some(ns) => format!("{ns} type missing in CloudFormation"),
             None => "resource type missing in CloudFormation".into(),
         };
-        let substitute = ctx
-            .facts
-            .filter(|_| ctx.single_region)
-            .and_then(|facts| crate::deviation::substitute_for(&f.resource_type, facts))
-            .map(|m| m.action);
         remediation::brief(
             what,
-            substitute
+            substitute()
                 .unwrap_or_else(|| "use another type or deploy it without CloudFormation".into()),
         )
     } else if let Some(rm) = &f.roadmap {
@@ -476,10 +480,10 @@ fn availability_change(f: &Finding, target: &str, ctx: &Context) -> RequiredChan
         let name = rm.product.as_str();
         remediation::brief(
             format!("{name} {}", rm.short()),
-            match (&rm.status, &rm.launch) {
+            substitute().unwrap_or_else(|| match (&rm.status, &rm.launch) {
                 (State::Planned, Some(q)) => format!("replace {name} or wait for {q}"),
                 _ => format!("remove or replace {name}"),
-            },
+            }),
         )
     } else {
         let name = f.resource_type.split("::").nth(1).unwrap_or(svc);
@@ -632,7 +636,8 @@ fn warnings(
         warn(
             WarningCode::GuideConflict,
             format!(
-                "The ESC User Guide says these features are not available, while the public availability data lists them as available: {}. The guide is likely outdated. Ask your AWS team to confirm and to have the guide corrected.",
+                "The {} says these features are not available, while the public availability data lists them as available: {}. The guide is likely outdated. Ask your AWS team to confirm and to have the guide corrected.",
+                crate::provider::guide::name_for(target),
                 conflicts.join(", ")
             ),
             conflicts.clone(),
@@ -686,7 +691,8 @@ fn warnings(
         warn(
             WarningCode::StaleRules,
             format!(
-                "These rules match the input, but the ESC User Guide no longer contains the sentence they quote, so they were skipped: {}. Check the guide: the restriction may have been lifted or reworded.",
+                "These rules match the input, but the {} no longer contains the sentence they quote, so they were skipped: {}. Check the guide: the restriction may have been lifted or reworded.",
+                crate::provider::guide::name_for(target),
                 g.stale_rules.join(", ")
             ),
             g.stale_rules.clone(),
@@ -1419,6 +1425,71 @@ pub(crate) mod tests {
             )),
             0
         );
+    }
+
+    /// A type on a roadmap keeps its documented single-Region substitute.
+    #[test]
+    fn roadmap_finding_keeps_the_substitute() {
+        let facts = partition::facts("eusc-de-east-1").unwrap();
+        let f = Finding {
+            logical_id: "G".into(),
+            cdk_path: None,
+            resource_type: "AWS::DynamoDB::GlobalTable".into(),
+            service: Some("dynamodb".into()),
+            verdict: Verdict::NotAvailable,
+            evidence: None,
+            roadmap: Some(crate::matcher::Roadmap {
+                product: "Amazon DynamoDB global tables".into(),
+                status: State::NotExpanding,
+                launch: None,
+            }),
+            note: None,
+            decided_by: DecidedBy::Scanner,
+            divergence: false,
+            depth: vec![],
+            type_gap: true,
+        };
+        let action = |ctx: &Context| availability_change(&f, "eusc-de-east-1", ctx).brief.action;
+        let esc = Context {
+            single_region: true,
+            facts: Some(&facts),
+            ..Context::default()
+        };
+        assert!(
+            action(&esc).contains("AWS::DynamoDB::Table"),
+            "{}",
+            action(&esc)
+        );
+        assert!(action(&Context::default()).starts_with("remove or replace"));
+        // The availability row names the feature that is missing next to its service.
+        let u = Finding {
+            logical_id: "U".into(),
+            resource_type: "AWS::Lambda::Url".into(),
+            service: Some("lambda".into()),
+            roadmap: Some(crate::matcher::Roadmap {
+                product: "Function URLs".into(),
+                status: State::NotExpanding,
+                launch: None,
+            }),
+            ..f.clone()
+        };
+        let r = build(
+            prov(SourceFormat::Cloudformation, vec![]),
+            vec![u],
+            Scan::default(),
+            GuideFindings::default(),
+            vec![],
+            &esc,
+        );
+        let text = text_summary(
+            &r,
+            Style {
+                color: false,
+                unicode: true,
+                ..Style::default()
+            },
+        );
+        assert!(text.contains("not expanding (Function URLs)"), "{text}");
     }
 
     #[test]

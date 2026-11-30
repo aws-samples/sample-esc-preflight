@@ -3,7 +3,7 @@
 Checks a CloudFormation or AWS SAM template, CDK app or Terraform plan for compatibility with the AWS European Sovereign Cloud (ESC), or any other target Region or partition, before you deploy:
 
 * resource types, services and API operations the target does not offer, with their roadmap state (planned for a quarter, being planned, not expanding)
-* features the [ESC User Guide](https://docs.aws.eu/esc/latest/userguide/services.html) documents as not available, and caveats for features that behave differently
+* features the user guides of the [ESC](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US)](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html) partitions document as not available, and caveats for features that behave differently
 * EC2 instance types, RDS engine versions, ElastiCache node types, Lambda runtimes, and resource properties the target does not offer
 * hardcoded Regions, zones, partitions, DNS suffixes, accounts and resource IDs, such as `arn:aws:`, `amazonaws.com`, `eu-central-1` or `ami-0abc...`
 * in live mode: Region opt-in, quotas, service control policies and public SSM parameters
@@ -27,7 +27,7 @@ It runs locally, read-only, and makes no AI model calls.
 Requires [Rust](https://www.rust-lang.org/tools/install) 1.99 or later.
 
 ```bash
-cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.1
+cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.2
 ```
 
 ## How it works
@@ -128,6 +128,8 @@ Every run fetches current data, with no cache. Allow these hosts:
 | `prod.capabilities.builder.aws.com` | Products with roadmap states, CloudFormation resource types and config values for every Region of the run (the data behind [AWS Capabilities by Region](https://builder.aws.com/build/capabilities)) |
 | `knowledge-mcp.global.api.aws` | API availability, the not-expanding state of products, and products the capabilities API does not list ([AWS Knowledge MCP server](https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server)); everything when the capabilities API fails |
 | `docs.aws.eu` | ESC User Guide, ESC targets only |
+| `docs.amazonaws.cn` | AWS China User Guide, AWS China targets for `scan` and `compare`: its differences, and its Region availability where the AWS SDK endpoint data agrees or does not list the service |
+| `docs.aws.amazon.com/govcloud-us/` | AWS GovCloud (US) User Guide, GovCloud targets only |
 | `schema.cloudformation.<region>.amazonaws.com` (`.amazonaws.com.cn` in China) | The Region's CloudFormation resource schemas, for property checks in public mode, and the resource types of AWS China; not for ESC |
 | `raw.githubusercontent.com` | AWS SDK endpoint data (botocore `endpoints.json`) for AWS China targets; Terraform provider type maps for Terraform input |
 | `registry.terraform.io` | Terraform provider versions, Terraform input only |

@@ -2,9 +2,9 @@
 name: esc-preflight
 description: Prepare CDK, CloudFormation or Terraform code for another AWS Region or partition, such as the AWS European Sovereign Cloud (ESC), AWS GovCloud (US) or another Region of the global partition. Runs the esc-preflight scanner, applies the changes it marks as safe, asks before the ones it proposes, and records the rest for the owner. Use when the user wants to check, migrate, port or make infrastructure code ready for a target Region or partition, or remove hardcoded Regions, zones, partitions or account IDs.
 license: MIT-0
-compatibility: Needs the esc-preflight CLI 0.3.1 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.1) and HTTPS access to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; for ESC targets also docs.aws.eu; for property checks in public mode schema.cloudformation.<region>.amazonaws.com; for AWS China targets schema.cloudformation.<region>.amazonaws.com.cn and raw.githubusercontent.com.
+compatibility: Needs the esc-preflight CLI 0.3.2 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.2) and HTTPS access to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; for ESC targets also docs.aws.eu; for property checks in public mode schema.cloudformation.<region>.amazonaws.com; for AWS China targets schema.cloudformation.<region>.amazonaws.com.cn, raw.githubusercontent.com and docs.amazonaws.cn; for AWS GovCloud (US) targets docs.aws.amazon.com.
 metadata:
-  version: "0.3.1"
+  version: "0.3.2"
 ---
 
 # esc-preflight
@@ -21,7 +21,7 @@ The `esc-preflight` CLI decides what changes; you apply its decisions in the sou
 
 ## 1. Target and input
 
-Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.3.1, give the user the install command from `compatibility` above and stop.
+Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.3.2, give the user the install command from `compatibility` above and stop.
 
 Produce the input for the target, then scan:
 

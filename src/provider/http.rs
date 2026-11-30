@@ -10,10 +10,16 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "knowledge-mcp.global.api.aws",
     "prod.capabilities.builder.aws.com",
     "docs.aws.eu",
+    // The AWS China User Guide, for AWS China targets only.
+    "docs.amazonaws.cn",
     // Terraform provider type maps, for Terraform input only.
     "registry.terraform.io",
     "raw.githubusercontent.com",
 ];
+
+/// The AWS GovCloud (US) User Guide, for GovCloud targets only: one path on a shared
+/// documentation host.
+const GOVCLOUD_GUIDE: &str = "https://docs.aws.amazon.com/govcloud-us/";
 
 /// CloudFormation resource schema bundles, one host per Region:
 /// `schema.cloudformation.<region>.amazonaws.com`, `.amazonaws.com.cn` in China.
@@ -145,7 +151,7 @@ fn check_allowed(url: &str) -> Result<()> {
         .strip_prefix("https://")
         .and_then(|rest| rest.split('/').next())
         .ok_or_else(|| ScanError::DataSource(format!("not an https URL: {url}")))?;
-    if ALLOWED_HOSTS.contains(&host) || is_schema_host(host) {
+    if ALLOWED_HOSTS.contains(&host) || is_schema_host(host) || url.starts_with(GOVCLOUD_GUIDE) {
         Ok(())
     } else {
         Err(ScanError::DataSource(format!("host not allowed: {host}")))
@@ -175,6 +181,11 @@ mod tests {
     fn rejects_hosts_outside_the_allowlist() {
         assert!(check_allowed("https://docs.aws.eu/esc/latest/userguide/").is_ok());
         assert!(check_allowed("https://example.com/x").is_err());
+        assert!(check_allowed("https://docs.amazonaws.cn/en_us/aws/latest/userguide/").is_ok());
+        assert!(
+            check_allowed("https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/x").is_ok()
+        );
+        assert!(check_allowed("https://docs.aws.amazon.com/lambda/latest/dg/x").is_err());
         assert!(check_allowed("http://docs.aws.eu/x").is_err());
         assert!(check_allowed("https://docs.aws.eu.evil.test/x").is_err());
         let ok = "https://schema.cloudformation.eu-west-1.amazonaws.com/CloudformationSchema.zip";

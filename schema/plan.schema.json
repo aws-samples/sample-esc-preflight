@@ -463,6 +463,11 @@
           "const": "reference-cycle",
           "description": "References form a cycle, so the order within it is not decided by them.",
           "type": "string"
+        },
+        {
+          "const": "export-controlled",
+          "description": "A move into AWS GovCloud (US): the guide names data of the input's services that\ncan leave the GovCloud Regions.",
+          "type": "string"
         }
       ]
     },
@@ -675,7 +680,7 @@
           ]
         },
         "user_guide_url": {
-          "description": "The ESC User Guide's table of contents, when the target is in its partition.",
+          "description": "The user guide's table of contents, when the target's partition has one (ESC,\nAWS China, AWS GovCloud (US)).",
           "type": [
             "string",
             "null"

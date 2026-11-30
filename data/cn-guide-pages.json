@@ -1,0 +1,290 @@
+{
+  "_comment": "Maps AWS China User Guide service pages to SDK endpoint prefixes. A page not listed here maps to the endpoint prefix equal to its file name. `types` attaches a page to resource types instead. An empty entry marks a page that documents no deployable service.",
+  "pages": {
+    "abapsdk": {},
+    "account-billing": {
+      "services": [
+        "budgets",
+        "ce",
+        "bcm-data-exports"
+      ]
+    },
+    "account-management": {
+      "services": [
+        "account"
+      ]
+    },
+    "amazon-mq": {
+      "services": [
+        "mq"
+      ]
+    },
+    "api-gateway": {
+      "services": [
+        "apigateway"
+      ]
+    },
+    "app-mesh": {
+      "services": [
+        "appmesh"
+      ]
+    },
+    "application-auto-scaling": {
+      "services": [
+        "application-autoscaling"
+      ]
+    },
+    "ARG": {
+      "services": [
+        "resource-groups"
+      ]
+    },
+    "aurora": {
+      "types": [
+        "AWS::RDS::DBCluster",
+        "aws_rds_cluster",
+        "awscc_rds_dbcluster"
+      ]
+    },
+    "auto-scaling": {
+      "services": [
+        "autoscaling-plans"
+      ]
+    },
+    "aws-console": {},
+    "awsdms": {
+      "services": [
+        "dms"
+      ]
+    },
+    "awssupport": {
+      "services": [
+        "support"
+      ]
+    },
+    "beanstalk": {
+      "services": [
+        "elasticbeanstalk"
+      ]
+    },
+    "cloud-map": {
+      "services": [
+        "servicediscovery"
+      ]
+    },
+    "cloudwatch": {
+      "services": [
+        "monitoring"
+      ]
+    },
+    "cognito": {
+      "services": [
+        "cognito-idp",
+        "cognito-identity"
+      ]
+    },
+    "dcv": {},
+    "deep-learning-containers": {},
+    "directory-service": {
+      "services": [
+        "ds"
+      ]
+    },
+    "dlami": {},
+    "documentdb": {
+      "types": [
+        "AWS::DocDB::",
+        "aws_docdb_",
+        "awscc_docdb_"
+      ]
+    },
+    "ec2-auto-scaling": {
+      "services": [
+        "autoscaling"
+      ]
+    },
+    "ecr": {
+      "services": [
+        "api.ecr"
+      ]
+    },
+    "ecr-public": {
+      "services": [
+        "api.ecr-public"
+      ]
+    },
+    "efs": {
+      "services": [
+        "elasticfilesystem"
+      ]
+    },
+    "elb": {
+      "services": [
+        "elasticloadbalancing"
+      ]
+    },
+    "emr": {
+      "services": [
+        "elasticmapreduce"
+      ]
+    },
+    "eventbridge": {
+      "services": [
+        "events",
+        "schemas",
+        "pipes",
+        "scheduler"
+      ]
+    },
+    "firewall-manager": {
+      "services": [
+        "fms"
+      ]
+    },
+    "freertos": {},
+    "iam-identity-center": {
+      "services": [
+        "sso",
+        "identitystore"
+      ]
+    },
+    "infrastructure-composer": {},
+    "iot-sitewise": {
+      "services": [
+        "iotsitewise"
+      ]
+    },
+    "iottm": {
+      "services": [
+        "iottwinmaker"
+      ]
+    },
+    "keyspaces": {
+      "services": [
+        "cassandra"
+      ]
+    },
+    "kvs": {
+      "services": [
+        "kinesisvideo"
+      ]
+    },
+    "lake-formation": {
+      "services": [
+        "lakeformation"
+      ]
+    },
+    "launch-wizard": {
+      "services": [
+        "launchwizard"
+      ]
+    },
+    "localzones": {},
+    "marketplace": {},
+    "memorydb": {
+      "services": [
+        "memory-db"
+      ]
+    },
+    "msk": {
+      "services": [
+        "kafka"
+      ]
+    },
+    "mwaa": {
+      "services": [
+        "airflow"
+      ]
+    },
+    "neptune": {
+      "types": [
+        "AWS::Neptune::",
+        "aws_neptune_",
+        "awscc_neptune_"
+      ]
+    },
+    "networkfirewall": {
+      "services": [
+        "network-firewall"
+      ]
+    },
+    "opensearch": {
+      "services": [
+        "es"
+      ]
+    },
+    "parallelcluster": {},
+    "pricingcalc": {},
+    "privateca": {
+      "services": [
+        "acm-pca"
+      ]
+    },
+    "r53arc": {
+      "services": [
+        "route53-recovery-cluster",
+        "route53-recovery-control-config",
+        "route53-recovery-readiness",
+        "arc-zonal-shift"
+      ]
+    },
+    "resource-explorer": {
+      "services": [
+        "resource-explorer-2"
+      ]
+    },
+    "sagemaker": {
+      "services": [
+        "api.sagemaker"
+      ]
+    },
+    "sap": {},
+    "securityhubv2": {
+      "services": [
+        "securityhub"
+      ]
+    },
+    "serverless-application-model": {},
+    "sg": {
+      "services": [
+        "storagegateway"
+      ]
+    },
+    "step-functions": {
+      "services": [
+        "states"
+      ]
+    },
+    "systems-manager": {
+      "services": [
+        "ssm"
+      ]
+    },
+    "transferfamily": {
+      "services": [
+        "transfer"
+      ]
+    },
+    "transit-gateway": {
+      "services": [
+        "ec2"
+      ]
+    },
+    "trusted-advisor": {
+      "services": [
+        "trustedadvisor"
+      ]
+    },
+    "unsupported": {},
+    "verified-permissions": {
+      "services": [
+        "verifiedpermissions"
+      ]
+    },
+    "vpc": {
+      "services": [
+        "ec2"
+      ]
+    }
+  }
+}

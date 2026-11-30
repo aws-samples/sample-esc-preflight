@@ -70,7 +70,7 @@
         },
         {
           "const": "deviation",
-          "description": "The ESC User Guide or another AWS page documents the feature as not available.",
+          "description": "The partition's user guide or another AWS page documents the feature as not\navailable.",
           "type": "string"
         },
         {
@@ -272,7 +272,7 @@
         },
         {
           "const": "guide",
-          "description": "A difference on the ESC User Guide.",
+          "description": "A difference on the user guide of the target's partition.",
           "type": "string"
         },
         {
@@ -1200,7 +1200,7 @@
           ]
         },
         "user_guide_url": {
-          "description": "The ESC User Guide's table of contents, when the target is in its partition.",
+          "description": "The user guide's table of contents, when the target's partition has one (ESC,\nAWS China, AWS GovCloud (US)).",
           "type": [
             "string",
             "null"
@@ -1281,7 +1281,7 @@
           "type": "integer"
         },
         "deviation_blockers": {
-          "description": "Resources that use a feature the ESC User Guide or another AWS page documents as\nnot available.",
+          "description": "Resources that use a feature the partition's user guide or another AWS page documents as\nnot available.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1541,7 +1541,7 @@
         },
         {
           "const": "guide-conflict",
-          "description": "The ESC User Guide and the public availability data disagree.",
+          "description": "The partition's user guide and the public availability data disagree.",
           "type": "string"
         },
         {
@@ -1593,7 +1593,7 @@
       "type": "array"
     },
     "documented_differences": {
-      "description": "With `--all`: every difference the ESC User Guide documents for the services in\nthe input.",
+      "description": "With `--all`: every difference the partition's user guide documents for the services in\nthe input.",
       "items": {
         "$ref": "#/$defs/Documented"
       },

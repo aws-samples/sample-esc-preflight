@@ -140,7 +140,7 @@ struct ScanArgs {
     #[arg(long)]
     out: Option<PathBuf>,
     /// Report every resource, not only those that need action or verification, and
-    /// every difference the ESC User Guide documents for the services in the input.
+    /// every difference the partition's user guide documents for the services in the input.
     #[arg(long)]
     all: bool,
     /// Indent the JSON report for reading; it is compact by default.
@@ -333,6 +333,25 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
             .collect(),
         config: depth::needs_config(&depth),
     };
+    // The guide pages of the input's services and types, and the pages its rules quote.
+    let want = {
+        let mapper = crate::type_mapper::TypeMapper::new(tf.as_ref());
+        crate::provider::guide::Want {
+            prefixes: template
+                .resources
+                .values()
+                .filter_map(|r| match mapper.map(r) {
+                    crate::type_mapper::Mapping::Resource { service, .. } => service,
+                    _ => None,
+                })
+                .collect(),
+            types: template
+                .resources
+                .values()
+                .flat_map(|r| [r.deployed_type().to_string(), r.resource_type.clone()])
+                .collect(),
+        }
+    };
     let schema_types = schema::types(&template, tf.as_ref());
     // Without live mode the target's schemas come from its public bundle, if it has one;
     // the China availability fetch downloads it anyway.
@@ -346,7 +365,14 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                 .map(|url| schema::fetch_bundle(&client, url, &schema_types, false))
                 .transpose()
         });
-        let data = provider::fetch_public(&client, region, partition, tf, listed.then_some(&needs));
+        let data = provider::fetch_public(
+            &client,
+            region,
+            partition,
+            tf,
+            listed.then_some(&needs),
+            Some(&want),
+        );
         (
             data,
             bundle.join().expect("schema bundle fetch does not panic"),
@@ -728,7 +754,14 @@ fn compare(args: &CompareArgs) -> Result<crate::compare::Comparison> {
         regions.push(&args.to);
     }
     let to_bundle = scope.to_schemas == Some(schema::SchemaSource::Bundle);
-    let (avail, from_china, to_china, from_zip, to_zip) = std::thread::scope(|s| {
+    let (avail, from_china, to_china, from_zip, to_zip, cn_guide) = std::thread::scope(|s| {
+        let cg = s.spawn(|| {
+            (from_cn || to_cn)
+                .then(|| {
+                    crate::provider::guide::fetch(&client, &crate::provider::guide::CHINA, None)
+                })
+                .transpose()
+        });
         let fc = s.spawn(|| {
             from_cn
                 .then(|| china::fetch(&client, &from_facts, None))
@@ -763,20 +796,29 @@ fn compare(args: &CompareArgs) -> Result<crate::compare::Comparison> {
             tc.join().expect(join),
             fz.join().expect(join),
             tz.join().expect(join),
+            cg.join().expect(join),
         )
     });
-    let (avail, from_china, to_china) = (avail?, from_china?, to_china?);
+    let (avail, from_china, to_china, cn_guide) = (avail?, from_china?, to_china?, cn_guide?);
     let (from_zip, to_zip) = (from_zip?, to_zip?);
     let cfn_url = avail.as_ref().map(|a| a.cfn_url.to_string());
     let products_url = avail.as_ref().map(|a| a.products_url.to_string());
     let mut fetched = avail.map(|a| a.regions).unwrap_or_default();
+    // A China Region's registered types narrowed by the AWS China User Guide, as in scan.
+    let china_side = |c: &china::China, region: &str| {
+        let mut k = c.knowledge.clone();
+        if let (Some(g), Some(name)) = (&cn_guide, partition::region_name(region)) {
+            provider::narrow_to_guide(&mut k, g, &name, &c.offered);
+        }
+        k
+    };
     let to = match &to_china {
-        Some(c) => c.knowledge.clone(),
+        Some(c) => china_side(c, &args.to),
         None if !to_cn && to_products => fetched.pop().unwrap_or_default(),
         None => knowledge::Knowledge::default(),
     };
     let from = match &from_china {
-        Some(c) => c.knowledge.clone(),
+        Some(c) => china_side(c, &args.from),
         None => fetched.pop().unwrap_or_default(),
     };
     let fetched_at = report::now_utc();

@@ -634,7 +634,10 @@ mod tests {
                 .any(|l| l.contains("not expanding") && l.contains("9") && l.contains("+6 more")),
             "{t}"
         );
-        assert!(t.contains("9 not expanding - 1 not available"), "{t}");
+        assert!(
+            t.contains("9 products not expanding") && t.contains("1 product not available"),
+            "{t}"
+        );
         assert!(t.contains("properties not compared"), "{t}");
         // No roadmap in the target: marked as a blocker.
         assert!(t.lines().any(|l| l.contains("  x not expanding")), "{t}");

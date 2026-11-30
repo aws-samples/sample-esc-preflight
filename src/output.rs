@@ -93,7 +93,8 @@ pub struct Sources {
     /// decides alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public: Option<PublicSources>,
-    /// The ESC User Guide's table of contents, when the target is in its partition.
+    /// The user guide's table of contents, when the target's partition has one (ESC,
+    /// AWS China, AWS GovCloud (US)).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_guide_url: Option<String>,
     /// botocore release of the bundled partition data. Scan and plan.
@@ -202,7 +203,7 @@ pub struct Scan {
     /// public data contradicts (`conflict`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub caveats: Vec<Caveat>,
-    /// With `--all`: every difference the ESC User Guide documents for the services in
+    /// With `--all`: every difference the partition's user guide documents for the services in
     /// the input.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub documented_differences: Vec<Documented>,

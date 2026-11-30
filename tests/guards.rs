@@ -10,6 +10,9 @@ const ALLOWED_HOSTS: &[&str] = &[
     "knowledge-mcp.global.api.aws",
     "prod.capabilities.builder.aws.com",
     "docs.aws.eu",
+    // The AWS China and AWS GovCloud (US) User Guides.
+    "docs.amazonaws.cn",
+    "docs.aws.amazon.com",
     "registry.terraform.io",
     "raw.githubusercontent.com",
     // CloudFormation schema bundles: `schema.cloudformation.<region>.<suffix>`.
@@ -17,7 +20,7 @@ const ALLOWED_HOSTS: &[&str] = &[
 ];
 
 /// Hosts of documentation links written into the report, never fetched.
-const LINK_ONLY_HOSTS: &[&str] = &["docs.aws.amazon.com", "aws.amazon.com"];
+const LINK_ONLY_HOSTS: &[&str] = &["aws.amazon.com"];
 
 /// Hosts that appear only inside `#[cfg(test)]` fixtures and test inputs.
 const TEST_ONLY_HOSTS: &[&str] = &[

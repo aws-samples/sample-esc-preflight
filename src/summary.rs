@@ -39,7 +39,10 @@ pub fn text_summary(r: &Report, st: Style, run: &Run) -> String {
     how.extend(if p.live.is_some() {
         p.knowledge.as_ref().map(|_| {
             if p.user_guide.is_some() {
-                "public data, ESC User Guide".to_string()
+                format!(
+                    "public data, {}",
+                    crate::provider::guide::name_for(&p.target_region)
+                )
             } else {
                 "public data".to_string()
             }
@@ -175,7 +178,7 @@ pub(crate) fn sources_label(p: &Provenance) -> Option<String> {
         });
     }
     if p.user_guide.is_some() {
-        out.push("ESC User Guide");
+        out.push(crate::provider::guide::name_for(&p.target_region));
     }
     (!out.is_empty()).then(|| out.join(", "))
 }
@@ -466,7 +469,7 @@ fn to_verify(f: &mut Frame, r: &Report) -> bool {
         for rule in unique(r.deviations.iter().filter(|d| keep(d)).map(|d| &d.rule)) {
             let of_rule = || r.deviations.iter().filter(|d| keep(d) && d.rule == *rule);
             let by = if of_rule().any(|d| d.decided_by == DecidedBy::Guide) {
-                "ESC User Guide"
+                crate::provider::guide::name_for(&r.data_provenance.target_region)
             } else {
                 "AWS docs"
             };
@@ -565,7 +568,8 @@ fn notes(f: &mut Frame, r: &Report) -> bool {
             )),
             WarningCode::StaleRules => unchecked.push((
                 format!(
-                    "Rules whose sentence left the ESC User Guide: {}.",
+                    "Rules whose sentence left the {}: {}.",
+                    crate::provider::guide::name_for(&p.target_region),
                     items(w)
                 ),
                 Some("check the guide: the restriction may be lifted".into()),
