@@ -202,7 +202,7 @@ fn too_deep() -> ScanError {
 /// Indents the continuation lines of multi-line flow collections past the line that
 /// opens them, or `None` when nothing needs it. Only spaces are inserted, so line numbers
 /// stay; block scalars and quoted strings are left as they are.
-fn indent_flow_continuations(text: &str) -> Option<String> {
+pub(crate) fn indent_flow_continuations(text: &str) -> Option<String> {
     let indent = |l: &str| l.len() - l.trim_start_matches(' ').len();
     let (mut out, mut changed) = (String::with_capacity(text.len() + 256), false);
     let mut depth = 0usize;

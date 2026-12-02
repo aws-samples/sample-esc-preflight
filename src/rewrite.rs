@@ -116,8 +116,22 @@ impl Planned<'_> {
 
 /// Applies the `fix` edits of `changes` to `text`, a CloudFormation or AWS SAM
 /// template in JSON or YAML.
-pub fn apply(text: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
-    let json = serde_json::from_str::<serde_json::Value>(text).is_ok();
+pub fn apply(original: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
+    let json = serde_json::from_str::<serde_json::Value>(original).is_ok();
+    // A template the strict YAML parser rejects only for its flow continuation lines
+    // is edited with those lines indented one column deeper.
+    let loosened;
+    let text = if !json && MarkedYaml::load_from_str(original).is_err() {
+        match crate::reader::indent_flow_continuations(original) {
+            Some(fixed) => {
+                loosened = fixed;
+                loosened.as_str()
+            }
+            None => original,
+        }
+    } else {
+        original
+    };
     let docs = MarkedYaml::load_from_str(text)
         .map_err(|e| ScanError::Input(format!("cannot locate values in the template: {e}")))?;
     let root = docs
@@ -215,6 +229,11 @@ pub fn apply(text: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
         }
     }
     splices.sort_by_key(|s| std::cmp::Reverse(s.0));
+    // Nothing to write: the output is the input, byte for byte.
+    if splices.is_empty() {
+        out.text = original.to_string();
+        return Ok(out);
+    }
     let mut text = text.to_string();
     for (s, e, new) in splices {
         text.replace_range(s..e, &new);
@@ -617,6 +636,21 @@ Resources:
         assert_eq!(t.applied.len(), 1);
         assert!(t.skipped[0].reason.contains("delimiter"), "{:?}", t.skipped);
         assert!(t.skipped[0].flag, "a delimiter is a flag for the owner");
+    }
+
+    #[test]
+    fn a_template_with_flow_continuations_at_the_key_indentation_is_edited() {
+        let src = "Resources:\n  R:\n    Type: T\n    Properties:\n      Tags: {\n      Key: v,\n      }\n      Arn: arn:aws:s3:::b # keep\n";
+        let t = apply(src, &[arn("R", "Properties.Arn")]).unwrap();
+        assert_eq!(t.applied.len(), 1, "{:?}", t.skipped);
+        assert!(
+            t.text
+                .contains("Arn: !Sub \"arn:${AWS::Partition}:s3:::b\" # keep")
+        );
+        assert!(crate::reader::parse_text(&t.text).is_ok(), "{}", t.text);
+        // No edit: the output is the input, even if the parser needed help.
+        let same = apply(src, &[]).unwrap();
+        assert_eq!(same.text, src);
     }
 
     #[test]
