@@ -660,6 +660,15 @@ mod tests {
     }
 
     #[test]
+    fn a_single_template_with_cdk_metadata_is_cloudformation_input() {
+        let t = parse_text(
+            r#"{"Resources":{"B":{"Type":"AWS::S3::Bucket","Metadata":{"aws:cdk:path":"App/Data/Bucket/Resource"}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(t.kind(), crate::model::InputKind::Cloudformation);
+    }
+
+    #[test]
     fn parses_json() {
         let t = parse_text(
             r#"{"Resources":{"B":{"Type":"AWS::S3::Bucket","Properties":{"BucketName":"x"}}}}"#,

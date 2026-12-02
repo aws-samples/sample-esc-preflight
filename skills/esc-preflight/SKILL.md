@@ -70,7 +70,16 @@ Locate targets by `logical_id` (`<stack>/<id>` in a CDK assembly), `cdk_path` (d
 
 ## 3. Apply fixes
 
-For a single CloudFormation or SAM template, run `esc-preflight rewrite <template> --from <source> --out <copy>` first, with the Region the template runs in today as `<source>`. It applies the `fix` entries to the copy and leaves the original unchanged. Then scan the copy with the flags of step 1 and continue on the copy with the entries that remain: a `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand. If the CLI has no `rewrite` command, apply the fixes by hand as below. For CDK and Terraform, `rewrite` does not apply; edit the source.
+**Single CloudFormation or SAM template (a file, including a synthesized one):**
+
+1. Run `esc-preflight rewrite <template> --from <source> --out <copy>`, with the Region the template runs in today as `<source>`. It applies the `fix` entries to the copy and never changes the original.
+2. From here on, work only on `<copy>`. Scan it with the flags of step 1, and treat that scan as the report for steps 4 to 6.
+3. A `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand to `<copy>`.
+4. If the CLI has no `rewrite` command, apply the fixes by hand to a copy of the template.
+
+**CDK app or Terraform:** `rewrite` does not apply. Edit the source, never `cdk.out` or the plan, using the list below and the recipes.
+
+If the template is generated (for example `cdk synth` output), the copy is only a preview. Make the same changes in the generator's source before the owner relies on it.
 
 Show the `fix` entries as one list, then apply them all. Edit mechanics and traps per source format are in [references/edit-recipes.md](references/edit-recipes.md); read it before the first edit.
 
