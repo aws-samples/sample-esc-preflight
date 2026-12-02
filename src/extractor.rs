@@ -110,6 +110,10 @@ pub struct Hazard {
     /// The whole string the literals were found in.
     #[serde(skip)]
     pub value: String,
+    /// The value is an element of an `Fn::Join` next to an `Fn::If` that already
+    /// branches on the partition (such as an `IsChinaPartition` condition).
+    #[serde(skip)]
+    pub partition_branch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -266,6 +270,7 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
                 literals,
                 env: r.env.clone(),
                 value: s.to_string(),
+                partition_branch: joined_next_to_partition_branch(&props, root, path),
             });
         });
     }
@@ -282,6 +287,72 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
             })
             .collect(),
     }
+}
+
+/// The value at `path` (`root` first) is an element of an `Fn::Join` whose neighbor is an
+/// `Fn::If` that picks a China suffix (`.cn`, `amazonaws.com.cn`) or names a China
+/// condition: the template already branches on the partition there.
+fn joined_next_to_partition_branch(props: &Value, root: &str, path: &str) -> bool {
+    let Some(rel) = path.strip_prefix(root) else {
+        return false;
+    };
+    // `.A.B[1][4]` to keys and indexes; a key with a dot is not found, which is fine.
+    let mut steps: Vec<Result<&str, usize>> = Vec::new();
+    for part in rel.split('.').filter(|p| !p.is_empty()) {
+        let mut rest = part;
+        if let Some(i) = rest.find('[') {
+            if i > 0 {
+                steps.push(Ok(&rest[..i]));
+            }
+            rest = &rest[i..];
+            while let Some(end) = rest.find(']') {
+                let Ok(n) = rest[1..end].parse::<usize>() else {
+                    return false;
+                };
+                steps.push(Err(n));
+                rest = &rest[end + 1..];
+            }
+        } else {
+            steps.push(Ok(rest));
+        }
+    }
+    // The last step is the element's index; the node before it is the element list.
+    let Some(Err(at)) = steps.last() else {
+        return false;
+    };
+    let mut node = props;
+    for st in &steps[..steps.len() - 1] {
+        let next = match st {
+            Ok(k) => node.get(*k),
+            Err(i) => node.get(*i),
+        };
+        let Some(n) = next else {
+            return false;
+        };
+        node = n;
+    }
+    let Some(list) = node.as_array() else {
+        return false;
+    };
+    // Only the elements of an `Fn::Join` list.
+    if !matches!(steps.iter().rev().nth(2), Some(Ok("Fn::Join"))) {
+        return false;
+    }
+    let is_china_if = |v: &Value| {
+        let Some(args) = v.get("Fn::If").and_then(Value::as_array) else {
+            return false;
+        };
+        let cond = args.first().and_then(Value::as_str).unwrap_or_default();
+        cond.to_ascii_lowercase().contains("china")
+            || args[1.min(args.len())..].iter().any(|b| {
+                b.as_str()
+                    .is_some_and(|s| s.ends_with(".cn") || s.contains("amazonaws.com.cn"))
+            })
+    };
+    [at.wrapping_sub(1), at + 1]
+        .iter()
+        .filter_map(|i| list.get(*i))
+        .any(is_china_if)
 }
 
 /// A literal found in `s`. A literal rule's match names its rule and Region within `s`.
@@ -863,6 +934,29 @@ pub(crate) mod tests {
                 ("444455556666".to_string(), Impact::Breaks),
             ],
             "not the description"
+        );
+    }
+
+    #[test]
+    fn a_host_next_to_a_china_branch_is_marked() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let json = r#"{"Conditions":{"IsChinaPartition":{"Fn::Equals":[{"Ref":"AWS::Partition"},"aws-cn"]}},
+          "Resources":{"R":{"Type":"AWS::CloudFormation::StackSet","Properties":{
+            "TemplateURL":{"Fn::Join":["",["b.s3.",{"Ref":"AWS::Region"},".amazonaws.com",
+              {"Fn::If":["IsChinaPartition",".cn",""]},"/t.json"]]},
+            "Other":{"Fn::Join":["",["c.s3.",{"Ref":"AWS::Region"},".amazonaws.com","/t.json"]]}}}}}"#;
+        let marks: Vec<(String, bool)> = hazards(&reader::parse_text(json).unwrap(), &f)
+            .hazards
+            .into_iter()
+            .map(|h| (h.path, h.partition_branch))
+            .collect();
+        assert!(
+            marks.contains(&("Properties.TemplateURL.Fn::Join[1][2]".into(), true)),
+            "{marks:?}"
+        );
+        assert!(
+            marks.contains(&("Properties.Other.Fn::Join[1][2]".into(), false)),
+            "{marks:?}"
         );
     }
 

@@ -272,6 +272,17 @@ fn decide(l: &Literal, h: &Hazard, ctx: &Context) -> Decision {
                 "arn:${data.aws_partition.current.partition}:",
             ),
         },
+        // The template already branches on the partition next to this host: wrapping it
+        // in the suffix expression would stack on the branch's own suffix (`.cn.cn`).
+        HazardKind::DnsSuffix if h.partition_branch => Decision {
+            tier: Tier::Propose,
+            action: "extend the partition branch",
+            change: "A condition next to this host already branches on the partition. Extend that branch with the target's suffix; do not wrap the host in the partition DNS suffix, which would stack on the branch's own suffix.".into(),
+            precondition: Some(
+                "The target serves this host name with the suffix the extended branch gives it. Check the target's endpoints.",
+            ),
+            replace: None,
+        },
         HazardKind::DnsSuffix => Decision {
             // Hosts without a Region label, such as `s3.amazonaws.com`, mostly have no
             // counterpart under another partition's suffix.
@@ -1024,6 +1035,7 @@ mod tests {
                 logical_id: "R".into(),
                 path: path.into(),
                 value: value.into(),
+                partition_branch: false,
                 literals,
                 env: None,
             },
@@ -1128,6 +1140,7 @@ mod tests {
                     .join("."),
                 literals,
                 env,
+                partition_branch: false,
             },
             ctx,
         )
@@ -1148,6 +1161,7 @@ mod tests {
                 ],
                 env: None,
                 value: "arn:aws:x sqs.eu-central-1.amazonaws.com/q".into(),
+                partition_branch: false,
             },
             &Context::default(),
         );
@@ -1415,6 +1429,7 @@ mod tests {
                 literals: z("eu-central-1b"),
                 env: None,
                 value: "eu-central-1b".into(),
+                partition_branch: false,
             },
             &live,
         );
@@ -1432,6 +1447,7 @@ mod tests {
                 literals: vec![lit(kind, lit_value)],
                 env: None,
                 value: whole.into(),
+                partition_branch: false,
             },
             ctx,
         )[0]
