@@ -28,7 +28,8 @@
   "summary": {
     "applied": 6,
     "skipped": 3,
-    "needs_decision": 1
+    "flagged": 1,
+    "needs_decision": 2
   },
   "outcome": {
     "blocker": false,
@@ -163,6 +164,29 @@
           "places": [
             {
               "path": "Properties.Environment.Variables.POLICY",
+              "find": "arn:aws:"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "flagged": [
+    {
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "arn-partition"
+        ]
+      },
+      "change": "Build the ARN from the partition instead of the literal.",
+      "reason": "the value is the delimiter of Fn::Join or Fn::Split, which takes a literal string",
+      "targets": [
+        {
+          "logical_id": "Outputs/Buckets",
+          "places": [
+            {
+              "path": "Value.Fn::Join[0]",
               "find": "arn:aws:"
             }
           ]

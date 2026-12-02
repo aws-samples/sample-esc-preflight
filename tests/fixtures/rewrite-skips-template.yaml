@@ -31,3 +31,5 @@ Resources:
 Outputs:
   QueueUrl:
     Value: https://sqs.eu-central-1.amazonaws.com/111122223333/jobs
+  Buckets:
+    Value: !Join [",arn:aws:s3:::", [a, b]]

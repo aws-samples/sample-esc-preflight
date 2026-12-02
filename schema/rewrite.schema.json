@@ -536,8 +536,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "flagged": {
+          "description": "Values no edit can change, left to the owner; they count in `needs_decision`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "needs_decision": {
-          "description": "Changes of the new template that need a decision.",
+          "description": "Changes of the new template and flagged values that need a decision.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -552,6 +558,7 @@
       "required": [
         "applied",
         "skipped",
+        "flagged",
         "needs_decision"
       ],
       "type": "object"
@@ -880,6 +887,13 @@
   "properties": {
     "applied": {
       "description": "The edits that were made, one entry per decision.",
+      "items": {
+        "$ref": "#/$defs/EditGroup"
+      },
+      "type": "array"
+    },
+    "flagged": {
+      "description": "Values no edit in the template can change, such as a `Fn::Join` delimiter. The\nowner decides; the agent skill records them as flags.",
       "items": {
         "$ref": "#/$defs/EditGroup"
       },

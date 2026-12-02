@@ -666,6 +666,10 @@ pub struct RewriteOut {
     /// The edits that were not made, one entry per decision and reason.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<EditGroup>,
+    /// Values no edit in the template can change, such as a `Fn::Join` delimiter. The
+    /// owner decides; the agent skill records them as flags.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flagged: Vec<EditGroup>,
     /// What the new template still needs: the `propose` and `flag` changes of its scan,
     /// for the esc-preflight agent skill.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -679,7 +683,9 @@ pub struct RewriteSummary {
     pub applied: usize,
     /// Edits not made.
     pub skipped: usize,
-    /// Changes of the new template that need a decision.
+    /// Values no edit can change, left to the owner; they count in `needs_decision`.
+    pub flagged: usize,
+    /// Changes of the new template and flagged values that need a decision.
     pub needs_decision: usize,
 }
 
@@ -755,6 +761,19 @@ fn edit_groups<'a>(rows: impl IntoIterator<Item = EditRow<'a>>) -> Vec<EditGroup
     out
 }
 
+fn skip_row(s: &crate::rewrite::Skipped) -> EditRow<'_> {
+    EditRow {
+        cause: &s.cause,
+        change: &s.change,
+        reason: Some(&s.reason),
+        logical_id: &s.logical_id,
+        cdk_path: s.cdk_path.as_deref(),
+        path: &s.path,
+        find: &s.find,
+        replace: None,
+    }
+}
+
 pub fn rewrite(r: &crate::rewrite::Rewrite) -> RewriteOut {
     let p = &r.report.data_provenance;
     let left: Vec<RequiredChange> = r.left().cloned().collect();
@@ -775,8 +794,9 @@ pub fn rewrite(r: &crate::rewrite::Rewrite) -> RewriteOut {
         output: r.out.clone(),
         summary: RewriteSummary {
             applied: r.applied.len(),
-            skipped: r.skipped.len(),
-            needs_decision: left.len(),
+            skipped: r.skipped.iter().filter(|s| !s.flag).count(),
+            flagged: r.skipped.iter().filter(|s| s.flag).count(),
+            needs_decision: left.len() + r.skipped.iter().filter(|s| s.flag).count(),
         },
         outcome: r.after.outcome,
         applied: edit_groups(r.applied.iter().map(|a| EditRow {
@@ -789,16 +809,8 @@ pub fn rewrite(r: &crate::rewrite::Rewrite) -> RewriteOut {
             find: &a.before,
             replace: Some(&a.after),
         })),
-        skipped: edit_groups(r.skipped.iter().map(|s| EditRow {
-            cause: &s.cause,
-            change: &s.change,
-            reason: Some(&s.reason),
-            logical_id: &s.logical_id,
-            cdk_path: s.cdk_path.as_deref(),
-            path: &s.path,
-            find: &s.find,
-            replace: None,
-        })),
+        skipped: edit_groups(r.skipped.iter().filter(|s| !s.flag).map(skip_row)),
+        flagged: edit_groups(r.skipped.iter().filter(|s| s.flag).map(skip_row)),
         required_changes: groups(&left, r.after.data_provenance.input_kind),
     }
 }

@@ -7,7 +7,7 @@
 │ │ public mode · capabilities API, Knowledge MCP, ESC User Guide    │ │
 │ ╰──────────────────────────────────────────────────────────────────╯ │
 │                                                                      │
-│ ● 6 fixes applied   3 skipped · 1 need a decision                    │
+│ ● 6 fixes applied   3 skipped · 2 need a decision                    │
 │                                                                      │
 ├─ Applied                                                     6 edits │
 │   ✔ FnRole.Properties.ManagedPolicyArns[0]                           │
@@ -27,9 +27,12 @@
 │   ? Fn.Properties.Environment.Variables.POLICY                       │
 │     └ block scalar or multi-line value                               │
 │                                                                      │
-├─ Left for you                                               1 change │
+├─ Left for you                                              2 changes │
 │   ● flag  hardcoded `eu-central-1a` → choose a zone in the target    │
 │     └ Subnet                                                         │
+│   ● flag  the value is the delimiter of Fn::Join or Fn::Split, which │
+│           takes a literal string → record it for the owner           │
+│     └ Outputs/Buckets.Value.Fn::Join[0]                              │
 │   Apply these with the esc-preflight agent skill, on the new         │
 │   template.                                                          │
 │                                                                      │

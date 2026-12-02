@@ -1840,7 +1840,7 @@ mod tests {
             "{skips:?}"
         );
         assert_eq!(out.summary.applied, r.applied.len());
-        assert_eq!(out.summary.skipped, r.skipped.len());
+        assert_eq!(out.summary.skipped + out.summary.flagged, r.skipped.len());
     }
 
     #[test]

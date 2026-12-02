@@ -127,21 +127,22 @@ pub fn rewrite_summary(r: &Rewrite, st: Style, run: &Run) -> String {
         .into_iter()
         .filter(|g| g.tier != Tier::Fix)
         .collect();
-    let decisions = r.left().count();
+    let (flagged, skipped): (Vec<_>, Vec<_>) = r.skipped.iter().partition(|s| s.flag);
+    let decisions = r.left().count() + flagged.len();
     let a = &r.after.summary;
     let blockers = a.not_available + a.depth_blockers + a.deviation_blockers + a.account_blockers;
     let head = format!(
         "{} {}",
         if blockers > 0 {
             pen.block()
-        } else if decisions + r.skipped.len() > 0 {
+        } else if decisions + skipped.len() > 0 {
             pen.act()
         } else {
             pen.ok()
         },
         pen.bold(&format!("{} applied", plural_n(r.applied.len(), "fix")))
     );
-    let mut counts = vec![format!("{} skipped", r.skipped.len())];
+    let mut counts = vec![format!("{} skipped", skipped.len())];
     counts.push(format!("{decisions} need a decision"));
     if blockers > 0 {
         let verb = if blockers == 1 { "remains" } else { "remain" };
@@ -185,9 +186,9 @@ pub fn rewrite_summary(r: &Rewrite, st: Style, run: &Run) -> String {
     f.blank();
 
     // Skipped: the value, then why.
-    if !r.skipped.is_empty() {
-        f.section("Skipped", plural_n(r.skipped.len(), "edit"));
-        let skipped = by_key(r.skipped.iter().map(|s| {
+    if !skipped.is_empty() {
+        f.section("Skipped", plural_n(skipped.len(), "edit"));
+        let skipped = by_key(skipped.iter().map(|s| {
             (
                 place(&s.logical_id, s.cdk_path.as_deref(), &s.path),
                 &s.reason,
@@ -243,6 +244,25 @@ pub fn rewrite_summary(r: &Rewrite, st: Style, run: &Run) -> String {
             .map(|g| g.n)
             .sum::<usize>(),
     );
+    // Values no edit can change: the owner decides, the skill records a flag.
+    let flags = by_key(flagged.iter().map(|s| {
+        (
+            clean(&s.reason),
+            place(&s.logical_id, s.cdk_path.as_deref(), &s.path),
+        )
+    }));
+    for (reason, places) in flags.iter().take(SHOWN) {
+        put(
+            &mut f,
+            &format!("  {} {}  ", pen.act(), pen.bold("flag")),
+            &format!("{reason} {} record it for the owner", pen.arrow()),
+            str::to_string,
+        );
+        for pl in places.iter().take(SHOWN) {
+            put(&mut f, &format!("    {} ", pen.elbow()), pl, |l| pen.dim(l));
+        }
+        more(&mut f, &pen, places.len().saturating_sub(SHOWN));
+    }
     if decisions > 0 {
         put(
             &mut f,

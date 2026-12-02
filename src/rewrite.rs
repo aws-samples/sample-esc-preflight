@@ -36,6 +36,9 @@ pub struct Skipped {
     pub change: String,
     pub find: String,
     pub reason: String,
+    /// The value cannot be edited in the template at all, so the owner decides: it
+    /// is reported as a flag, not as a skipped edit.
+    pub flag: bool,
 }
 
 /// The new text and what happened to each edit.
@@ -87,6 +90,14 @@ impl Planned<'_> {
             change: self.change.change.clone(),
             find: self.edit.find.clone(),
             reason: reason.into(),
+            flag: false,
+        }
+    }
+
+    fn flagged(&self, reason: &str) -> Skipped {
+        Skipped {
+            flag: true,
+            ..self.skipped(reason)
         }
     }
 
@@ -150,8 +161,9 @@ pub fn apply(text: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
                 out.skipped.push(p.skipped("free text"));
                 continue;
             }
-            if let Some(why) = why_not_sub(&full) {
-                out.skipped.push(p.skipped(why));
+            if let Some((why, flag)) = why_not_sub(&full) {
+                out.skipped
+                    .push(if flag { p.flagged(why) } else { p.skipped(why) });
                 continue;
             }
             let Some(found) = locate(root, &full) else {
@@ -274,23 +286,29 @@ fn segments(path: &str) -> impl Iterator<Item = &str> {
 /// attribute or a literal string there. `Condition` is a function only as the last
 /// segment: above other keys it is an IAM policy's `Condition` block, whose values
 /// take Fn::Sub.
-fn why_not_sub(path: &str) -> Option<&'static str> {
+fn why_not_sub(path: &str) -> Option<(&'static str, bool)> {
     let segs: Vec<&str> = segments(path).collect();
     if segs
         .iter()
         .any(|s| ["Ref", "Fn::GetAtt", "Fn::FindInMap"].contains(s))
     {
-        return Some(
+        return Some((
             "the value sits in Ref, Fn::GetAtt or Fn::FindInMap, which do not take Fn::Sub",
-        );
+            false,
+        ));
     }
     if segs.last() == Some(&"Condition") {
-        return Some("the value is a Condition name, which does not take Fn::Sub");
+        return Some((
+            "the value is a Condition name, which does not take Fn::Sub",
+            false,
+        ));
     }
     match segs.as_slice() {
-        [.., "Fn::Join" | "Fn::Split", "0"] => Some(
+        // No edit in the template works here, so the owner decides.
+        [.., "Fn::Join" | "Fn::Split", "0"] => Some((
             "the value is the delimiter of Fn::Join or Fn::Split, which takes a literal string",
-        ),
+            true,
+        )),
         _ => None,
     }
 }
@@ -592,6 +610,7 @@ Resources:
         let t = apply(src, &cs).unwrap();
         assert_eq!(t.applied.len(), 1);
         assert!(t.skipped[0].reason.contains("delimiter"), "{:?}", t.skipped);
+        assert!(t.skipped[0].flag, "a delimiter is a flag for the owner");
     }
 
     #[test]
