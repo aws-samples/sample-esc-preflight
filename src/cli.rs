@@ -1867,6 +1867,24 @@ mod tests {
     }
 
     #[test]
+    fn a_single_template_with_cdk_metadata_reads_as_cloudformation_in_the_summary() {
+        let (mut r, _) = rewritten("rewrite-cdk-metadata-template.yaml", &[]);
+        r.input = "template.yaml".into();
+        r.out = "template.esc.yaml".into();
+        let run = tui::Run {
+            elapsed: None,
+            json: tui::Destination::File("rewrite.json".into()),
+        };
+        let text = crate::summary::rewrite_summary(&r, tui::Style::default(), &run);
+        assert!(text.contains("CloudFormation template"), "{text}");
+        assert!(text.contains("${AWS::Region}"), "{text}");
+        assert!(
+            !text.contains("CDK assembly") && !text.contains("${Aws."),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn long_names_wrap_instead_of_being_cut() {
         let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
         let long = format!("{}/template.yaml", "a-long-directory-name".repeat(6));
