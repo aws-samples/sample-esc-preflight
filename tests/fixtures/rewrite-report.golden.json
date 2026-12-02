@@ -27,7 +27,7 @@
   "output": "template.esc.yaml",
   "summary": {
     "applied": 6,
-    "skipped": 3,
+    "skipped": 1,
     "flagged": 1,
     "needs_decision": 2
   },
@@ -123,32 +123,6 @@
     }
   ],
   "skipped": [
-    {
-      "cause": {
-        "type": "hazard",
-        "ids": [
-          "dns-suffix",
-          "region-literal"
-        ]
-      },
-      "change": "Build the host name from the partition's DNS suffix instead of the literal. Use the deployment Region instead of the literal.",
-      "reason": "free text",
-      "targets": [
-        {
-          "logical_id": "Fn",
-          "places": [
-            {
-              "path": "Properties.Description",
-              "find": "amazonaws.com"
-            },
-            {
-              "path": "Properties.Description",
-              "find": "eu-central-1"
-            }
-          ]
-        }
-      ]
-    },
     {
       "cause": {
         "type": "hazard",

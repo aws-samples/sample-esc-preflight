@@ -380,6 +380,11 @@ fn walk(v: &Value, path: &str, f: &mut dyn FnMut(&str, &str)) {
         }
         Value::Object(m) => {
             for (k, x) in m {
+                // A CloudFormation `Description` is free text for readers: an example
+                // Region or host in it is no deployment value.
+                if k == "Description" && x.is_string() {
+                    continue;
+                }
                 walk(x, &format!("{path}.{k}"), f);
             }
         }
@@ -858,6 +863,23 @@ pub(crate) mod tests {
                 ("444455556666".to_string(), Impact::Breaks),
             ],
             "not the description"
+        );
+    }
+
+    #[test]
+    fn description_text_is_no_hazard() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let json = r#"{"Resources":{"R":{"Type":"AWS::SSM::Parameter","Properties":{
+            "Description":"list of regions (eg. us-east-1,us-west-2)",
+            "Value":"us-west-2"}}}}"#;
+        let found = lits(json, &f);
+        assert!(
+            found.iter().all(|(_, v, _)| !v.contains("us-east-1")),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|(_, v, _)| v == "us-west-2"),
+            "other properties are still scanned: {found:?}"
         );
     }
 

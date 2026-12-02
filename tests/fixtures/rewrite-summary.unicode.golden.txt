@@ -7,7 +7,7 @@
 │ │ public mode · capabilities API, Knowledge MCP, ESC User Guide    │ │
 │ ╰──────────────────────────────────────────────────────────────────╯ │
 │                                                                      │
-│ ● 6 fixes applied   3 skipped · 2 need a decision                    │
+│ ● 6 fixes applied   1 skipped · 2 need a decision                    │
 │                                                                      │
 ├─ Applied                                                     6 edits │
 │   ✔ FnRole.Properties.ManagedPolicyArns[0]                           │
@@ -21,9 +21,7 @@
 │     └ amazonaws.com → ${AWS::URLSuffix}                              │
 │     └ eu-central-1 → ${AWS::Region}                                  │
 │                                                                      │
-├─ Skipped                                                     3 edits │
-│   ? Fn.Properties.Description                                        │
-│     └ free text                                                      │
+├─ Skipped                                                      1 edit │
 │   ? Fn.Properties.Environment.Variables.POLICY                       │
 │     └ block scalar or multi-line value                               │
 │                                                                      │

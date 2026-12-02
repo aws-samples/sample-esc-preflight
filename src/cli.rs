@@ -1834,7 +1834,8 @@ mod tests {
             .iter()
             .filter_map(|g| g.reason.as_deref())
             .collect();
-        assert!(skips.contains(&"free text"), "{skips:?}");
+        // A `Description` is free text: the scan no longer reports it, so it is not skipped.
+        assert!(!skips.contains(&"free text"), "{skips:?}");
         assert!(
             skips.iter().any(|s| s.contains("block scalar")),
             "{skips:?}"
