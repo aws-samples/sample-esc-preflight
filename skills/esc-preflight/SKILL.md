@@ -85,7 +85,11 @@ Show the `fix` entries as one list, then apply them all. Edit mechanics and trap
 
 ## 4. Proposals
 
-Ask once per `propose` entry, showing `change`, `precondition`, `consequence` and `doc` once, with an opt-out per target. Ask per target for `candidates` and for a precondition that names a decision (for example "the account the stack deploys to"). A declined proposal becomes a flag. If a proposal replaces a resource with another type, give the new construct a new ID and say that data must be migrated before the old resource is removed; write no migration.
+Ask once per `propose` entry, showing `change`, `precondition`, `consequence` and `doc` once, with an opt-out per target. Ask per target for `candidates` and for a precondition that names a decision (for example "the account the stack deploys to"). A declined proposal becomes a flag.
+
+Apply the approved proposals yourself; the CLI never does. On a single template, edit the `rewrite` copy (`<copy>`), at each target's `path`, replacing the `find` literal inside its `within` value with the `replace` expression. Edit the source for CDK and Terraform. Then scan again as in step 6 and confirm the proposal no longer appears.
+
+A host or Region literal can sit next to a condition that already branches on the partition, such as an `Fn::If` on an `IsChinaPartition` condition. If that condition already handles the partition, extend its branch with the target's value and do not wrap the literal in `${AWS::URLSuffix}`, because the pseudo parameter would stack on the branch's own suffix (`.cn.cn`). Otherwise wrap the literal. If it is unclear which case applies, do not edit: make the entry a flag and ask the owner. If a proposal replaces a resource with another type, give the new construct a new ID and say that data must be migrated before the old resource is removed; write no migration.
 
 ## 5. Gap register
 
