@@ -57,11 +57,10 @@ What it skips, with the reason in the summary and in the report's `skipped` list
 |---|---|
 | A change without a replacement | The owner decides the replacement |
 | A value under a `Description` key | Free text |
-| A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, or a `Condition` name | These take a name or an attribute, not `Fn::Sub` |
 | A block scalar or a value over several lines | A splice would change the layout around it |
 | A value that is not at its path in the file | It is generated or merged, for example by `Fn::ForEach` |
 
-The delimiter of `Fn::Join` or `Fn::Split` is not skipped but flagged: it takes a literal string, so no edit in the template works. It is listed under "Left for you" and in the report's `flagged` list, counts in `needs_decision`, and the agent skill records it for the owner.
+A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split` is not skipped but flagged: these take a name, an attribute or a literal string, so no edit in the template works. It is listed under "Left for you" and in the report's `flagged` list, counts in `needs_decision`, and the agent skill records it for the owner.
 
 `rewrite` rejects input that is not one template file: a directory, `cdk.out`, a Terraform plan and standard input, and a template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions`, because a macro changes the template after the edit.
 

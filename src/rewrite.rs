@@ -282,8 +282,9 @@ fn segments(path: &str) -> impl Iterator<Item = &str> {
     path.split(['.', '[', ']']).filter(|s| !s.is_empty())
 }
 
-/// Why Fn::Sub cannot stand at `path`, if it cannot: a function takes a name, an
-/// attribute or a literal string there. `Condition` is a function only as the last
+/// Why Fn::Sub cannot stand at `path`, if it cannot, and whether the owner decides
+/// (no edit in the template works there): a function takes a name, an attribute or a
+/// literal string there. `Condition` is a function only as the last
 /// segment: above other keys it is an IAM policy's `Condition` block, whose values
 /// take Fn::Sub.
 fn why_not_sub(path: &str) -> Option<(&'static str, bool)> {
@@ -294,17 +295,16 @@ fn why_not_sub(path: &str) -> Option<(&'static str, bool)> {
     {
         return Some((
             "the value sits in Ref, Fn::GetAtt or Fn::FindInMap, which do not take Fn::Sub",
-            false,
+            true,
         ));
     }
     if segs.last() == Some(&"Condition") {
         return Some((
             "the value is a Condition name, which does not take Fn::Sub",
-            false,
+            true,
         ));
     }
     match segs.as_slice() {
-        // No edit in the template works here, so the owner decides.
         [.., "Fn::Join" | "Fn::Split", "0"] => Some((
             "the value is the delimiter of Fn::Join or Fn::Split, which takes a literal string",
             true,
@@ -580,6 +580,11 @@ Resources:
         assert_eq!(t.text, src);
         assert_eq!(t.skipped.len(), 3, "{:?}", t.skipped);
         assert!(t.skipped[0].reason.contains("Ref"));
+        assert!(
+            t.skipped[0].flag,
+            "no edit works in a Ref, the owner decides"
+        );
+        assert!(!t.skipped[1].flag, "free text is only skipped");
         assert_eq!(t.skipped[1].reason, "free text");
         assert_eq!(t.skipped[2].reason, "free text");
     }
@@ -598,6 +603,7 @@ Resources:
                 .contains("aws:SourceArn: !Sub \"arn:${AWS::Partition}:s3:::b\"")
         );
         assert!(t.skipped[0].reason.contains("Condition"));
+        assert!(t.skipped[0].flag);
     }
 
     #[test]

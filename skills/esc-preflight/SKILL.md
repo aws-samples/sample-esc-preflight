@@ -74,7 +74,7 @@ Locate targets by `logical_id` (`<stack>/<id>` in a CDK assembly), `cdk_path` (d
 
 1. Run `esc-preflight rewrite <template> --from <source> --out <copy>`, with the Region the template runs in today as `<source>`. It applies the `fix` entries to the copy and never changes the original.
 2. From here on, work only on `<copy>`. Scan it with the flags of step 1, and treat that scan as the report for steps 4 to 6.
-3. A `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand to `<copy>`. Each entry in `flagged` (a value in a `Fn::Join` or `Fn::Split` delimiter) cannot be edited in the template: do not change it, and record it in the gap register (step 5) with the options of [references/edit-recipes.md](references/edit-recipes.md).
+3. A `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand to `<copy>`. Each entry in `flagged` (a value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in a `Fn::Join` or `Fn::Split` delimiter) cannot be edited in the template: do not change it, and record it in the gap register (step 5) with the options of [references/edit-recipes.md](references/edit-recipes.md).
 4. If the CLI has no `rewrite` command, apply the fixes by hand to a copy of the template.
 
 **CDK app or Terraform:** `rewrite` does not apply. Edit the source, never `cdk.out` or the plan, using the list below and the recipes.
