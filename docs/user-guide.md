@@ -63,6 +63,8 @@ The scan ignores a CloudFormation `Description` string, which is free text, so `
 
 A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split` is not skipped but flagged: these take a name, an attribute or a literal string, so no edit in the template works. It is listed under "Left for you" and in the report's `flagged` list, counts in `needs_decision`, and the agent skill records it for the owner.
 
+Why `rewrite` flags these instead of editing them: a Region, partition or `amazonaws.com` string in such a place is an identifier or a separator. Changing it would break a reference or the list the delimiter builds. The skill never edits for a flag, so a person decides.
+
 `rewrite` rejects input that is not one template file: a directory, `cdk.out`, a Terraform plan and standard input, and a template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions`, because a macro changes the template after the edit.
 
 The JSON report follows [`schema/rewrite.schema.json`](../schema/rewrite.schema.json). It goes to `--report <file>`, or to stdout when stdout is redirected. `applied`, `skipped` and `flagged` hold one entry per decision, with its resources and places, and `outcome` is the scan of the new version, so `--fail-on` exits 2 on what the new version still has. The two scans read the public sources once.
