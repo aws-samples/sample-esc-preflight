@@ -4975,6 +4975,43 @@
       }
     },
     {
+      "id": "lambda-code-in-publisher-bucket",
+      "kind": "dependency",
+      "scope": {},
+      "source": {
+        "doc": {
+          "url": "https://docs.aws.amazon.com/lambda/latest/api/API_FunctionCode.html",
+          "quote": "An Amazon S3 bucket in the same AWS Region as your function. The bucket can be in a different AWS account."
+        }
+      },
+      "types": [
+        "AWS::Lambda::Function",
+        "AWS::Lambda::LayerVersion",
+        "aws_lambda_function",
+        "aws_lambda_layer_version"
+      ],
+      "when": [
+        {
+          "path": "Code.S3Bucket",
+          "contains": "solutions-"
+        },
+        {
+          "path": "Content.S3Bucket",
+          "contains": "solutions-"
+        },
+        {
+          "path": "s3_bucket",
+          "contains": "solutions-"
+        }
+      ],
+      "remediation": {
+        "action": "copy the code to a bucket in the target",
+        "change": "The code comes from an AWS Solutions bucket named per Region, such as solutions-${AWS::Region}. Lambda reads code only from a bucket in the function's Region, and the publisher may have no bucket in the target. Copy the code objects to a bucket you own in the target Region and point S3Bucket at it.",
+        "consequence": "The stack fails with NoSuchBucket when the publisher has no bucket in the target. The copy has to be refreshed when the solution is updated.",
+        "doc": "https://docs.aws.amazon.com/lambda/latest/api/API_FunctionCode.html"
+      }
+    },
+    {
       "id": "quota-vpcs-per-region",
       "kind": "quota",
       "scope": {},
