@@ -38,17 +38,14 @@ impl Call for Caller {
         uri: &str,
         params: &[(&str, &str)],
     ) -> Outcome {
-        let host = format!(
-            "{}.{}.{}",
-            svc.endpoint_prefix, self.region, self.dns_suffix
-        );
+        let (host, sign_region) = self.endpoint(svc);
         let mut attempt = 0;
         loop {
             let (req, body) = request(svc, op, uri, params);
             let url = format!("https://{host}{}", req.path_and_query);
             let mut headers = req.headers;
             headers.push(("host".into(), host.clone()));
-            let outcome = match self.send(svc, method, &url, headers, body) {
+            let outcome = match self.send(svc, &sign_region, method, &url, headers, body) {
                 Ok(o) => o,
                 Err(e) => Outcome::Failed(e),
             };
@@ -65,6 +62,7 @@ impl Call for Caller {
         Ok(Self {
             creds: self.creds.clone(),
             region: region.into(),
+            partition: partition_of(region),
             dns_suffix: self.dns_suffix.clone(),
             http: self.http.clone(),
         })
@@ -74,6 +72,8 @@ impl Call for Caller {
 pub struct Caller {
     creds: Credentials,
     region: String,
+    /// The partition of `region`, empty for a Region the bundled data does not know.
+    partition: String,
     dns_suffix: String,
     http: reqwest::blocking::Client,
 }
@@ -136,14 +136,36 @@ impl Caller {
         Ok(Self {
             creds,
             region: region.into(),
+            partition: partition_of(region),
             dns_suffix: dns_suffix.into(),
             http,
         })
     }
 
+    /// Whether a name that does not resolve shows that the service is not offered here.
+    /// In ESC every service answers at `<prefix>.<region>.<suffix>` or at its row of
+    /// [`GLOBAL_ENDPOINTS`], apart from the few in [`ESC_OTHER_HOSTS`]. Elsewhere newer
+    /// services answer at `api.aws` hosts and a few at other forms, so a failed lookup
+    /// of the regional name proves nothing.
+    pub fn no_endpoint_means_not_offered(&self, prefix: &str) -> bool {
+        shows_absence(&self.partition, prefix)
+    }
+
+    /// The host to call and the Region to sign for: `<prefix>.<region>.<suffix>`, except
+    /// for services with one endpoint per partition.
+    fn endpoint(&self, svc: &Service) -> (String, String) {
+        endpoint(
+            &self.partition,
+            &svc.endpoint_prefix,
+            &self.region,
+            &self.dns_suffix,
+        )
+    }
+
     fn send(
         &self,
         svc: &Service,
+        sign_region: &str,
         method: &str,
         url: &str,
         headers: Vec<(String, String)>,
@@ -152,7 +174,7 @@ impl Caller {
         let identity = self.creds.clone().into();
         let params = v4::SigningParams::builder()
             .identity(&identity)
-            .region(&self.region)
+            .region(sign_region)
             .name(&svc.signing_name)
             .time(SystemTime::now())
             .settings(SigningSettings::default())
@@ -188,7 +210,16 @@ impl Caller {
             .get("x-amzn-errortype")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.split(':').next().unwrap_or(s).to_string());
-        let text = resp.text().map_err(|e| e.to_string())?;
+        let text = match super::http::read_capped(resp, super::http::MAX_BODY) {
+            Ok(Some(b)) => String::from_utf8_lossy(&b).into_owned(),
+            Ok(None) => {
+                return Err(format!(
+                    "response larger than {} bytes",
+                    super::http::MAX_BODY
+                ));
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         if status.is_success() {
             return Ok(Outcome::Ok(text));
         }
@@ -376,6 +407,138 @@ const AWS_DNS_SUFFIXES: &[&str] = &[
     "csp.hci.ic.gov",
 ];
 
+const ESC_PARTITION: &str = "aws-eusc";
+
+/// ESC services that the AWS SDK endpoint rules place under the partition's
+/// `api.amazonwebservices.eu` hosts, outside the signing allowlist: a missing regional
+/// name says nothing about them. From the endpoint rules, not from DNS, so a service
+/// that launches later is already covered.
+const ESC_OTHER_HOSTS: &[&str] = &[
+    "account-access-runtime",
+    "aidevops",
+    "airflow-serverless",
+    "api.iotmanagedintegrations",
+    "application-signals",
+    "arc-region-switch",
+    "backup-search",
+    "bcm-dashboards",
+    "bcm-data-exports",
+    "bcm-pricing-calculator",
+    "bcm-recommended-actions",
+    "budgets",
+    "cassandra-streams",
+    "ce",
+    "continuum",
+    "datazone",
+    "dsql",
+    "freetier",
+    "gameliftstreams",
+    "health",
+    "health-agent",
+    "interconnect",
+    "invoicing",
+    "kendra-ranking",
+    "network-security-manager",
+    "networkflowmonitor",
+    "notifications",
+    "notifications-contacts",
+    "partnercentral-account",
+    "partnercentral-benefits",
+    "partnercentral-channel",
+    "partnercentral-selling",
+    "qbusiness",
+    "route53globalresolver",
+    "s3files",
+    "supportauthz",
+    "uxc",
+    "workspaces-instances",
+];
+
+fn shows_absence(partition: &str, prefix: &str) -> bool {
+    partition == ESC_PARTITION && !ESC_OTHER_HOSTS.contains(&prefix)
+}
+
+fn partition_of(region: &str) -> String {
+    super::partition::facts(region)
+        .map(|f| f.target_partition)
+        .unwrap_or_default()
+}
+
+/// Services with one endpoint per partition, which no Region-named host reaches:
+/// `(partition, endpoint prefix, host label, Region to sign for)`. The host is
+/// `<prefix>.<label>.<suffix>`, or `<prefix>.<suffix>` for an empty label. From the
+/// AWS SDK endpoint rules; the ignored test `global_endpoints_resolve` looks them up.
+/// ESC serves IAM and Organizations in its one Region like any other service.
+const GLOBAL_ENDPOINTS: &[(&str, &str, &str, &str)] = &[
+    ("aws-eusc", "route53", "", "eusc-de-east-1"),
+    ("aws-eusc", "cloudfront", "", "eusc-de-east-1"),
+    ("aws", "iam", "", "us-east-1"),
+    ("aws", "route53", "", "us-east-1"),
+    ("aws", "cloudfront", "", "us-east-1"),
+    ("aws", "waf", "", "us-east-1"),
+    ("aws", "budgets", "", "us-east-1"),
+    ("aws", "savingsplans", "", "us-east-1"),
+    ("aws", "organizations", "us-east-1", "us-east-1"),
+    ("aws", "account", "us-east-1", "us-east-1"),
+    ("aws", "artifact", "us-east-1", "us-east-1"),
+    ("aws", "billingconductor", "us-east-1", "us-east-1"),
+    ("aws", "ce", "us-east-1", "us-east-1"),
+    ("aws", "chime", "us-east-1", "us-east-1"),
+    ("aws", "shield", "us-east-1", "us-east-1"),
+    ("aws", "support", "us-east-1", "us-east-1"),
+    ("aws", "tax", "us-east-1", "us-east-1"),
+    ("aws", "networkmanager", "us-west-2", "us-west-2"),
+    (
+        "aws",
+        "route53-recovery-control-config",
+        "us-west-2",
+        "us-west-2",
+    ),
+    ("aws-us-gov", "iam", "us-gov", "us-gov-west-1"),
+    ("aws-us-gov", "route53", "us-gov", "us-gov-west-1"),
+    (
+        "aws-us-gov",
+        "organizations",
+        "us-gov-west-1",
+        "us-gov-west-1",
+    ),
+    ("aws-us-gov", "artifact", "us-gov-west-1", "us-gov-west-1"),
+    (
+        "aws-us-gov",
+        "networkmanager",
+        "us-gov-west-1",
+        "us-gov-west-1",
+    ),
+    ("aws-us-gov", "support", "us-gov-west-1", "us-gov-west-1"),
+    ("aws-cn", "iam", "cn-north-1", "cn-north-1"),
+    ("aws-cn", "support", "cn-north-1", "cn-north-1"),
+    ("aws-cn", "route53", "", "cn-northwest-1"),
+    ("aws-cn", "budgets", "", "cn-northwest-1"),
+    (
+        "aws-cn",
+        "organizations",
+        "cn-northwest-1",
+        "cn-northwest-1",
+    ),
+    ("aws-cn", "account", "cn-northwest-1", "cn-northwest-1"),
+    ("aws-cn", "ce", "cn-northwest-1", "cn-northwest-1"),
+    ("aws-cn", "cloudfront", "cn-northwest-1", "cn-northwest-1"),
+];
+
+/// The host and the Region to sign for. The suffix was checked against
+/// [`AWS_DNS_SUFFIXES`] and the Region against its pattern; the table's labels are
+/// fixed text, so no new host form leaves the allowlist.
+fn endpoint(partition: &str, prefix: &str, region: &str, suffix: &str) -> (String, String) {
+    match GLOBAL_ENDPOINTS
+        .iter()
+        .find(|(p, s, ..)| *p == partition && *s == prefix)
+    {
+        Some((_, _, "", sign)) => (format!("{prefix}.{suffix}"), (*sign).into()),
+        Some((_, _, label, sign)) => (format!("{prefix}.{label}.{suffix}"), (*sign).into()),
+        None => (format!("{prefix}.{region}.{suffix}"), region.into()),
+    }
+}
+
 fn check_endpoint_parts(region: &str, dns_suffix: &str) -> Result<()> {
     let region_ok = !region.is_empty()
         && region
@@ -549,6 +712,140 @@ mod tests {
         assert!(check_endpoint_parts("eusc-de-east-1", "amazonaws.eu.attacker.example").is_err());
         assert!(check_endpoint_parts("x.attacker.example/", "amazonaws.eu").is_err());
         assert!(check_endpoint_parts("", "amazonaws.eu").is_err());
+    }
+
+    #[test]
+    fn services_with_one_endpoint_per_partition_get_their_host_and_signing_region() {
+        let at = |part, prefix, region, suffix| endpoint(part, prefix, region, suffix);
+        let s = |h: &str, r: &str| (h.to_string(), r.to_string());
+        assert_eq!(
+            at("aws", "iam", "eu-west-1", "amazonaws.com"),
+            s("iam.amazonaws.com", "us-east-1")
+        );
+        assert_eq!(
+            at("aws", "organizations", "eu-west-1", "amazonaws.com"),
+            s("organizations.us-east-1.amazonaws.com", "us-east-1")
+        );
+        assert_eq!(
+            at("aws-us-gov", "iam", "us-gov-east-1", "amazonaws.com"),
+            s("iam.us-gov.amazonaws.com", "us-gov-west-1")
+        );
+        assert_eq!(
+            at("aws-cn", "route53", "cn-north-1", "amazonaws.com.cn"),
+            s("route53.amazonaws.com.cn", "cn-northwest-1")
+        );
+        // Everything else, and every service in ESC, is named by the Region.
+        assert_eq!(
+            at("aws", "ec2", "eu-west-1", "amazonaws.com"),
+            s("ec2.eu-west-1.amazonaws.com", "eu-west-1")
+        );
+        assert_eq!(
+            at("aws-eusc", "iam", "eusc-de-east-1", "amazonaws.eu"),
+            s("iam.eusc-de-east-1.amazonaws.eu", "eusc-de-east-1")
+        );
+        assert_eq!(
+            at("", "iam", "xx-nowhere-1", "amazonaws.com"),
+            s("iam.xx-nowhere-1.amazonaws.com", "xx-nowhere-1")
+        );
+    }
+
+    #[test]
+    fn the_global_endpoint_table_is_consistent() {
+        let parts: serde_json::Value =
+            serde_json::from_str(include_str!("../../data/partitions.json")).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for (part, prefix, label, sign) in GLOBAL_ENDPOINTS {
+            assert!(seen.insert((part, prefix)), "{part} {prefix} twice");
+            assert!(
+                services::index().by_endpoint_prefix(prefix).is_some(),
+                "{prefix}"
+            );
+            let p = parts["partitions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == *part)
+                .unwrap_or_else(|| panic!("partition {part}"));
+            assert!(p["regions"].get(sign).is_some(), "{sign} is not in {part}");
+            // The label is one DNS label of a Region name or the partition's `us-gov`.
+            assert!(
+                label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "{label}"
+            );
+            let suffix = p["outputs"]["dnsSuffix"].as_str().unwrap();
+            let (host, _) = endpoint(part, prefix, sign, suffix);
+            assert!(
+                AWS_DNS_SUFFIXES
+                    .iter()
+                    .any(|s| host.ends_with(&format!(".{s}"))),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn esc_services_on_other_hosts_are_known_services() {
+        for prefix in ESC_OTHER_HOSTS {
+            assert!(
+                services::index().by_endpoint_prefix(prefix).is_some(),
+                "{prefix}"
+            );
+            assert!(
+                !GLOBAL_ENDPOINTS
+                    .iter()
+                    .any(|(p, s, ..)| *p == ESC_PARTITION && s == prefix),
+                "{prefix}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_host_shows_absence_in_esc_only() {
+        assert!(shows_absence(ESC_PARTITION, "kendra"));
+        assert!(!shows_absence(ESC_PARTITION, "budgets"));
+        assert!(!shows_absence("aws", "kendra"));
+        assert!(!shows_absence("aws-us-gov", "kendra"));
+    }
+
+    #[test]
+    fn only_esc_reads_a_missing_host_as_absence() {
+        assert_eq!(partition_of("eusc-de-east-1"), ESC_PARTITION);
+        assert_eq!(partition_of("eu-west-1"), "aws");
+        assert_eq!(partition_of("us-gov-west-1"), "aws-us-gov");
+        assert_eq!(partition_of("cn-north-1"), "aws-cn");
+        assert_eq!(partition_of("xx-nowhere-1"), "");
+    }
+
+    /// Every host of the table resolves, in a Region of its partition. Only DNS
+    /// lookups, no AWS call. Run with `cargo test -- --ignored global_endpoints_resolve`.
+    #[test]
+    #[ignore = "network"]
+    fn global_endpoints_resolve() {
+        use std::net::ToSocketAddrs;
+        let parts: serde_json::Value =
+            serde_json::from_str(include_str!("../../data/partitions.json")).unwrap();
+        let region_of = |part: &str| match part {
+            "aws" => "eu-west-1",
+            "aws-us-gov" => "us-gov-east-1",
+            "aws-eusc" => "eusc-de-east-1",
+            _ => "cn-north-1",
+        };
+        for (part, prefix, ..) in GLOBAL_ENDPOINTS {
+            let p = parts["partitions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == *part)
+                .unwrap();
+            let suffix = p["outputs"]["dnsSuffix"].as_str().unwrap();
+            let (host, _) = endpoint(part, prefix, region_of(part), suffix);
+            assert!(
+                (host.as_str(), 443).to_socket_addrs().is_ok(),
+                "{host} does not resolve"
+            );
+        }
     }
 
     #[test]

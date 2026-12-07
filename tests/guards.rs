@@ -10,6 +10,9 @@ const ALLOWED_HOSTS: &[&str] = &[
     "knowledge-mcp.global.api.aws",
     "prod.capabilities.builder.aws.com",
     "docs.aws.eu",
+    // The AWS China and AWS GovCloud (US) User Guides.
+    "docs.amazonaws.cn",
+    "docs.aws.amazon.com",
     "registry.terraform.io",
     "raw.githubusercontent.com",
     // CloudFormation schema bundles: `schema.cloudformation.<region>.<suffix>`.
@@ -17,7 +20,7 @@ const ALLOWED_HOSTS: &[&str] = &[
 ];
 
 /// Hosts of documentation links written into the report, never fetched.
-const LINK_ONLY_HOSTS: &[&str] = &["docs.aws.amazon.com", "aws.amazon.com"];
+const LINK_ONLY_HOSTS: &[&str] = &["aws.amazon.com"];
 
 /// Hosts that appear only inside `#[cfg(test)]` fixtures and test inputs.
 const TEST_ONLY_HOSTS: &[&str] = &[
@@ -77,6 +80,70 @@ fn only_allowlisted_hosts_are_contacted() {
                 "{file}: host `{h}` is not on the allowlist"
             );
         }
+    }
+}
+
+/// The quoted strings of `const NAME: &str = "...";` or `const NAME: &[&str] = &[...];`
+/// in `src/provider/http.rs`, without those on comment lines.
+fn strings_of(source: &str, name: &str) -> Vec<String> {
+    let start = source
+        .find(&format!("const {name}"))
+        .unwrap_or_else(|| panic!("{name} is not in http.rs"));
+    let item = &source[start..];
+    let eq = item.find('=').unwrap();
+    let list = if item[..eq].contains("&[&str]") {
+        &item[eq..item.find("];").unwrap()]
+    } else {
+        &item[eq..item.find(';').unwrap()]
+    };
+    list.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .flat_map(|l| {
+            l.split('"')
+                .skip(1)
+                .step_by(2)
+                .map(String::from)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// What the client lets through and what this file allows must be one list: a host
+/// added to `http.rs` alone, or left here after its removal, fails.
+#[test]
+fn the_clients_allowlist_is_the_guard_list() {
+    let http =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/provider/http.rs"))
+            .unwrap();
+    let mut client: Vec<String> = strings_of(&http, "ALLOWED_HOSTS");
+    // The GovCloud guide is one path on a shared host; the schema hosts are a pattern
+    // whose fixed part is the prefix, kept here with its trailing dot.
+    let govcloud = strings_of(&http, "GOVCLOUD_GUIDE");
+    assert_eq!(govcloud.len(), 1, "{govcloud:?}");
+    let host = govcloud[0]
+        .strip_prefix("https://")
+        .and_then(|r| r.split('/').next())
+        .expect("an https URL");
+    client.push(host.to_string());
+    let prefix = strings_of(&http, "SCHEMA_HOST_PREFIX");
+    assert_eq!(prefix.len(), 1, "{prefix:?}");
+    client.extend(prefix);
+    client.sort();
+    let mut guard: Vec<String> = ALLOWED_HOSTS.iter().map(|h| h.to_string()).collect();
+    guard.sort();
+    assert_eq!(client, guard);
+    // Every suffix the schema pattern takes is an AWS DNS suffix of a bundled partition.
+    let partitions =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("data/partitions.json"))
+            .unwrap();
+    for sfx in strings_of(&http, "SCHEMA_HOST_SUFFIXES") {
+        assert!(
+            partitions.contains(&format!(
+                "\"dnsSuffix\": \"{}\"",
+                sfx.trim_start_matches('.')
+            )),
+            "{sfx}"
+        );
     }
 }
 

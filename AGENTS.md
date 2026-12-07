@@ -18,7 +18,7 @@ UPDATE_GOLDEN=1 cargo test                  # after an intended report change; r
 | Path | Role |
 |---|---|
 | `src/reader.rs`, `src/reader/` | Parse templates, `cdk.out` and Terraform plan JSON into `src/model.rs` |
-| `src/provider/` | Fetch public data (Builder Center capabilities API, AWS Knowledge MCP, ESC User Guide, CloudFormation schemas, Terraform provider data), read bundled partition facts, and run live-mode calls |
+| `src/provider/` | Fetch public data (Builder Center capabilities API, AWS Knowledge MCP, the ESC, AWS China and AWS GovCloud (US) User Guides, CloudFormation schemas, Terraform provider data), read bundled partition facts, and run live-mode calls |
 | `src/remediation.rs` | Tier and edit for every required change |
 | `src/plan.rs`, `src/compare.rs` | The `plan` and `compare` commands |
 | `data/rules.json` | Rules database, see `docs/DEVELOPMENT.md` |

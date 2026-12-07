@@ -17,7 +17,8 @@ use crate::type_mapper::{Check, Mapping, TypeMapper};
 /// Every not-available finding carries advice.
 const NOT_AVAILABLE_NOTE: &str = "Not available in the target region. Remove the resource from the deployment there or replace it with a service the region offers.";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
     Available,
@@ -52,14 +53,16 @@ pub struct Live {
     pub offered: crate::depth::Offered,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum LiveCheckKind {
     TypeRegistry,
     ServiceApi,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Listed {
     Available,
@@ -68,7 +71,8 @@ pub enum Listed {
 }
 
 /// What each source said about one resource.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Evidence {
     /// The public availability data for the type, operation or service. A listed type
     /// can still be not available, when its product is not expanding to the target.
@@ -82,7 +86,8 @@ pub struct Evidence {
 }
 
 /// The product's state in the target region, when it is not available there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Roadmap {
     pub product: String,
     pub status: State,
@@ -116,7 +121,8 @@ impl Roadmap {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Finding {
     pub logical_id: String,
     pub cdk_path: Option<String>,
@@ -223,7 +229,9 @@ pub fn assess(
                 check_label(&check),
                 rm.sentence()
             )),
-            (Verdict::NotAvailable, _) if type_gap => notes.push(
+            // A type whose own product or feature has a roadmap state is missing for that
+            // reason, not because CloudFormation lacks it.
+            (Verdict::NotAvailable, None) if type_gap => notes.push(
                 "The service is available in the target region, but CloudFormation does not offer the resource type there.".into(),
             ),
             // `roadmap` states the product's state.
@@ -233,6 +241,15 @@ pub fn assess(
                 Check::Api { .. } => "The public availability data does not know this service.".into(),
             }),
             _ => {}
+        }
+        let by_guide = live_listed.is_none()
+            && !refused
+            && match &check {
+                Check::Type(t) => k.by_guide.contains(t),
+                Check::Api { service_id, .. } => k.by_guide.contains(service_id),
+            };
+        if by_guide && verdict == Verdict::NotAvailable && matches!(check, Check::Type(_)) {
+            notes.push("The partition's user guide lists the service in other Regions only, and the AWS SDK endpoint data has no endpoint for it here; the schema bundle still registers the type.".into());
         }
         out.push(Finding {
             service,
@@ -246,6 +263,8 @@ pub fn assess(
             note: join(notes),
             decided_by: if live_listed.is_some() || refused {
                 DecidedBy::Live
+            } else if by_guide {
+                DecidedBy::Guide
             } else {
                 DecidedBy::Public
             },
@@ -447,6 +466,36 @@ mod tests {
     }
 
     #[test]
+    fn guide_decided_types_say_so() {
+        let t = reader::parse_text(r#"{"Resources":{"W":{"Type":"AWS::WorkSpaces::Workspace"}}}"#)
+            .unwrap();
+        let mut k = knowledge::Knowledge::default();
+        k.types.insert("AWS::WorkSpaces::Workspace".into(), false);
+        k.by_guide.insert("AWS::WorkSpaces::Workspace".into());
+        let f = assess(&t, &k, None, None, &BTreeMap::new()).pop().unwrap();
+        assert_eq!(
+            (f.verdict, f.decided_by),
+            (Verdict::NotAvailable, DecidedBy::Guide)
+        );
+        assert!(
+            f.note
+                .unwrap()
+                .contains("user guide lists the service in other Regions only")
+        );
+        // Live mode decides over the guide.
+        let f = assess(
+            &t,
+            &k,
+            None,
+            Some(&registry(&["AWS::WorkSpaces::Workspace"])),
+            &BTreeMap::new(),
+        )
+        .pop()
+        .unwrap();
+        assert_eq!(f.decided_by, DecidedBy::Live);
+    }
+
+    #[test]
     fn custom_resource_is_decided_by_its_operation() {
         let t = reader::parse_text(crate::test_inputs::CUSTOM_RESOURCES_TEMPLATE).unwrap();
         let f: BTreeMap<_, _> = assess(
@@ -483,12 +532,30 @@ mod tests {
 
     #[test]
     fn type_level_gap() {
+        // The type's own feature is not expanding: that is the reason, not CloudFormation.
         let f = one(
             "AWS::DynamoDB::GlobalTable",
             Some(&registry(&["AWS::DynamoDB::Table"])),
         );
         assert_eq!(f.verdict, Verdict::NotAvailable);
-        assert!(f.type_gap && !f.divergence);
+        assert!(f.type_gap && f.roadmap.is_some());
+        assert!(!f.note.unwrap().contains("CloudFormation does not offer"));
+        // Without a roadmap of its own, a type missing next to available siblings is a
+        // CloudFormation gap.
+        let t = reader::parse_text(r#"{"Resources":{"R":{"Type":"AWS::DynamoDB::GlobalTable"}}}"#)
+            .unwrap();
+        let mut k = knowledge::tests::fixture();
+        k.products.retain(|n, _| !n.starts_with("Global Tables"));
+        let f = assess(
+            &t,
+            &k,
+            None,
+            Some(&registry(&["AWS::DynamoDB::Table"])),
+            &BTreeMap::new(),
+        )
+        .pop()
+        .unwrap();
+        assert!(f.roadmap.is_none() && f.type_gap, "{f:?}");
         assert!(f.note.unwrap().contains("resource type"));
     }
 

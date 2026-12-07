@@ -39,7 +39,10 @@ pub fn text_summary(r: &Report, st: Style, run: &Run) -> String {
     how.extend(if p.live.is_some() {
         p.knowledge.as_ref().map(|_| {
             if p.user_guide.is_some() {
-                "public data, ESC User Guide".to_string()
+                format!(
+                    "public data, {}",
+                    crate::provider::guide::name_for(&p.target_region)
+                )
             } else {
                 "public data".to_string()
             }
@@ -108,34 +111,7 @@ pub fn text_summary(r: &Report, st: Style, run: &Run) -> String {
     } else {
         (pen.ok(), format!("Ready for {target}"))
     };
-    let count_parts = counts.clone();
-    let counts = counts.join(&pen.dim(dot));
-    let head = format!("{glyph} {}", pen.bold(&verdict));
-    // The counts follow the verdict, or go on the next line when both do not fit.
-    if counts.is_empty() {
-        f.line(head);
-    } else if crate::tui::width(&head) + 3 + crate::tui::width(&counts) <= f.inner() {
-        f.line(format!("{head}   {counts}"));
-    } else {
-        // Below the verdict, wrapped between counts, never inside one.
-        f.line(head);
-        let mut line = String::new();
-        for c in &count_parts {
-            let next = if line.is_empty() {
-                c.clone()
-            } else {
-                format!("{line}{}{c}", pen.dim(dot))
-            };
-            if crate::tui::width(&next) + 2 > f.inner() && !line.is_empty() {
-                f.line(format!("  {line}"));
-                line = c.clone();
-            } else {
-                line = next;
-            }
-        }
-        f.line(format!("  {line}"));
-    }
-    f.blank();
+    moves::verdict(&mut f, glyph, &verdict, counts);
 
     availability(&mut f, r);
     f.blank();
@@ -175,7 +151,7 @@ pub(crate) fn sources_label(p: &Provenance) -> Option<String> {
         });
     }
     if p.user_guide.is_some() {
-        out.push("ESC User Guide");
+        out.push(crate::provider::guide::name_for(&p.target_region));
     }
     (!out.is_empty()).then(|| out.join(", "))
 }
@@ -236,8 +212,8 @@ fn availability(f: &mut Frame, r: &Report) {
                 };
                 let (state, detail) = match (&x.roadmap, x.type_gap) {
                     // The state is a feature's while the service is there.
-                    (Some(rm), true) => (rm.short(), format!("({})", clean(&rm.product))),
-                    (Some(rm), false) => (rm.short(), String::new()),
+                    (Some(rm), true) => (clean(&rm.short()), format!("({})", clean(&rm.product))),
+                    (Some(rm), false) => (clean(&rm.short()), String::new()),
                     (None, true) => missing_type(),
                     (None, false) => ("not available".into(), String::new()),
                 };
@@ -252,7 +228,7 @@ fn availability(f: &mut Frame, r: &Report) {
                 t,
                 x.roadmap
                     .as_ref()
-                    .map_or_else(|| "sources disagree".into(), |rm| rm.short()),
+                    .map_or_else(|| "sources disagree".into(), |rm| clean(&rm.short())),
                 "(type listed, test it before relying on it)".into(),
             )),
             Verdict::CannotAssess if is_custom(x) => customs += 1,
@@ -322,13 +298,7 @@ fn availability(f: &mut Frame, r: &Report) {
             pad(&fit(&t, tw, ell), tw)
         ));
     }
-    if lines.len() > shown {
-        let rest: usize = lines[shown..].iter().map(|(_, n)| n).sum();
-        f.line(format!(
-            "    {}",
-            pen.dim(&format!("{ell} {rest} more in the JSON report"))
-        ));
-    }
+    moves::more(f, &pen, lines[shown..].iter().map(|(_, n)| n).sum());
     if customs > 0 {
         f.line(format!(
             "  {} {}  your own code, check what it calls",
@@ -414,14 +384,8 @@ fn required_changes(f: &mut Frame, r: &Report) {
             ));
         }
     }
-    if groups.len() > shown.len() {
-        let rest: usize =
-            groups.iter().map(|x| x.n).sum::<usize>() - shown.iter().map(|x| x.n).sum::<usize>();
-        f.line(format!(
-            "    {}",
-            pen.dim(&format!("{ell} {rest} more in the JSON report"))
-        ));
-    }
+    let rest = groups.iter().map(|x| x.n).sum::<usize>() - shown.iter().map(|x| x.n).sum::<usize>();
+    moves::more(f, &pen, rest);
 }
 
 /// At most `max` groups, taken from each tier in turn so that a long list of flags
@@ -466,7 +430,7 @@ fn to_verify(f: &mut Frame, r: &Report) -> bool {
         for rule in unique(r.deviations.iter().filter(|d| keep(d)).map(|d| &d.rule)) {
             let of_rule = || r.deviations.iter().filter(|d| keep(d) && d.rule == *rule);
             let by = if of_rule().any(|d| d.decided_by == DecidedBy::Guide) {
-                "ESC User Guide"
+                crate::provider::guide::name_for(&r.data_provenance.target_region)
             } else {
                 "AWS docs"
             };
@@ -565,7 +529,8 @@ fn notes(f: &mut Frame, r: &Report) -> bool {
             )),
             WarningCode::StaleRules => unchecked.push((
                 format!(
-                    "Rules whose sentence left the ESC User Guide: {}.",
+                    "Rules whose sentence left the {}: {}.",
+                    crate::provider::guide::name_for(&p.target_region),
                     items(w)
                 ),
                 Some("check the guide: the restriction may be lifted".into()),

@@ -60,7 +60,8 @@ pub fn source_partition(template: &Template, facts: &PartitionFacts) -> Option<S
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum HazardKind {
     /// `arn:<partition>:` in a literal.
@@ -86,7 +87,8 @@ pub enum HazardKind {
 }
 
 /// What a hardcoded literal does when the input is deployed to the target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Impact {
     /// It refers to another Region or partition, so the deployment fails or misbehaves.
@@ -96,7 +98,8 @@ pub enum Impact {
 }
 
 /// One place to fix: a property value with every hazardous literal found in it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Hazard {
     pub logical_id: String,
     pub path: String,
@@ -109,7 +112,8 @@ pub struct Hazard {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Literal {
     pub kind: HazardKind,
     pub value: String,
@@ -119,7 +123,8 @@ pub struct Literal {
 }
 
 /// Values written for the environment the input was produced for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct EnvLiterals {
     pub env: DeployEnv,
     /// Number of property values that contain at least one such literal.

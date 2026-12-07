@@ -38,7 +38,8 @@ pub struct Needs {
     pub config: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum State {
     Available,
@@ -77,6 +78,10 @@ pub struct Knowledge {
     pub config: BTreeMap<String, BTreeSet<String>>,
     /// Filter values the server does not know.
     pub unknown: BTreeSet<String>,
+    /// CloudFormation types and SDK service ids the partition's user guide decided.
+    pub by_guide: BTreeSet<String>,
+    /// SDK service ids the AWS SDK endpoint data does not list in any partition.
+    pub unlisted: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +247,7 @@ fn run(client: &Client, region: &str, job: &Job) -> Result<(Map, BTreeSet<String
     let mut unknown = BTreeSet::new();
     let mut filters = job.filters.clone();
     let mut token: Option<String> = None;
+    let mut pages = super::Pages::default();
     loop {
         let mut args = json!({"regions": [region], "resource_type": job.kind.arg()});
         if !filters.is_empty() {
@@ -254,7 +260,12 @@ fn run(client: &Client, region: &str, job: &Job) -> Result<(Map, BTreeSet<String
             Reply::Page { entries, next } => {
                 out.extend(entries);
                 match next {
-                    Some(t) => token = Some(t),
+                    Some(t) if pages.follow(&t) => token = Some(t),
+                    Some(_) => {
+                        return Err(ScanError::DataSource(format!(
+                            "{URL}: the page list does not end"
+                        )));
+                    }
                     None => return Ok((out, unknown)),
                 }
             }
@@ -391,8 +402,21 @@ fn product(v: &Value) -> Product {
     };
     Product {
         state,
-        launch: v["launch_date"].as_str().map(str::to_string),
+        launch: v["launch_date"].as_str().and_then(launch),
     }
+}
+
+/// A planned launch as both sources give it, a year and quarter such as `2027 Q1`. Any
+/// other text is dropped: it is printed in summaries, and a source's own words must not
+/// reach a terminal.
+pub(super) fn launch(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let ok = b.len() == 7
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b' '
+        && b[5] == b'Q'
+        && (b'1'..=b'4').contains(&b[6]);
+    ok.then(|| s.to_string())
 }
 
 /// `AWS::EC2::Instance::InstanceType::m7i.large` -> (`AWS::EC2::Instance::InstanceType`,
@@ -415,13 +439,6 @@ struct ProductMap {
 fn product_map() -> &'static ProductMap {
     static MAP: std::sync::OnceLock<ProductMap> = std::sync::OnceLock::new();
     MAP.get_or_init(|| serde_json::from_str(PRODUCTS_JSON).expect("bundled product map is valid"))
-}
-
-fn norm(s: &str) -> String {
-    s.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
 }
 
 impl Knowledge {
@@ -532,18 +549,18 @@ impl Knowledge {
     /// `ns` is a CloudFormation namespace or an SDK service id; both are compared
     /// without case and punctuation.
     fn product_of_namespace(&self, ns: &str) -> Option<(&str, &Product)> {
-        let want = norm(ns);
+        let want = crate::services::normalize(ns);
         if let Some((_, name)) = product_map()
             .namespaces
             .iter()
-            .find(|(k, _)| norm(k) == want)
+            .find(|(k, _)| crate::services::normalize(k) == want)
         {
             return name.as_deref().and_then(|n| self.product(n));
         }
         self.products
             .iter()
             .find(|(name, _)| {
-                let n = norm(name);
+                let n = crate::services::normalize(name);
                 n == want || n == format!("amazon{want}") || n == format!("aws{want}")
             })
             .map(|(k, v)| (k.as_str(), v))
@@ -670,6 +687,20 @@ pub(crate) mod tests {
         let p = product(&json!({"status": "isPlannedIn", "launch_date": "2027 Q1"}));
         assert_eq!(p.state, State::Planned);
         assert_eq!(p.launch.as_deref(), Some("2027 Q1"));
+        let odd = |d: &str| product(&json!({"status": "isPlannedIn", "launch_date": d})).launch;
+        assert_eq!(odd("2027 Q4").as_deref(), Some("2027 Q4"));
+        for bad in [
+            "2027 Q1\u{1b}]0;x\u{7}",
+            "2027 Q5",
+            "2027Q1",
+            "27 Q1",
+            "2027 Q1 ",
+            "soon",
+            "",
+            "\u{661}\u{662}\u{663}\u{664} Q1",
+        ] {
+            assert_eq!(odd(bad), None, "{bad:?}");
+        }
         assert_eq!(
             product(&json!({"status": "isBeingPlannedIn"})).state,
             State::Planning

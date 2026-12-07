@@ -1,7 +1,8 @@
-//! Public availability for AWS China, which neither the capabilities API nor the
-//! Knowledge MCP server covers. Resource types are the Region's CloudFormation schema
-//! bundle; services are the AWS SDK endpoint data (botocore `endpoints.json`). China
-//! publishes no machine-readable products, roadmap or config values.
+//! Public availability for AWS China, which the capabilities API does not cover and the
+//! AWS Knowledge MCP server does not document. Resource types are the Region's
+//! CloudFormation schema bundle; services are the AWS SDK endpoint data (botocore
+//! `endpoints.json`), narrowed by the Region availability of the AWS China User Guide.
+//! China publishes no machine-readable products, roadmap or config values.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +26,8 @@ pub struct China {
     pub bundle_url: String,
     /// `None` when the input has no resource types.
     pub bundle: Option<Vec<u8>>,
+    /// Endpoint prefixes with an endpoint in the Region, partition-wide ones included.
+    pub offered: BTreeSet<String>,
 }
 
 /// With `needs`: the input's types and services. Without: every type the Region
@@ -36,7 +39,8 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
         .ok_or_else(|| ScanError::DataSource(format!("no schema bundle for {region}")))?;
     let want_types = needs.is_none_or(|n| !n.types.is_empty());
     let (bundle, endpoints, known) = std::thread::scope(|s| {
-        let e = s.spawn(|| needs.map(|_| client.get_text(ENDPOINTS_URL)).transpose());
+        // Also for `compare`: the guide narrows registered types where it agrees.
+        let e = s.spawn(|| client.get_text(ENDPOINTS_URL));
         let k = s.spawn(|| {
             needs
                 .filter(|n| !n.types.is_empty())
@@ -58,11 +62,15 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
             .collect(),
         None => BTreeSet::new(),
     };
+    let offered;
     let knowledge = match needs {
-        None => Knowledge {
-            types: registered.iter().map(|t| (t.clone(), true)).collect(),
-            ..Knowledge::default()
-        },
+        None => {
+            offered = services(&endpoints?, region)?;
+            Knowledge {
+                types: registered.iter().map(|t| (t.clone(), true)).collect(),
+                ..Knowledge::default()
+            }
+        }
         Some(n) => {
             // Without it, a type the bundle lacks stays unknown.
             let known = known.and_then(|k| {
@@ -73,17 +81,16 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
                 })
                 .ok()
             });
-            let offered = match endpoints? {
-                Some(text) => services(&text, region)?,
-                None => BTreeSet::new(),
-            };
-            merge(n, &registered, known.as_ref(), &offered)
+            let text = endpoints?;
+            offered = services(&text, region)?;
+            merge(n, &registered, known.as_ref(), &offered, &listed(&text)?)
         }
     };
     Ok(China {
         knowledge,
         bundle_url,
         bundle,
+        offered,
     })
 }
 
@@ -93,6 +100,7 @@ fn merge(
     registered: &BTreeSet<String>,
     known: Option<&BTreeSet<String>>,
     offered: &BTreeSet<String>,
+    listed: &BTreeSet<String>,
 ) -> Knowledge {
     let mut k = Knowledge::default();
     for t in &needs.types {
@@ -105,6 +113,12 @@ fn merge(
     k.mark_unknown_types(needs);
     for id in &needs.services {
         match crate::services::index().by_service_id(id) {
+            // The endpoint data lacks many newer services in every partition: such a
+            // service counts as not offered until the China guide says otherwise.
+            Some(s) if !listed.contains(&s.endpoint_prefix) => {
+                k.services.insert(id.clone(), false);
+                k.unlisted.insert(id.clone());
+            }
             Some(s) => {
                 k.services
                     .insert(id.clone(), offered.contains(&s.endpoint_prefix));
@@ -134,6 +148,18 @@ struct EndpointService {
     #[serde(default)]
     endpoints: BTreeMap<String, serde_json::Value>,
     is_regionalized: Option<bool>,
+    partition_endpoint: Option<String>,
+}
+
+/// Endpoint prefixes the endpoint data lists in any partition. A service it does not list
+/// at all counts as not offered unless the China guide lists it in the Region.
+fn listed(text: &str) -> Result<BTreeSet<String>> {
+    let e: Endpoints = serde_json::from_str(text)
+        .map_err(|e| ScanError::DataSource(format!("{ENDPOINTS_URL}: {e}")))?;
+    Ok(e.partitions
+        .into_iter()
+        .flat_map(|p| p.services.into_keys())
+        .collect())
 }
 
 /// Endpoint prefixes with an endpoint in `region`; a partition-wide service (IAM,
@@ -149,7 +175,11 @@ fn services(text: &str, region: &str) -> Result<BTreeSet<String>> {
     let out: BTreeSet<String> = p
         .services
         .into_iter()
-        .filter(|(_, s)| s.is_regionalized == Some(false) || s.endpoints.contains_key(region))
+        .filter(|(_, s)| {
+            s.is_regionalized == Some(false)
+                || s.partition_endpoint.is_some()
+                || s.endpoints.contains_key(region)
+        })
         .map(|(prefix, _)| prefix)
         .collect();
     if out.len() < 50 {
@@ -180,7 +210,8 @@ mod tests {
         let registered = set(&["AWS::Lambda::Function", "AWS::S3::Bucket"]);
         let known = set(&["AWS::Lambda::Function", "AWS::Cognito::UserPool"]);
         let offered = set(&["lambda", "s3"]);
-        let k = merge(&needs, &registered, Some(&known), &offered);
+        let listed = set(&["lambda", "s3", "cognito-idp"]);
+        let k = merge(&needs, &registered, Some(&known), &offered, &listed);
         assert_eq!(k.types.get("AWS::Lambda::Function"), Some(&true));
         assert_eq!(k.types.get("AWS::Cognito::UserPool"), Some(&false));
         assert!(!k.types.contains_key("AWS::Nope::T"));
@@ -189,7 +220,12 @@ mod tests {
         let unknown: Vec<&str> = k.unknown.iter().map(String::as_str).collect();
         assert_eq!(unknown, ["AWS::Nope::T", "Not A Service"]);
         // Without the capabilities API, a type the bundle lacks is unknown.
-        let k = merge(&needs, &registered, None, &offered);
+        let k = merge(&needs, &registered, None, &offered, &listed);
+        // A service the endpoint data lists nowhere is not offered and marked unlisted.
+        let only = set(&["s3"]);
+        let k2 = merge(&needs, &registered, Some(&known), &offered, &only);
+        assert_eq!(k2.services.get("Lambda"), Some(&false));
+        assert!(k2.unlisted.contains("Lambda"));
         assert!(k.unknown.contains("AWS::Cognito::UserPool"));
     }
 
@@ -214,15 +250,80 @@ mod tests {
             "iam".into(),
             serde_json::json!({"endpoints": {"aws-cn-global": {}}, "isRegionalized": false, "partitionEndpoint": "aws-cn-global"}),
         );
+        // Support has a partition endpoint without isRegionalized.
+        all.insert(
+            "support".into(),
+            serde_json::json!({"endpoints": {"aws-cn-global": {"hostname": "support.cn-north-1.amazonaws.com.cn"}}, "partitionEndpoint": "aws-cn-global"}),
+        );
         let text = serde_json::json!({"partitions": [
             {"partition": "aws", "services": {"bedrock": {"endpoints": {"cn-north-1": {}}}}},
             {"partition": "aws-cn", "services": all},
         ]})
         .to_string();
         let s = services(&text, "cn-north-1").unwrap();
-        assert!(s.contains("lambda") && s.contains("iam"));
+        assert!(s.contains("lambda") && s.contains("iam") && s.contains("support"));
+        let l = listed(&text).unwrap();
+        assert!(l.contains("bedrock") && l.contains("appstream2") && !l.contains("imagebuilder"));
         assert!(!s.contains("appstream2") && !s.contains("bedrock"));
         assert!(services(&text, "cn-northwest-1").is_err());
+    }
+
+    /// Where the AWS China User Guide's Region availability and the AWS SDK endpoint
+    /// data disagree. The guide narrows availability only where both agree, so a
+    /// disagreement changes no result, but a new one points to a stale page or a launch.
+    /// Run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore = "network"]
+    fn live_china_guide_and_endpoints() {
+        /// Known on 2026-11-30: `<Region>:<endpoint prefix>:<which source omits it>`.
+        /// Budgets and Cost Explorer are partition-wide and homed in Ningxia; the Cognito
+        /// page also covers identity pools; Lake Formation launched in Ningxia in 2021.
+        const KNOWN: &[&str] = &[
+            "cn-north-1:budgets:guide",
+            "cn-north-1:ce:guide",
+            "cn-north-1:cognito-idp:endpoints",
+            "cn-north-1:route53-recovery-control-config:endpoints",
+            "cn-north-1:trustedadvisor:endpoints",
+            "cn-north-1:waf:endpoints",
+            "cn-northwest-1:lakeformation:guide",
+            "cn-northwest-1:route53-recovery-control-config:endpoints",
+            "cn-northwest-1:waf:endpoints",
+        ];
+        let client = Client::new(std::time::Duration::from_secs(60)).unwrap();
+        let g =
+            crate::provider::guide::fetch(&client, &crate::provider::guide::CHINA, None).unwrap();
+        let text = client.get_text(ENDPOINTS_URL).unwrap();
+        let all = listed(&text).unwrap();
+        let mut found = Vec::new();
+        for region in ["cn-north-1", "cn-northwest-1"] {
+            let name = crate::provider::partition::region_name(region).unwrap();
+            let offered = services(&text, region).unwrap();
+            let present = g.present_in(&name);
+            for p in g.absent_from(&name) {
+                if offered.contains(p) {
+                    found.push(format!("{region}:{p}:guide"));
+                }
+            }
+            for p in present {
+                if all.contains(p) && !offered.contains(p) {
+                    found.push(format!("{region}:{p}:endpoints"));
+                }
+            }
+        }
+        found.sort();
+        found.dedup();
+        let new: Vec<_> = found
+            .iter()
+            .filter(|f| !KNOWN.contains(&f.as_str()))
+            .collect();
+        let gone: Vec<_> = KNOWN
+            .iter()
+            .filter(|k| !found.contains(&k.to_string()))
+            .collect();
+        assert!(
+            new.is_empty() && gone.is_empty(),
+            "new {new:?}, gone {gone:?}"
+        );
     }
 
     /// Hits the real sources. Run with `cargo test -- --ignored`.

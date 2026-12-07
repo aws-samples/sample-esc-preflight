@@ -1,6 +1,6 @@
 //! Documented feature differences and dependencies that a resource in the input has.
 //!
-//! Each rule ties a sentence of the ESC User Guide or of another AWS page to resource
+//! Each rule ties a sentence of a partition's user guide or of another AWS page to resource
 //! types and, optionally, property values. A guide rule is active only while its
 //! sentence is on the live guide. A blocker whose feature the Knowledge MCP data lists
 //! as available is a guide conflict: the guide is likely outdated, so it warns instead
@@ -16,7 +16,8 @@ use crate::provider::knowledge::{Knowledge, State};
 use crate::rules::{self, Kind, Rule, Source};
 pub use crate::rules::{RuleRemediation, Severity};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Deviation {
     pub logical_id: String,
     pub resource_type: String,
@@ -43,7 +44,8 @@ impl Deviation {
 }
 
 /// The differences one guide page documents for a service the input uses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Documented {
     pub page: String,
     pub url: String,
@@ -52,7 +54,8 @@ pub struct Documented {
 
 /// Something a resource needs that stays outside the target, or that the move cannot
 /// take along, from a dependency rule. The owner decides.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Dependency {
     pub logical_id: String,
     pub resource_type: String,
@@ -72,12 +75,17 @@ pub struct GuideFindings {
     pub documented: Vec<Documented>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct GuideProvenance {
     pub toc_url: String,
     /// Guide pages read, for the terminal summary.
     #[serde(skip)]
     pub pages: usize,
+    /// Pages of the input's services with an "Export-controlled content" section, as
+    /// (title, URL), for `plan`.
+    #[serde(skip)]
+    pub export_controlled: Vec<(String, String)>,
     /// Rules that match the input but whose sentence is no longer on the guide: the
     /// restriction may have been lifted, or the wording changed.
     pub stale_rules: Vec<String>,
@@ -151,10 +159,22 @@ pub fn assess(
             dependencies,
             documented,
         },
-        guide.map(|g| GuideProvenance {
-            toc_url: g.toc_url.clone(),
-            pages: g.pages.len(),
-            stale_rules,
+        guide.map(|g| {
+            let mut export_controlled: Vec<(String, String)> = Vec::new();
+            for f in findings {
+                for p in g.pages_for(f.service.as_deref(), &f.resource_type) {
+                    if p.export_controlled && !export_controlled.iter().any(|(_, u)| *u == p.url) {
+                        export_controlled.push((p.title.clone(), p.url.clone()));
+                    }
+                }
+            }
+            export_controlled.sort();
+            GuideProvenance {
+                toc_url: g.toc_url.clone(),
+                pages: g.pages.len(),
+                stale_rules,
+                export_controlled,
+            }
         }),
     )
 }
@@ -179,6 +199,9 @@ fn find(
         let anchored = match (&rule.source, guide) {
             // Without the guide, its rules cannot be checked, so they are not used.
             (Source::Guide { .. }, None) => continue,
+            (Source::Guide { partition, .. }, Some(g)) if *partition != g.guide.partition => {
+                continue;
+            }
             (Source::Guide { .. }, Some(g)) => anchor(rule, g),
             (Source::Doc { url, quote }, _) => Some((url.clone(), quote.clone())),
         };
@@ -210,7 +233,9 @@ fn find(
 /// difference on the fetched guide; a doc rule's quote is checked by the network test.
 fn anchor(rule: &Rule, guide: &GuideData) -> Option<(String, String)> {
     match &rule.source {
-        Source::Guide { page, text, also } => {
+        Source::Guide {
+            page, text, also, ..
+        } => {
             let p: &Page = guide.page(page)?;
             p.differences
                 .iter()
@@ -239,9 +264,9 @@ mod tests {
         rules::all()
             .iter()
             .filter_map(|r| match &r.source {
-                Source::Guide { page, text, also } => {
-                    Some((r, page.as_str(), text.as_str(), also.as_slice()))
-                }
+                Source::Guide {
+                    page, text, also, ..
+                } => Some((r, page.as_str(), text.as_str(), also.as_slice())),
                 Source::Doc { .. } => None,
             })
             .collect()
@@ -264,10 +289,15 @@ mod tests {
             .deviations
     }
 
-    /// A guide on which every rule is active, to test conditions apart from anchors.
-    fn all_active() -> GuideData {
+    /// A guide of `partition` on which every rule is active, to test conditions apart
+    /// from anchors.
+    fn all_active(partition: &str) -> GuideData {
+        let g = guide::for_partition(partition).unwrap_or(&guide::ESC);
         let mut pages: Vec<guide::Page> = Vec::new();
-        for (_, page, text, also) in guide_rules() {
+        for (_, page, text, also) in guide_rules()
+            .into_iter()
+            .filter(|(r, ..)| guide_partition(r) == Some(g.partition))
+        {
             let item = std::iter::once(text.to_string())
                 .chain(also.iter().cloned())
                 .collect::<Vec<_>>()
@@ -275,29 +305,41 @@ mod tests {
             match pages.iter_mut().find(|p| p.slug == page) {
                 Some(p) => p.differences.push(item),
                 None => pages.push(guide::Page {
-                    url: format!("{}{page}.html", guide::BASE),
+                    url: format!("{}{page}.html", g.base),
                     slug: page.to_string(),
                     title: String::new(),
                     services: Vec::new(),
                     type_prefixes: Vec::new(),
                     differences: vec![item],
                     text: String::new(),
+                    regions: String::new(),
+                    export_controlled: false,
                 }),
             }
         }
         GuideData {
+            guide: g,
             toc_url: String::new(),
             pages,
         }
     }
 
-    /// A target the rule applies to.
+    fn guide_partition(r: &Rule) -> Option<&str> {
+        match &r.source {
+            Source::Guide { partition, .. } => Some(partition.as_str()),
+            Source::Doc { .. } => None,
+        }
+    }
+
     fn target_of(r: &Rule) -> PartitionFacts {
-        let mut f = if r.scope.partitions.iter().any(|p| p == "aws-eusc") {
-            esc()
-        } else {
-            partition::facts(r.scope.regions.first().map_or("eu-west-1", |s| s.as_str())).unwrap()
+        let region = match (r.scope.regions.first(), r.scope.partitions.first()) {
+            (Some(region), _) => region.as_str(),
+            (None, Some(p)) if p == "aws-eusc" => "eusc-de-east-1",
+            (None, Some(p)) if p == "aws-cn" => "cn-north-1",
+            (None, Some(p)) if p == "aws-us-gov" => "us-gov-west-1",
+            _ => "eu-west-1",
         };
+        let mut f = partition::facts(region).unwrap();
         if r.scope.within_partition {
             f.source_partition = Some(f.target_partition.clone());
         }
@@ -341,10 +383,11 @@ mod tests {
         }
         let cases: Cases =
             serde_json::from_str(include_str!("../tests/fixtures/rule-cases.json")).unwrap();
-        let g = all_active();
         let by_id = |id: &str| rules::all().iter().find(|r| r.id == id).unwrap();
+        let active = |f: &PartitionFacts| all_active(&f.target_partition);
         for (rule, ty, props, fires) in &cases.cases {
-            let hit = fired(ty, props.clone(), &g, &target_of(by_id(rule))).contains(rule);
+            let f = target_of(by_id(rule));
+            let hit = fired(ty, props.clone(), &active(&f), &f).contains(rule);
             assert_eq!(hit, *fires, "{rule} on {ty} {props}");
         }
         for r in rules::all()
@@ -353,6 +396,7 @@ mod tests {
         {
             let mine = || cases.cases.iter().filter(|c| c.0 == r.id);
             let f = target_of(r);
+            let g = active(&f);
             if r.when.is_empty() {
                 for ty in &r.types {
                     assert!(
@@ -365,10 +409,12 @@ mod tests {
             } else {
                 assert!(mine().any(|c| c.3), "{} has no case that fires", r.id);
                 assert!(mine().any(|c| !c.3), "{} has no near miss", r.id);
+                // A rule about an omitted property fires on a resource without properties.
                 assert!(
-                    fired(&r.types[0], Value::Null, &g, &f)
-                        .iter()
-                        .all(|x| *x != r.id),
+                    r.when.iter().any(crate::rules::Cond::omitted)
+                        || fired(&r.types[0], Value::Null, &g, &f)
+                            .iter()
+                            .all(|x| *x != r.id),
                     "{} fires without properties",
                     r.id
                 );
@@ -403,7 +449,32 @@ mod tests {
     fn no_stale_rules_on_the_live_guide() {
         let client =
             crate::provider::http::Client::new(std::time::Duration::from_secs(30)).unwrap();
-        let g = guide::fetch(&client).unwrap();
+        // Every guide rule anchors on the live guide of its partition.
+        let mut stale = Vec::new();
+        for g in guide::GUIDES {
+            let live = guide::fetch(&client, g, None).unwrap();
+            let unmapped = guide::unmapped(&live);
+            assert!(unmapped.is_empty(), "{}: {unmapped:?}", g.name);
+            // The plan warning reads the "Export-controlled content" heading.
+            if g.partition == guide::GOVCLOUD.partition {
+                let s3 = live
+                    .pages
+                    .iter()
+                    .find(|p| p.services.iter().any(|s| s == "s3"));
+                assert!(
+                    s3.is_some_and(|p| p.export_controlled),
+                    "the S3 page has no Export-controlled content section"
+                );
+            }
+            stale.extend(
+                guide_rules()
+                    .into_iter()
+                    .filter(|(r, ..)| guide_partition(r) == Some(g.partition))
+                    .filter(|(r, ..)| anchor(r, &live).is_none())
+                    .map(|(r, ..)| r.id.clone()),
+            );
+        }
+        assert!(stale.is_empty(), "{stale:?}");
         let k = crate::provider::availability(
             &client,
             &["eusc-de-east-1"],
@@ -423,12 +494,6 @@ mod tests {
                 .contains_key(&(service.to_string(), feature.to_string())),
             "the Lambda arm64 check reads this feature"
         );
-        let stale: Vec<_> = guide_rules()
-            .into_iter()
-            .filter(|(r, ..)| anchor(r, &g).is_none())
-            .map(|(r, ..)| &r.id)
-            .collect();
-        assert!(stale.is_empty(), "{stale:?}");
     }
 
     /// Rules quoting other AWS pages fire for every target, also without the guide.

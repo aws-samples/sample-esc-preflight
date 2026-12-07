@@ -16,8 +16,10 @@ use crate::error::{Result, ScanError};
 use crate::extractor::PartitionFacts;
 use crate::model::{Origin, Resource, Template};
 
-/// The most a bundle may inflate to; the biggest is about 40 MB unpacked.
+/// The most a bundle may inflate to; the biggest is about 16 MB unpacked.
 const MAX_INFLATED: usize = 256 << 20;
+/// The most entries a bundle may list; the biggest has about 2,000.
+const MAX_ENTRIES: usize = 10_000;
 
 /// `DescribeType` calls in flight at once. The API throttles four.
 const LIVE_PARALLEL: usize = 2;
@@ -31,7 +33,8 @@ const BUNDLE_PARTITIONS: &[&str] = &["aws", "aws-us-gov", "aws-cn"];
 /// target has a schema for.
 pub type Schemas = BTreeMap<String, BTreeSet<String>>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchemaSource {
     /// The Region's public schema bundle.
@@ -40,7 +43,8 @@ pub enum SchemaSource {
     Live,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct SchemaProvenance {
     pub source: SchemaSource,
     /// The bundle read, for `bundle`.
@@ -332,6 +336,9 @@ fn unzip(
         .find(|&i| zip[i..].starts_with(b"PK\x05\x06"))
         .ok_or("no end of central directory")?;
     let entries = u16_at(eocd + 10)?;
+    if entries > MAX_ENTRIES {
+        return Err(format!("{entries} entries, expected at most {MAX_ENTRIES}"));
+    }
     let mut at = u32_at(eocd + 16)?;
     let mut out = Vec::new();
     let mut inflated = 0usize;
@@ -360,7 +367,9 @@ fn unzip(
         {
             return Err(format!("{name}: bad local header"));
         }
-        inflated += size;
+        // Entries may share one local header, so what an entry costs is the larger of
+        // the two sizes, whatever it declares.
+        inflated += size.max(csize);
         if inflated > MAX_INFLATED {
             return Err(format!("more than {MAX_INFLATED} bytes unpacked"));
         }
@@ -369,6 +378,7 @@ fn unzip(
             .get(start..start + csize)
             .ok_or_else(|| format!("{name}: truncated"))?;
         let data = match method {
+            0 if csize != size => return Err(format!("{name}: stored size differs")),
             0 => raw.to_vec(),
             8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, size)
                 .map_err(|e| format!("{name}: {e:?}"))?,
@@ -524,6 +534,66 @@ mod tests {
         assert_eq!(unzip(zip, |n| n.starts_with("aws-s3")).unwrap().len(), 1);
         assert!(unzip(b"not a zip", |_| true).is_err());
         assert!(unzip(&zip[..zip.len() / 2], |_| true).is_err());
+    }
+
+    /// One archive of `n` central directory entries that all name one stored entry of
+    /// `data`, declaring `size` for each.
+    fn zip_of_aliases(n: usize, data: &[u8], size: u32) -> Vec<u8> {
+        let name = b"a.json";
+        let mut z = Vec::new();
+        z.extend(b"PK\x03\x04");
+        z.extend([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        z.extend([0; 4]);
+        z.extend((data.len() as u32).to_le_bytes());
+        z.extend((data.len() as u32).to_le_bytes());
+        z.extend((name.len() as u16).to_le_bytes());
+        z.extend([0, 0]);
+        z.extend(name);
+        z.extend(data);
+        let dir = z.len();
+        for _ in 0..n {
+            z.extend(b"PK\x01\x02");
+            z.extend([20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            z.extend([0, 0, 0, 0]);
+            z.extend((data.len() as u32).to_le_bytes());
+            z.extend(size.to_le_bytes());
+            z.extend((name.len() as u16).to_le_bytes());
+            z.extend([0; 12]);
+            z.extend(0u32.to_le_bytes());
+            z.extend(name);
+        }
+        let dir_len = z.len() - dir;
+        z.extend(b"PK\x05\x06");
+        z.extend([0, 0, 0, 0]);
+        z.extend((n as u16).to_le_bytes());
+        z.extend((n as u16).to_le_bytes());
+        z.extend((dir_len as u32).to_le_bytes());
+        z.extend((dir as u32).to_le_bytes());
+        z.extend([0, 0]);
+        z
+    }
+
+    #[test]
+    fn stored_entries_cannot_inflate_past_the_cap() {
+        let data = vec![b'x'; 1 << 20];
+        // Honest sizes pass, so the builder is sound.
+        let ok = zip_of_aliases(2, &data, data.len() as u32);
+        assert_eq!(unzip(&ok, |_| true).unwrap().len(), 2);
+        // Declared sizes of zero hid 300 MB behind a 1 MB entry.
+        let lying = zip_of_aliases(300, &data, 0);
+        assert!(unzip(&lying, |_| true).is_err());
+        // The same entries counted at their declared size alone would also not pass the
+        // cap, so the cap is checked per entry, not once at the end.
+        let big = zip_of_aliases(300, &data, data.len() as u32);
+        assert!(unzip(&big, |_| true).is_err());
+    }
+
+    #[test]
+    fn an_archive_with_too_many_entries_is_refused() {
+        let zip = zip_of_aliases(MAX_ENTRIES + 1, b"{}", 2);
+        let e = unzip(&zip, |_| false).unwrap_err();
+        assert!(e.contains("entries"), "{e}");
+        assert!(unzip(&zip_of_aliases(MAX_ENTRIES, b"{}", 2), |_| false).is_ok());
     }
 
     /// `DescribeType` against a real ESC account, whose Lambda schema lacks

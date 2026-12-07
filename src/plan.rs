@@ -29,7 +29,8 @@ pub struct Plan {
 pub type PlanWarning = crate::report::Warning<PlanWarningCode>;
 
 /// How a mechanism rule moves a resource, and the AWS page it rests on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Mechanism {
     /// The named mechanism.
     pub via: String,
@@ -48,13 +49,15 @@ pub struct Mechanism {
     pub fallback: Option<MechanismFallback>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct MechanismFallback {
     pub via: String,
     pub doc: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PlanWarningCode {
     /// No source Region: partition limits are not applied.
@@ -69,6 +72,9 @@ pub enum PlanWarningCode {
     LayersOnly,
     /// References form a cycle, so the order within it is not decided by them.
     ReferenceCycle,
+    /// A move into AWS GovCloud (US): the guide names data of the input's services that
+    /// can leave the GovCloud Regions.
+    ExportControlled,
 }
 
 fn warning(code: PlanWarningCode, message: String) -> PlanWarning {
@@ -84,7 +90,8 @@ pub struct PlanProvenance {
     pub crosses_partition: Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PlanSummary {
     pub resources: usize,
     /// Waves that have resources.
@@ -98,7 +105,8 @@ pub struct PlanSummary {
     pub data_to_move: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PlanEntry {
     pub logical_id: String,
     pub resource_type: String,
@@ -181,6 +189,28 @@ pub fn build(
             PlanWarningCode::NoSourceRegion,
             "The plan knows no source Region: the input names none the partition data knows, and --from is not set. Pass --from so the plan can apply partition limits.".into(),
         ));
+    }
+    // Into AWS GovCloud (US) from another partition: data that stays outside the
+    // GovCloud Regions matters for export-controlled workloads.
+    if facts.target_partition == "aws-us-gov" && crosses == Some(true) {
+        let pages = report
+            .data_provenance
+            .user_guide
+            .as_ref()
+            .map(|g| g.export_controlled.clone())
+            .unwrap_or_default();
+        if !pages.is_empty() {
+            let names: Vec<String> = pages.iter().map(|(t, _)| t.clone()).collect();
+            warnings.push(PlanWarning::new(
+                PlanWarningCode::ExportControlled,
+                format!(
+                    "The AWS GovCloud (US) User Guide lists data that can leave the GovCloud Regions in normal operation for {}. Keep export-controlled data out of those fields: {}.",
+                    names.join(", "),
+                    pages.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>().join(" ")
+                ),
+                names,
+            ));
+        }
     }
     let (blocked, whole) = blockers(report);
     if !whole.is_empty() {
@@ -327,7 +357,6 @@ pub fn build(
             "The plan names no references between Terraform resources, so their waves follow the layers only.".into(),
         ));
     }
-    mechanisms.retain(|id, _| resources.iter().any(|e| e.rule.as_ref() == Some(id)));
     Plan {
         data_provenance: PlanProvenance {
             source_region,
@@ -524,33 +553,50 @@ fn waves(template: &Template, entries: &mut BTreeMap<String, PlanEntry>) -> BTre
         Some(Layer::Workload) | None => 3,
     };
     /// `None` in the memo marks a resource in progress: reaching it again closes a
-    /// cycle, which contributes nothing to the wave and is recorded.
-    fn wave(
+    /// cycle, which contributes nothing to the wave and is recorded. Depth-first with an
+    /// explicit stack, so a long reference chain cannot overflow the call stack.
+    fn wave<'a>(
         id: &str,
-        deps: &BTreeMap<&str, BTreeSet<String>>,
+        deps: &'a BTreeMap<&str, BTreeSet<String>>,
         start: &dyn Fn(&str) -> usize,
         memo: &mut BTreeMap<String, Option<usize>>,
         cycle: &mut BTreeSet<String>,
     ) -> usize {
-        match memo.get(id) {
-            Some(Some(w)) => return *w,
-            Some(None) => {
-                cycle.insert(id.to_string());
-                return 0;
+        type Next<'a> = std::iter::Flatten<std::option::IntoIter<&'a BTreeSet<String>>>;
+        // Each frame: a resource, its dependencies still to visit, the highest wave so far.
+        let mut stack: Vec<(String, Next<'a>, usize)> = Vec::new();
+        let mut visit = Some(id.to_string());
+        let mut done: Option<usize> = None;
+        loop {
+            if let Some(n) = visit.take() {
+                match memo.get(&n) {
+                    Some(Some(w)) => done = Some(*w),
+                    Some(None) => {
+                        cycle.insert(n);
+                        done = Some(0);
+                    }
+                    None => {
+                        memo.insert(n.clone(), None);
+                        let next = deps.get(n.as_str()).into_iter().flatten();
+                        stack.push((n, next, 0));
+                    }
+                }
             }
-            None => {}
+            let Some(top) = stack.last_mut() else {
+                return done.unwrap_or(0);
+            };
+            if let Some(w) = done.take() {
+                top.2 = top.2.max(w);
+            }
+            if let Some(d) = top.1.next() {
+                visit = Some(d.clone());
+                continue;
+            }
+            let (n, _, after) = stack.pop().expect("a frame is on the stack");
+            let w = start(&n).max(after + 1);
+            memo.insert(n, Some(w));
+            done = Some(w);
         }
-        memo.insert(id.to_string(), None);
-        let after = deps
-            .get(id)
-            .into_iter()
-            .flatten()
-            .map(|d| wave(d, deps, start, memo, cycle))
-            .max()
-            .unwrap_or(0);
-        let w = start(id).max(after + 1);
-        memo.insert(id.to_string(), Some(w));
-        w
     }
     let starts: BTreeMap<String, usize> = entries
         .iter()
@@ -630,10 +676,16 @@ mod tests {
     fn across_partitions_documented_fallbacks_or_unknown() {
         let p = plan(APP, "eusc-de-east-1", Some("eu-central-1"));
         assert_eq!(p.data_provenance.crosses_partition, Some(true));
+        // No AWS page says the export can be copied to another partition.
         let t = by_id(&p, "Table");
-        assert_eq!(t.path, MovePath::Restore, "export and import");
-        assert!(!t.fallback, "the export crosses partitions itself");
-        assert_eq!(t.crosses_partition, Some(true));
+        assert_eq!(t.path, MovePath::Unknown);
+        assert!(
+            t.note
+                .as_deref()
+                .is_some_and(|n| n.contains("is not documented to work")),
+            "{:?}",
+            t.note
+        );
         let k = by_id(&p, "Key");
         assert_eq!(
             (k.path, k.data),
@@ -756,6 +808,27 @@ mod tests {
             text.contains("+ Ready for eu-west-1\n") || text.contains("+ Ready for eu-west-1 "),
             "{text}"
         );
+    }
+
+    #[test]
+    fn moves_into_govcloud_name_export_controlled_data() {
+        let t = reader::parse_text(APP).unwrap();
+        let facts = partition::facts("us-gov-west-1").unwrap();
+        let mut report = crate::report::tests::empty_report("us-gov-west-1");
+        report.data_provenance.user_guide = Some(crate::deviation::GuideProvenance {
+            toc_url: String::new(),
+            pages: 1,
+            stale_rules: Vec::new(),
+            export_controlled: vec![("AWS Lambda".into(), "https://example.com/l".into())],
+        });
+        let code = |from: &str| {
+            build(&report, &t, &facts, Some(from))
+                .warnings
+                .iter()
+                .any(|w| w.code == PlanWarningCode::ExportControlled)
+        };
+        assert!(code("eu-central-1"), "into GovCloud");
+        assert!(!code("us-gov-east-1"), "within GovCloud");
     }
 
     #[test]
@@ -915,6 +988,23 @@ mod tests {
                 .iter()
                 .all(|w| w.code != PlanWarningCode::ReferenceCycle)
         );
+    }
+
+    #[test]
+    fn a_long_reference_chain_does_not_overflow_the_stack() {
+        const N: usize = 30_000;
+        let mut resources = serde_json::Map::new();
+        for i in 0..N {
+            let mut r = serde_json::json!({"Type": "AWS::SQS::Queue"});
+            if i > 0 {
+                r["DependsOn"] = format!("Q{}", i - 1).into();
+            }
+            resources.insert(format!("Q{i}"), r);
+        }
+        let json = serde_json::json!({ "Resources": resources }).to_string();
+        let p = plan(&json, "eu-west-1", Some("eu-central-1"));
+        let first = by_id(&p, "Q0").wave;
+        assert_eq!(by_id(&p, &format!("Q{}", N - 1)).wave, first + N - 1);
     }
 
     #[test]

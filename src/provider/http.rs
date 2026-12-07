@@ -10,18 +10,24 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "knowledge-mcp.global.api.aws",
     "prod.capabilities.builder.aws.com",
     "docs.aws.eu",
+    // The AWS China User Guide, for AWS China targets only.
+    "docs.amazonaws.cn",
     // Terraform provider type maps, for Terraform input only.
     "registry.terraform.io",
     "raw.githubusercontent.com",
 ];
+
+/// The AWS GovCloud (US) User Guide, for GovCloud targets only: one path on a shared
+/// documentation host.
+const GOVCLOUD_GUIDE: &str = "https://docs.aws.amazon.com/govcloud-us/";
 
 /// CloudFormation resource schema bundles, one host per Region:
 /// `schema.cloudformation.<region>.amazonaws.com`, `.amazonaws.com.cn` in China.
 const SCHEMA_HOST_PREFIX: &str = "schema.cloudformation.";
 const SCHEMA_HOST_SUFFIXES: &[&str] = &[".amazonaws.com", ".amazonaws.com.cn"];
 
-/// The largest body read; the biggest schema bundle is about 3 MB.
-const MAX_BODY: usize = 64 << 20;
+/// The largest body read; the biggest response, a schema bundle, is about 3 MB.
+pub const MAX_BODY: usize = 16 << 20;
 
 const RETRIES: u32 = 3;
 /// Waits on HTTP 429 per request, each as long as `Retry-After` says, at most a minute.
@@ -95,13 +101,9 @@ impl Client {
                     if resp.content_length().is_some_and(|n| n > MAX_BODY as u64) {
                         return Err(too_big());
                     }
-                    let body = resp
-                        .bytes()
-                        .map_err(|e| ScanError::DataSource(format!("{url}: {e}")))?;
-                    if body.len() > MAX_BODY {
-                        return Err(too_big());
-                    }
-                    return Ok(body.to_vec());
+                    return read_capped(resp, MAX_BODY)
+                        .map_err(|e| ScanError::DataSource(format!("{url}: {e}")))?
+                        .ok_or_else(too_big);
                 }
                 Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
                     return Err(ScanError::DataSource(format!("{url}: 404 Not Found")));
@@ -140,16 +142,33 @@ impl Client {
     }
 }
 
+/// Reads a body of at most `max` bytes, `None` if it is longer. A chunked body declares
+/// no length, so the cap applies while reading; the bytes are not copied again.
+pub fn read_capped(body: impl std::io::Read, max: usize) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    body.take(max as u64 + 1).read_to_end(&mut buf)?;
+    Ok((buf.len() <= max).then_some(buf))
+}
+
 fn check_allowed(url: &str) -> Result<()> {
     let host = url
         .strip_prefix("https://")
         .and_then(|rest| rest.split('/').next())
         .ok_or_else(|| ScanError::DataSource(format!("not an https URL: {url}")))?;
-    if ALLOWED_HOSTS.contains(&host) || is_schema_host(host) {
+    if ALLOWED_HOSTS.contains(&host) || is_schema_host(host) || in_govcloud_guide(url) {
         Ok(())
     } else {
         Err(ScanError::DataSource(format!("host not allowed: {host}")))
     }
+}
+
+/// The URL stays in the GovCloud guide after `..` and percent-encoded dots are resolved
+/// the way the HTTP client will resolve them, not as the text reads.
+fn in_govcloud_guide(url: &str) -> bool {
+    url.starts_with(GOVCLOUD_GUIDE)
+        && !url.contains(['\\', '%'])
+        && reqwest::Url::parse(url).is_ok_and(|u| u.as_str().starts_with(GOVCLOUD_GUIDE))
 }
 
 /// `schema.cloudformation.<region>.amazonaws.com[.cn]` with a Region-shaped label.
@@ -175,6 +194,11 @@ mod tests {
     fn rejects_hosts_outside_the_allowlist() {
         assert!(check_allowed("https://docs.aws.eu/esc/latest/userguide/").is_ok());
         assert!(check_allowed("https://example.com/x").is_err());
+        assert!(check_allowed("https://docs.amazonaws.cn/en_us/aws/latest/userguide/").is_ok());
+        assert!(
+            check_allowed("https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/x").is_ok()
+        );
+        assert!(check_allowed("https://docs.aws.amazon.com/lambda/latest/dg/x").is_err());
         assert!(check_allowed("http://docs.aws.eu/x").is_err());
         assert!(check_allowed("https://docs.aws.eu.evil.test/x").is_err());
         let ok = "https://schema.cloudformation.eu-west-1.amazonaws.com/CloudformationSchema.zip";
@@ -190,5 +214,28 @@ mod tests {
         ] {
             assert!(check_allowed(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_govcloud_path_cannot_be_left_with_dots() {
+        let ok = "https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/lambda.html";
+        assert!(check_allowed(ok).is_ok());
+        for bad in [
+            "https://docs.aws.amazon.com/govcloud-us/../lambda/latest/dg/welcome.html",
+            "https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/../../../lambda/latest/dg/welcome.html",
+            "https://docs.aws.amazon.com/govcloud-us/%2e%2e/lambda/latest/dg/welcome.html",
+            "https://docs.aws.amazon.com/govcloud-us/..%2flambda/x.html",
+            "https://docs.aws.amazon.com/govcloud-us/..\\lambda/x.html",
+        ] {
+            assert!(check_allowed(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_body_is_read_up_to_the_cap_and_no_further() {
+        assert_eq!(read_capped(&b"abc"[..], 3).unwrap(), Some(b"abc".to_vec()));
+        assert_eq!(read_capped(&b"abcd"[..], 3).unwrap(), None);
+        // A body with no end stops at the cap instead of filling memory.
+        assert_eq!(read_capped(std::io::repeat(b'x'), 1000).unwrap(), None);
     }
 }

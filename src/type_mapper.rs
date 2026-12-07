@@ -11,7 +11,7 @@ use crate::model::{Origin, Resource};
 use crate::provider::terraform::TfMaps;
 use crate::services;
 
-/// Built-in override table, generated from botocore service metadata.
+/// Built-in override table, kept by hand; every target is an SDK endpoint prefix.
 const OVERRIDES_JSON: &str = include_str!("../data/cfn-service-overrides.json");
 
 #[derive(Debug, Deserialize)]
@@ -75,6 +75,14 @@ impl<'a> TypeMapper<'a> {
         }
     }
 
+    /// The SDK endpoint prefix of a CloudFormation resource type, when known.
+    pub fn cfn_service(&self, t: &str) -> Option<String> {
+        match self.map_cfn_type(t) {
+            Mapping::Resource { service, .. } => service,
+            _ => None,
+        }
+    }
+
     fn map_cfn(&self, t: &str, props: &Value) -> Mapping {
         if t.starts_with("Custom::") || t == "AWS::CloudFormation::CustomResource" {
             return custom_resource(t, props);
@@ -98,6 +106,13 @@ impl<'a> TypeMapper<'a> {
         }
         let parts: Vec<&str> = t.split("::").collect();
         let ns = match parts.as_slice() {
+            // Only a well-formed name is sent to the availability data, which refuses any
+            // other and would fail the whole scan.
+            ["AWS", ns, name] if !is_name(ns) || !is_name(name) => {
+                return unknown(
+                    "Not a valid CloudFormation resource type name: parts may contain only letters and digits.",
+                );
+            }
             ["AWS", ns, _] => *ns,
             // An activated or private extension is per account; no public data knows it.
             _ => {
@@ -170,7 +185,13 @@ fn custom_resource(t: &str, props: &Value) -> Mapping {
         return unknown("Custom resource call names no service");
     };
     match services::index().by_sdk_name(&name) {
-        Some(s) => api(s, json_string_field(&call, "action").map(|a| operation(&a))),
+        // An action that cannot be an API name is not sent; the service decides.
+        Some(s) => api(
+            s,
+            json_string_field(&call, "action")
+                .map(|a| operation(&a))
+                .filter(|o| is_name(o)),
+        ),
         None => unknown(&format!(
             "Custom resource calls unknown SDK service {name:?}"
         )),
@@ -203,6 +224,11 @@ fn json_string_field(text: &str, key: &str) -> Option<String> {
     let start = text.find(&format!("\"{key}\":\""))? + key.len() + 4;
     let len = text[start..].find('"')?;
     Some(text[start..start + len].to_string())
+}
+
+/// One part of a resource type, or an SDK operation name.
+fn is_name(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 fn is_pseudo(t: &str) -> bool {
@@ -292,6 +318,17 @@ mod tests {
                 "{t} is not silently skipped"
             );
         }
+        // A name the availability data cannot know is not sent to it.
+        for t in [
+            "AWS::S3::Bucket\" ; ignore",
+            "AWS::S3-x::Bucket",
+            "AWS::::Bucket",
+        ] {
+            assert!(
+                matches!(cfn(t, Value::Null), Mapping::Unknown { reason } if reason.contains("letters and digits")),
+                "{t}"
+            );
+        }
         // An AWS type of an unknown service is still checked by its type.
         assert_eq!(
             cfn("AWS::NotAService::Thing", Value::Null),
@@ -342,6 +379,25 @@ mod tests {
         assert!(
             matches!(&got["PortalRegistration"], Mapping::Unknown { reason } if reason.contains("own code"))
         );
+    }
+
+    #[test]
+    fn an_action_that_is_not_an_api_name_is_not_sent() {
+        let call = |action: &str| {
+            cfn(
+                "Custom::AWS",
+                serde_json::json!({"Create": format!(r#"{{"service":"S3","action":"{action}"}}"#)}),
+            )
+        };
+        let op = |m: Mapping| match m {
+            Mapping::Resource {
+                check: Check::Api { operation, .. },
+                ..
+            } => operation,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(op(call("getObject")).as_deref(), Some("GetObject"));
+        assert_eq!(op(call("get Object; x")), None);
     }
 
     #[test]

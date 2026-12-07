@@ -83,7 +83,13 @@ impl Walk {
     }
 
     fn assembly(&mut self, dir: &Path, depth: usize) -> Result<()> {
-        let manifest = read_manifest(dir)?;
+        // A nested assembly's manifest is a path the outer manifest chose, so it is
+        // held to the root like every other path.
+        let manifest = if depth == 0 {
+            read_manifest(dir)?
+        } else {
+            parse_manifest(&self.enter(dir, MANIFEST, depth)?)?
+        };
         for (id, a) in stacks(&manifest) {
             let file = a["properties"]["templateFile"]
                 .as_str()
@@ -109,8 +115,7 @@ impl Walk {
         depth: usize,
     ) -> Result<()> {
         let path = self.enter(dir, file, depth)?;
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| ScanError::Input(format!("{}: {e}", path.display())))?;
+        let text = super::read_bounded(&path, super::MAX_INPUT_BYTES)?;
         let doc: Value = serde_json::from_str(&text)
             .map_err(|e| ScanError::Input(format!("{}: {e}", path.display())))?;
         let parsed = super::from_value(&doc, env.clone())?;
@@ -153,9 +158,19 @@ impl Walk {
 
 fn read_manifest(dir: &Path) -> Result<Value> {
     let path = dir.join(MANIFEST);
-    let text = std::fs::read_to_string(&path).map_err(|e| {
-        ScanError::Input(format!("{}: not a CDK cloud assembly ({e})", dir.display()))
-    })?;
+    if let Err(e) = std::fs::metadata(&path) {
+        return Err(ScanError::Input(format!(
+            "{}: not a CDK cloud assembly ({e})",
+            dir.display()
+        )));
+    }
+    parse_manifest(&path)
+}
+
+/// A manifest is kilobytes; anything that is not a regular file of sane size is refused,
+/// since one sits next to every template scanned.
+fn parse_manifest(path: &Path) -> Result<Value> {
+    let text = super::read_bounded(path, super::MAX_CANDIDATE_BYTES)?;
     serde_json::from_str(&text).map_err(|e| ScanError::Input(format!("{}: {e}", path.display())))
 }
 
@@ -263,6 +278,32 @@ mod tests {
         let dir = assembly("escape", &manifest, &[]);
         let err = read_assembly(&dir).unwrap_err();
         assert_eq!(err.exit_code(), 1);
+        assert!(err.to_string().contains("outside"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_nested_manifest_outside_the_assembly_is_rejected() {
+        let outside = scratch("nested-escape").join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join(MANIFEST), ONE_STACK).unwrap();
+        std::fs::write(
+            outside.join("S.template.json"),
+            r#"{"Resources":{"R":{"Type":"AWS::S3::Bucket"}}}"#,
+        )
+        .unwrap();
+        let dir = assembly(
+            "nested-escape",
+            r#"{"artifacts":{"St":{"type":"cdk:cloud-assembly","properties":{"directoryName":"sub"}}}}"#,
+            &[],
+        );
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::os::unix::fs::symlink(
+            "../../outside/manifest.json",
+            dir.join("sub").join(MANIFEST),
+        )
+        .unwrap();
+        let err = read_assembly(&dir).unwrap_err();
         assert!(err.to_string().contains("outside"), "{err}");
     }
 

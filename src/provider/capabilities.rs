@@ -120,7 +120,7 @@ fn products_of(items: &[Item], regions: &[&str]) -> Result<BTreeMap<String, Prod
             let find = |l: &[Named]| {
                 l.iter()
                     .find(|n| n.name == region)
-                    .map(|n| n.planned_date.clone())
+                    .map(|n| n.planned_date.as_deref().and_then(super::knowledge::launch))
             };
             if find(&item.available).is_some() {
                 Some((State::Available, None))
@@ -219,19 +219,23 @@ fn items(client: &Client, regions: &[&str]) -> Result<Vec<Item>> {
 fn items_at(client: &Client, route: &str, regions: &[&str]) -> Result<Vec<Item>> {
     let mut out = Vec::new();
     let mut token: Option<String> = None;
-    for _ in 0..MAX_PAGES {
+    let mut pages = super::Pages::new(MAX_PAGES);
+    loop {
         let body = client.get_text(&page_url(route, regions, token.as_deref()))?;
         let page: Page = serde_json::from_str(&body)
             .map_err(|e| ScanError::DataSource(format!("{URL}{route}: {e}")))?;
         token = page.next_token.filter(|t| !t.is_empty());
         out.extend(page.items);
-        if token.is_none() {
-            return Ok(out);
+        match token.as_deref() {
+            None => return Ok(out),
+            Some(t) if !pages.follow(t) => {
+                return Err(ScanError::DataSource(format!(
+                    "{URL}{route}: more than {MAX_PAGES} pages, or a page token repeats"
+                )));
+            }
+            Some(_) => {}
         }
     }
-    Err(ScanError::DataSource(format!(
-        "{URL}{route}: more than {MAX_PAGES} pages"
-    )))
 }
 
 /// Several Regions are repeated `regions` parameters; a comma list matches none.
@@ -373,6 +377,10 @@ mod tests {
         let mut planned = item("x", "FEATURE", Some("p0"), &[], &[]);
         planned.name = " Edge ".into();
         planned.planned = vec![named("a", Some("2027 Q1"))];
+        // A date that is not a quarter is not kept, whatever it holds.
+        let mut odd = item("o", "FEATURE", Some("p0"), &[], &[]);
+        odd.name = "Odd".into();
+        odd.planned = vec![named("a", Some("2027 Q1\u{1b}]0;x\u{7}"))];
         // One feature under two services, with different states.
         let mut dup1 = item("d1", "FEATURE", Some("p1"), &[], &["a"]);
         dup1.name = "Dup".into();
@@ -388,10 +396,11 @@ mod tests {
         same1.name = "Same".into();
         let mut same2 = item("e2", "FEATURE", Some("p2"), &["a"], &[]);
         same2.name = "Same".into();
-        items.extend([planned, dup1, dup2, feat, svc, same1, same2]);
+        items.extend([planned, odd, dup1, dup2, feat, svc, same1, same2]);
         let out = &products_of(&items, &["a"]).unwrap()["a"];
         let p = &out.products;
         assert_eq!(p["Edge"], (State::Planned, Some("2027 Q1".to_string())));
+        assert_eq!(p["Odd"], (State::Planned, None));
         assert_eq!(p["Dup"], (State::Available, None), "the most available");
         assert_eq!(p["P1: Dup"], (State::NotAvailable, None));
         assert_eq!(p["P2: Dup"], (State::Available, None));

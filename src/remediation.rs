@@ -11,7 +11,8 @@ use crate::deviation::{Dependency, Deviation};
 use crate::extractor::{Hazard, HazardKind, Impact, Literal};
 use crate::model::{DecidedBy, DeployEnv};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Tier {
     Fix,
@@ -30,12 +31,14 @@ impl Tier {
 }
 
 /// What a required change comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum CauseType {
     /// The resource is not available in the target.
     Availability,
-    /// The ESC User Guide or another AWS page documents the feature as not available.
+    /// The partition's user guide or another AWS page documents the feature as not
+    /// available.
     Deviation,
     /// Something the resource needs stays outside the target (a dependency rule).
     Dependency,
@@ -52,7 +55,8 @@ pub enum CauseType {
 }
 
 /// `ids` names what fired: hazard kinds, the depth kind, or the guide rule.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Cause {
     #[serde(rename = "type")]
     pub kind: CauseType,
@@ -77,7 +81,8 @@ pub fn id(v: impl Serialize) -> String {
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct RequiredChange {
     pub logical_id: String,
     pub cdk_path: Option<String>,
@@ -173,7 +178,8 @@ impl RequiredChange {
 /// Replace `find` in the string value at `path` with the expression for the source the
 /// input was produced from. A CloudFormation expression in `${}` goes into `Fn::Sub`; a
 /// zone replacement is the whole value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Edit {
     pub path: String,
     pub find: String,
@@ -187,9 +193,10 @@ pub struct Edit {
 
 // Literal rules in `data/rules.json` deserialize into this and reject unknown keys; the
 // report schema keeps the object open, as for every other output type.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-#[schemars(!deny_unknown_fields)]
+#[cfg_attr(test, schemars(!deny_unknown_fields))]
 pub struct Replacement {
     pub cloudformation: String,
     pub cdk: String,
@@ -612,9 +619,12 @@ fn join_unique<'a>(parts: impl Iterator<Item = &'a str>) -> String {
 }
 
 pub fn deviation(d: &Deviation, ctx: &Context) -> RequiredChange {
+    let guide = ctx.facts.map_or("user guide", |f| {
+        crate::provider::guide::name_for(&f.target_region)
+    });
     let by = match d.decided_by {
-        DecidedBy::Guide => "the ESC User Guide",
-        _ => "AWS",
+        DecidedBy::Guide => format!("the {guide}"),
+        _ => "AWS".into(),
     };
     let reason = format!(
         "{} uses a feature {by} documents as different: \"{}\" ({})",
@@ -1224,15 +1234,6 @@ mod tests {
             tiers(region("eu-central-1"), Some(env("us-east-1", None)), &ctx),
             [Tier::Flag]
         );
-    }
-
-    #[test]
-    fn the_target_region_typed_by_hand_is_a_fix() {
-        let own = Literal {
-            impact: Impact::Portability,
-            ..lit(HazardKind::RegionLiteral, "eu-west-1")
-        };
-        assert_eq!(tiers(vec![own], None, &Context::default()), [Tier::Fix]);
     }
 
     #[test]

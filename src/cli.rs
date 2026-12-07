@@ -140,7 +140,7 @@ struct ScanArgs {
     #[arg(long)]
     out: Option<PathBuf>,
     /// Report every resource, not only those that need action or verification, and
-    /// every difference the ESC User Guide documents for the services in the input.
+    /// every difference the partition's user guide documents for the services in the input.
     #[arg(long)]
     all: bool,
     /// Indent the JSON report for reading; it is compact by default.
@@ -213,9 +213,19 @@ pub fn run() -> i32 {
         Command::Compare(args) => run_compare(args),
     };
     result.unwrap_or_else(|e| {
-        eprintln!("error: {e}");
+        eprintln!("error: {}", printable(&e.to_string()));
         e.exit_code()
     })
+}
+
+/// An error message for the terminal. Messages quote the input and remote replies, so
+/// control characters are replaced like everywhere else on stderr; line breaks stay.
+fn printable(message: &str) -> String {
+    message
+        .split('\n')
+        .map(crate::report::clean)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// `--from` and `--to` name known Regions, and not the same one.
@@ -266,7 +276,7 @@ fn run_scan(args: &ScanArgs) -> Result<i32> {
 fn write_json(out: Option<&std::path::Path>, json: &str) -> Result<tui::Destination> {
     Ok(match out {
         Some(p) => {
-            std::fs::write(p, json)
+            replace_file(p, json)
                 .map_err(|e| ScanError::Input(format!("cannot write {}: {e}", p.display())))?;
             tui::Destination::File(p.display().to_string())
         }
@@ -276,6 +286,140 @@ fn write_json(out: Option<&std::path::Path>, json: &str) -> Result<tui::Destinat
         }
         None => tui::Destination::Nowhere,
     })
+}
+
+/// Writes `p` through a new file in the same directory, renamed over it. The rename
+/// replaces a symlink at `p` instead of writing through it, so a planted link cannot
+/// point the report at another file, and readers never see a partial report. An
+/// existing file keeps its permissions.
+fn replace_file(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    // This process's own stdout or stderr (`--out /dev/stdout > file`) is written
+    // through its handle: reopening the path would truncate a file opened with `>>`.
+    // So `--out f >> f` appends, as the redirection asks.
+    // A terminal, pipe or `/dev/null` is written to as before. A rename would replace
+    // the link or device with a regular file.
+    if let Ok(m) = std::fs::metadata(p) {
+        if let Some(s) = std_stream(&m) {
+            return s.write(contents);
+        }
+        if is_stream(&m) {
+            return std::fs::write(p, contents);
+        }
+    }
+    // An existing regular file that is not a link may still be rewritten in place when
+    // its directory takes no new file (read-only directory, bind mount).
+    let plain = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
+    replace_via_rename(p, contents).or_else(|e| {
+        if plain {
+            std::fs::write(p, contents)
+        } else {
+            Err(e)
+        }
+    })
+}
+
+#[cfg(unix)]
+fn is_stream(m: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    m.file_type().is_char_device() || m.file_type().is_fifo()
+}
+
+#[cfg(not(unix))]
+fn is_stream(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StdStream {
+    Out,
+    Err,
+}
+
+impl StdStream {
+    fn write(&self, contents: &str) -> std::io::Result<()> {
+        use std::io::Write;
+        match self {
+            Self::Out => {
+                let mut o = std::io::stdout().lock();
+                o.write_all(contents.as_bytes())?;
+                o.flush()
+            }
+            Self::Err => std::io::stderr().lock().write_all(contents.as_bytes()),
+        }
+    }
+}
+
+/// The standard stream that is the file `m` describes, if any.
+#[cfg(unix)]
+fn std_stream(m: &std::fs::Metadata) -> Option<StdStream> {
+    use std::os::fd::{AsFd, BorrowedFd};
+    let is = |fd: BorrowedFd<'_>| {
+        fd.try_clone_to_owned()
+            .and_then(|fd| std::fs::File::from(fd).metadata())
+            .is_ok_and(|s| same_file(&s, m))
+    };
+    if is(std::io::stdout().as_fd()) {
+        Some(StdStream::Out)
+    } else if is(std::io::stderr().as_fd()) {
+        Some(StdStream::Err)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(unix))]
+fn std_stream(_: &std::fs::Metadata) -> Option<StdStream> {
+    None
+}
+
+#[cfg(unix)]
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+fn replace_via_rename(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = match p.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => std::path::Path::new("."),
+    };
+    let name = p
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("not a file name"))?;
+    let existing = std::fs::symlink_metadata(p)
+        .ok()
+        .filter(std::fs::Metadata::is_file);
+    let mut attempt = 0u32;
+    let (tmp, mut file) = loop {
+        let mut tmp_name = std::ffi::OsString::from(".");
+        tmp_name.push(name);
+        tmp_name.push(format!(".{}.{attempt}.tmp", std::process::id()));
+        let tmp = dir.join(tmp_name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 100 => {
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let written = file
+        .write_all(contents.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| match &existing {
+            Some(m) => std::fs::set_permissions(&tmp, m.permissions()),
+            None => Ok(()),
+        })
+        .and_then(|()| std::fs::rename(&tmp, p));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// The scan: the full report, the input and the target's partition facts.
@@ -333,6 +477,25 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
             .collect(),
         config: depth::needs_config(&depth),
     };
+    // The guide pages of the input's services and types, and the pages its rules quote.
+    let want = {
+        let mapper = crate::type_mapper::TypeMapper::new(tf.as_ref());
+        crate::provider::guide::Want {
+            prefixes: template
+                .resources
+                .values()
+                .filter_map(|r| match mapper.map(r) {
+                    crate::type_mapper::Mapping::Resource { service, .. } => service,
+                    _ => None,
+                })
+                .collect(),
+            types: template
+                .resources
+                .values()
+                .flat_map(|r| [r.deployed_type().to_string(), r.resource_type.clone()])
+                .collect(),
+        }
+    };
     let schema_types = schema::types(&template, tf.as_ref());
     // Without live mode the target's schemas come from its public bundle, if it has one;
     // the China availability fetch downloads it anyway.
@@ -346,7 +509,14 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                 .map(|url| schema::fetch_bundle(&client, url, &schema_types, false))
                 .transpose()
         });
-        let data = provider::fetch_public(&client, region, partition, tf, listed.then_some(&needs));
+        let data = provider::fetch_public(
+            &client,
+            region,
+            partition,
+            tf,
+            listed.then_some(&needs),
+            Some(&want),
+        );
         (
             data,
             bundle.join().expect("schema bundle fetch does not panic"),
@@ -728,7 +898,14 @@ fn compare(args: &CompareArgs) -> Result<crate::compare::Comparison> {
         regions.push(&args.to);
     }
     let to_bundle = scope.to_schemas == Some(schema::SchemaSource::Bundle);
-    let (avail, from_china, to_china, from_zip, to_zip) = std::thread::scope(|s| {
+    let (avail, from_china, to_china, from_zip, to_zip, cn_guide) = std::thread::scope(|s| {
+        let cg = s.spawn(|| {
+            (from_cn || to_cn)
+                .then(|| {
+                    crate::provider::guide::fetch(&client, &crate::provider::guide::CHINA, None)
+                })
+                .transpose()
+        });
         let fc = s.spawn(|| {
             from_cn
                 .then(|| china::fetch(&client, &from_facts, None))
@@ -763,20 +940,29 @@ fn compare(args: &CompareArgs) -> Result<crate::compare::Comparison> {
             tc.join().expect(join),
             fz.join().expect(join),
             tz.join().expect(join),
+            cg.join().expect(join),
         )
     });
-    let (avail, from_china, to_china) = (avail?, from_china?, to_china?);
+    let (avail, from_china, to_china, cn_guide) = (avail?, from_china?, to_china?, cn_guide?);
     let (from_zip, to_zip) = (from_zip?, to_zip?);
     let cfn_url = avail.as_ref().map(|a| a.cfn_url.to_string());
     let products_url = avail.as_ref().map(|a| a.products_url.to_string());
     let mut fetched = avail.map(|a| a.regions).unwrap_or_default();
+    // A China Region's registered types narrowed by the AWS China User Guide, as in scan.
+    let china_side = |c: &china::China, region: &str| {
+        let mut k = c.knowledge.clone();
+        if let (Some(g), Some(name)) = (&cn_guide, partition::region_name(region)) {
+            provider::narrow_to_guide(&mut k, g, &name, &c.offered);
+        }
+        k
+    };
     let to = match &to_china {
-        Some(c) => c.knowledge.clone(),
+        Some(c) => china_side(c, &args.to),
         None if !to_cn && to_products => fetched.pop().unwrap_or_default(),
         None => knowledge::Knowledge::default(),
     };
     let from = match &from_china {
-        Some(c) => c.knowledge.clone(),
+        Some(c) => china_side(c, &args.from),
         None => fetched.pop().unwrap_or_default(),
     };
     let fetched_at = report::now_utc();
@@ -881,6 +1067,125 @@ fn gate(region: &str, listed: bool, live_mode: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_quoting_the_input_print_no_control_characters() {
+        let e = reader::parse_text(r#"{"Resources":{"Ev\u001b]0;TITLE\u0007il":{}}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains('\u{1b}'), "the message quotes the id");
+        let shown = printable(&format!("{e}\nnext line"));
+        assert!(
+            !shown.chars().any(|c| c.is_control() && c != '\n'),
+            "{shown:?}"
+        );
+        assert!(shown.ends_with("\nnext line"), "{shown:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn out_replaces_a_symlink_instead_of_writing_through_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-scratch/out");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        let link = dir.join("report.json");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        write_json(Some(&link), "{}").unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "{}");
+        // An existing report keeps its mode.
+        std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_json(Some(&link), "[]").unwrap();
+        let meta = std::fs::metadata(&link).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            2,
+            "no temp file left"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+        // A device is written to, not replaced.
+        write_json(Some(std::path::Path::new("/dev/null")), "{}").unwrap();
+        assert!(!std::fs::symlink_metadata("/dev/null").unwrap().is_file());
+    }
+
+    /// `--out /dev/stdout > file` reaches the file through a link; it is recognised by
+    /// the file it points at, while a link to any other file is still replaced.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_the_same_file_is_recognised() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-scratch/same");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::write(&a, "").unwrap();
+        std::fs::write(&b, "").unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&a, &link).unwrap();
+        let via_link = std::fs::metadata(&link).unwrap();
+        assert!(same_file(&via_link, &std::fs::metadata(&a).unwrap()));
+        assert!(!same_file(&via_link, &std::fs::metadata(&b).unwrap()));
+        assert_eq!(std_stream(&via_link), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A pipe is written to, not replaced.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pipe_is_written_through() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        let (mut r, w) = std::io::pipe().unwrap();
+        let path = std::path::PathBuf::from(format!("/proc/self/fd/{}", w.as_raw_fd()));
+        assert!(is_stream(&std::fs::metadata(&path).unwrap()));
+        replace_file(&path, "{\"a\":1}").unwrap();
+        drop(w);
+        let mut got = String::new();
+        r.read_to_string(&mut got).unwrap();
+        assert_eq!(got, "{\"a\":1}");
+    }
+
+    /// `/proc/self/fd/1` and `/proc/self/fd/2` are this process's stdout and stderr.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_own_standard_streams_are_recognised() {
+        let m = |p: &str| std::fs::metadata(p).unwrap();
+        assert_eq!(std_stream(&m("/proc/self/fd/1")), Some(StdStream::Out));
+        // Under the test harness both may be the same terminal or pipe.
+        assert!(std_stream(&m("/proc/self/fd/2")).is_some());
+    }
+
+    /// An existing report in a directory that takes no new file is rewritten in place;
+    /// a link there is refused, never written through.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_directory_keeps_its_report_writable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/test-scratch/ro");
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let report = dir.join("report.json");
+        std::fs::write(&report, "old").unwrap();
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        let link = dir.join("link.json");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Root ignores the mode; the case cannot be shown then.
+        if std::fs::write(dir.join("probe"), "").is_err() {
+            write_json(Some(&report), "{}").unwrap();
+            assert_eq!(std::fs::read_to_string(&report).unwrap(), "{}");
+            assert!(write_json(Some(&link), "{}").is_err());
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn fail_on_reads_its_outcome_category() {
