@@ -174,6 +174,16 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
             }
             "values"
         };
+        // A resource's own `Description` property is free text for readers: an example
+        // Region or host in it is no deployment value. A key of that name deeper in, such
+        // as an environment variable or a tag, is user data and stays scanned.
+        if r.origin == Origin::Cfn
+            && r.resource_type != OUTPUT_TYPE
+            && let Some(m) = props.as_object_mut()
+            && m.get("Description").is_some_and(Value::is_string)
+        {
+            m.remove("Description");
+        }
         // The resource's own environment first, then the input's other environments:
         // a CDK pipeline or a multi-region plan writes in the environments it deploys to.
         let envs: Vec<&DeployEnv> = r
@@ -451,11 +461,6 @@ fn walk(v: &Value, path: &str, f: &mut dyn FnMut(&str, &str)) {
         }
         Value::Object(m) => {
             for (k, x) in m {
-                // A CloudFormation `Description` is free text for readers: an example
-                // Region or host in it is no deployment value.
-                if k == "Description" && x.is_string() {
-                    continue;
-                }
                 walk(x, &format!("{path}.{k}"), f);
             }
         }
@@ -482,9 +487,19 @@ fn scan_literal(s: &str, facts: &PartitionFacts) -> Vec<(HazardKind, String)> {
             found.push((HazardKind::ArnPartition, needle));
         }
     }
+    let rules = crate::rules::literals(s, facts);
     match principal_suffix(s, facts) {
         // `<service>.amazonaws.com` is the documented service principal, also regional.
-        Some((SERVICE_PRINCIPAL_SUFFIX, _)) => {}
+        // A host a literal rule names, such as `b.s3-eu-west-1.amazonaws.com`, is an
+        // endpoint: its suffix is a hazard too, as it is once the rule's fix is applied.
+        Some((SERVICE_PRINCIPAL_SUFFIX, _)) => {
+            if !rules.is_empty() {
+                found.push((
+                    suffix_kind(SERVICE_PRINCIPAL_SUFFIX, facts),
+                    SERVICE_PRINCIPAL_SUFFIX.to_string(),
+                ));
+            }
+        }
         Some((suffix, false)) if facts.is_target_suffix(suffix) => {}
         Some((suffix, false)) => found.push((HazardKind::ServicePrincipal, suffix.to_string())),
         // A bare host with a Region label, such as an SQS endpoint.
@@ -498,7 +513,7 @@ fn scan_literal(s: &str, facts: &PartitionFacts) -> Vec<(HazardKind, String)> {
         }
     }
     // A literal rule's match replaces its Region too, so the Region is not reported twice.
-    let rule_spans: Vec<std::ops::Range<usize>> = crate::rules::literals(s, facts)
+    let rule_spans: Vec<std::ops::Range<usize>> = rules
         .into_iter()
         .map(|(_, lit, _, span)| {
             found.push((HazardKind::LegacyEndpoint, lit.to_string()));
@@ -975,6 +990,46 @@ pub(crate) mod tests {
             found.iter().any(|(_, v, _)| v == "us-west-2"),
             "other properties are still scanned: {found:?}"
         );
+    }
+
+    /// A host a literal rule names is an endpoint, so its suffix is reported with the rule's
+    /// literal, as a rescan reports it once the rule's fix is applied.
+    #[test]
+    fn a_legacy_endpoint_host_also_reports_its_suffix() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let kinds = |host: &str| -> Vec<HazardKind> {
+            let json = format!(
+                r#"{{"Resources":{{"R":{{"Type":"AWS::X::Y","Properties":{{"Q":"{host}"}}}}}}}}"#
+            );
+            lits(&json, &f).into_iter().map(|(k, ..)| k).collect()
+        };
+        let legacy = kinds("b.s3-eu-central-1.amazonaws.com");
+        assert!(legacy.contains(&HazardKind::LegacyEndpoint), "{legacy:?}");
+        assert!(legacy.contains(&HazardKind::DnsSuffix), "{legacy:?}");
+        assert!(!kinds("s3.amazonaws.com").contains(&HazardKind::DnsSuffix));
+    }
+
+    /// A SAM Globals section sets the functions' own Description.
+    #[test]
+    fn a_globals_description_is_no_hazard() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let yaml = "Transform: AWS::Serverless-2016-10-31\nGlobals:\n  Function:\n    Description: deployed to us-east-1 only\n    Timeout: 3\nResources:\n  F:\n    Type: AWS::Serverless::Function\n    Properties:\n      Runtime: nodejs22.x\n      Handler: i.h\n      CodeUri: src/\n";
+        let found = lits(yaml, &f);
+        assert!(found.iter().all(|(_, v, _)| v != "us-east-1"), "{found:?}");
+    }
+
+    #[test]
+    fn a_nested_key_named_description_is_still_scanned() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let json = r#"{"Resources":{"R":{"Type":"AWS::Lambda::Function","Properties":{
+            "Description":"runs in us-east-1",
+            "Environment":{"Variables":{"Description":"us-west-2"}},
+            "Tags":[{"Key":"Description","Value":"ap-south-1"}]}}}}"#;
+        let found = lits(json, &f);
+        let has = |r: &str| found.iter().any(|(_, v, _)| v == r);
+        assert!(!has("us-east-1"), "{found:?}");
+        assert!(has("us-west-2"), "environment variable: {found:?}");
+        assert!(has("ap-south-1"), "tag value: {found:?}");
     }
 
     #[test]

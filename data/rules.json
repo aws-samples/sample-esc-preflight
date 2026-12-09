@@ -21,68 +21,6 @@
       ]
     },
     {
-      "id": "apigateway-http-api",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-eusc"
-        ]
-      },
-      "source": {
-        "guide": {
-          "page": "apigateway",
-          "text": "HTTP API is not available"
-        }
-      },
-      "feature": "HTTP API",
-      "types": [
-        "AWS::ApiGatewayV2::Api",
-        "aws_apigatewayv2_api",
-        "awscc_apigatewayv2_api"
-      ],
-      "when": [
-        {
-          "path": "ProtocolType",
-          "equals": "HTTP"
-        },
-        {
-          "path": "protocol_type",
-          "equals": "HTTP"
-        }
-      ]
-    },
-    {
-      "id": "apigateway-websocket-api",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-eusc"
-        ]
-      },
-      "source": {
-        "guide": {
-          "page": "apigateway",
-          "text": "WebSockets API is not available"
-        }
-      },
-      "feature": "WebSockets API",
-      "types": [
-        "AWS::ApiGatewayV2::Api",
-        "aws_apigatewayv2_api",
-        "awscc_apigatewayv2_api"
-      ],
-      "when": [
-        {
-          "path": "ProtocolType",
-          "equals": "WEBSOCKET"
-        },
-        {
-          "path": "protocol_type",
-          "equals": "WEBSOCKET"
-        }
-      ]
-    },
-    {
       "id": "eks-fargate",
       "kind": "deviation",
       "scope": {
@@ -4993,15 +4931,27 @@
       "when": [
         {
           "path": "Code.S3Bucket",
-          "contains": "solutions-"
+          "prefix": "solutions-"
+        },
+        {
+          "path": "Code.S3Bucket",
+          "contains": "\"solutions-"
         },
         {
           "path": "Content.S3Bucket",
-          "contains": "solutions-"
+          "prefix": "solutions-"
+        },
+        {
+          "path": "Content.S3Bucket",
+          "contains": "\"solutions-"
         },
         {
           "path": "s3_bucket",
-          "contains": "solutions-"
+          "prefix": "solutions-"
+        },
+        {
+          "path": "s3_bucket",
+          "contains": "\"solutions-"
         }
       ],
       "remediation": {
@@ -15239,7 +15189,7 @@
           "page": "govcloud-appas",
           "text": "not currently supported for Application Auto Scaling in the AWS GovCloud (US-West) Region",
           "also": [
-            "Spot Fleet requests"
+            "Custom resources"
           ]
         }
       },
@@ -15250,19 +15200,11 @@
       "when": [
         {
           "path": "ServiceNamespace",
-          "one_of": [
-            "neptune",
-            "ec2",
-            "custom-resource"
-          ]
+          "equals": "custom-resource"
         },
         {
           "path": "service_namespace",
-          "one_of": [
-            "neptune",
-            "ec2",
-            "custom-resource"
-          ]
+          "equals": "custom-resource"
         }
       ]
     },
@@ -15280,7 +15222,8 @@
           "page": "govcloud-appas",
           "text": "not currently supported for Application Auto Scaling in the AWS GovCloud (US-East) Region",
           "also": [
-            "Spot Fleet requests"
+            "SageMaker AI endpoint variants",
+            "Custom resources"
           ]
         }
       },
@@ -15291,12 +15234,7 @@
       "when": [
         {
           "path": "ServiceNamespace",
-          "one_of": [
-            "comprehend",
-            "neptune",
-            "ec2",
-            "custom-resource"
-          ]
+          "equals": "custom-resource"
         },
         {
           "all": [
@@ -15312,12 +15250,7 @@
         },
         {
           "path": "service_namespace",
-          "one_of": [
-            "comprehend",
-            "neptune",
-            "ec2",
-            "custom-resource"
-          ]
+          "equals": "custom-resource"
         },
         {
           "all": [
@@ -15330,6 +15263,98 @@
               "prefix": "sagemaker:variant:"
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "gov-appautoscaling-neptune",
+      "kind": "deviation",
+      "scope": {
+        "regions": [
+          "us-gov-west-1",
+          "us-gov-east-1"
+        ]
+      },
+      "source": {
+        "guide": {
+          "partition": "aws-us-gov",
+          "page": "govcloud-appas",
+          "text": "Amazon Neptune clusters Auto Scaling is not available"
+        }
+      },
+      "types": [
+        "AWS::ApplicationAutoScaling::ScalableTarget",
+        "aws_appautoscaling_target"
+      ],
+      "when": [
+        {
+          "path": "ServiceNamespace",
+          "equals": "neptune"
+        },
+        {
+          "path": "service_namespace",
+          "equals": "neptune"
+        }
+      ]
+    },
+    {
+      "id": "gov-appautoscaling-spot-fleet",
+      "kind": "deviation",
+      "scope": {
+        "regions": [
+          "us-gov-west-1",
+          "us-gov-east-1"
+        ]
+      },
+      "source": {
+        "guide": {
+          "partition": "aws-us-gov",
+          "page": "govcloud-appas",
+          "text": "Spot Fleet requests Auto Scaling is not available"
+        }
+      },
+      "types": [
+        "AWS::ApplicationAutoScaling::ScalableTarget",
+        "aws_appautoscaling_target"
+      ],
+      "when": [
+        {
+          "path": "ServiceNamespace",
+          "equals": "ec2"
+        },
+        {
+          "path": "service_namespace",
+          "equals": "ec2"
+        }
+      ]
+    },
+    {
+      "id": "gov-appautoscaling-comprehend-east",
+      "kind": "deviation",
+      "scope": {
+        "regions": [
+          "us-gov-east-1"
+        ]
+      },
+      "source": {
+        "guide": {
+          "partition": "aws-us-gov",
+          "page": "govcloud-appas",
+          "text": "Comprehend Auto Scaling is not available in AWS GovCloud (US-East)"
+        }
+      },
+      "types": [
+        "AWS::ApplicationAutoScaling::ScalableTarget",
+        "aws_appautoscaling_target"
+      ],
+      "when": [
+        {
+          "path": "ServiceNamespace",
+          "equals": "comprehend"
+        },
+        {
+          "path": "service_namespace",
+          "equals": "comprehend"
         }
       ]
     },

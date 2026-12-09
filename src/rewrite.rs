@@ -78,6 +78,8 @@ struct Planned<'a> {
     change: &'a RequiredChange,
     edit: &'a Edit,
     with: &'a str,
+    /// The path from the root of the template.
+    full: String,
 }
 
 impl Planned<'_> {
@@ -118,11 +120,11 @@ impl Planned<'_> {
 /// template in JSON or YAML.
 pub fn apply(original: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
     let json = serde_json::from_str::<serde_json::Value>(original).is_ok();
-    // A template the strict YAML parser rejects only for its flow continuation lines
-    // is edited with those lines indented one column deeper.
+    // A template the strict YAML parser rejects only for continuation lines that are not
+    // indented past their key is edited as the scan read it, with those lines indented.
     let loosened;
     let text = if !json && MarkedYaml::load_from_str(original).is_err() {
-        match crate::reader::indent_flow_continuations(original) {
+        match crate::reader::loosen(original) {
             Some(fixed) => {
                 loosened = fixed;
                 loosened.as_str()
@@ -155,32 +157,36 @@ pub fn apply(original: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
                     change: c,
                     edit: e,
                     with: "",
+                    full: String::new(),
                 };
                 out.skipped
                     .push(p.skipped("the owner decides the replacement"));
+                continue;
+            };
+            let Some(full) = full_path(&c.logical_id, &e.path) else {
+                let p = Planned {
+                    change: c,
+                    edit: e,
+                    with: &r.cloudformation,
+                    full: String::new(),
+                };
+                out.skipped.push(p.skipped(
+                    "the path is not a resource, output or Globals section of the template",
+                ));
                 continue;
             };
             let p = Planned {
                 change: c,
                 edit: e,
                 with: &r.cloudformation,
+                full,
             };
-            let Some(full) = full_path(&c.logical_id, &e.path) else {
-                out.skipped.push(p.skipped(
-                    "the path is not a resource, output or Globals section of the template",
-                ));
-                continue;
-            };
-            if segments(&full).any(|s| s == "Description") {
-                out.skipped.push(p.skipped("free text"));
-                continue;
-            }
-            if let Some((why, flag)) = why_not_sub(&full) {
+            if let Some((why, flag)) = why_not_sub(&p.full) {
                 out.skipped
                     .push(if flag { p.flagged(why) } else { p.skipped(why) });
                 continue;
             }
-            let Some(found) = locate(root, &full) else {
+            let Some(found) = locate(root, &p.full) else {
                 out.skipped.push(p.skipped(
                     "the value is not at this path in the file (for example a generated or merged value)",
                 ));
@@ -195,51 +201,143 @@ pub fn apply(original: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
         }
     }
 
-    let mut splices: Vec<(usize, usize, String)> = Vec::new();
+    let mut splices: Vec<Splice> = Vec::new();
     for (start, (found, planned)) in by_node {
-        let end = offsets[found.span.1];
+        let spanned = &text[start..offsets[found.span.1]];
+        // The span of a quoted or tagged value runs to the end of the line: a comment
+        // after it is not part of the value.
+        let end = start + token_end(spanned);
         let raw = &text[start..end];
-        let skip_all = |reason: &str, out: &mut Rewritten| {
-            out.skipped
-                .extend(planned.iter().map(|p| p.skipped(reason)));
+        let skip_all = |reason: &str, flag: bool, out: &mut Rewritten| {
+            out.skipped.extend(planned.iter().map(|p| {
+                if flag {
+                    p.flagged(reason)
+                } else {
+                    p.skipped(reason)
+                }
+            }));
         };
         let YamlData::Value(Scalar::String(value)) = &found.node.data else {
-            skip_all("the value is not a plain string", &mut out);
+            skip_all("the value is not a plain string", false, &mut out);
             continue;
         };
-        if raw.contains('\n') || raw.starts_with('|') || raw.starts_with('>') {
-            skip_all("block scalar or multi-line value", &mut out);
+        if spanned.contains('\n') || raw.starts_with('|') || raw.starts_with('>') {
+            skip_all("block scalar or multi-line value", false, &mut out);
             continue;
         }
-        let Spliced { new_text, used } = splice(value, &planned, found.in_sub, json);
+        let Spliced { new_text, used } = match splice(value, &planned, &found, json) {
+            Ok(s) => s,
+            Err((reason, flag)) => {
+                skip_all(reason, flag, &mut out);
+                continue;
+            }
+        };
+        let mut applied = Vec::new();
         for p in &planned {
             if used.contains(&p.edit.find) {
-                out.applied.push(p.applied());
+                applied.push(p.applied());
             } else {
                 out.skipped
                     .push(p.skipped(&format!("`{}` is not in the value", p.edit.find)));
             }
         }
         if !used.is_empty() {
-            let new_text = match &found.tag {
-                Some(tag) => format!("{tag} {new_text}"),
-                None => new_text,
-            };
-            splices.push((start, end, new_text));
+            splices.push(Splice {
+                start,
+                end,
+                text: new_text,
+                applied,
+            });
         }
     }
-    splices.sort_by_key(|s| std::cmp::Reverse(s.0));
     // Nothing to write: the output is the input, byte for byte.
     if splices.is_empty() {
         out.text = original.to_string();
         return Ok(out);
     }
-    let mut text = text.to_string();
-    for (s, e, new) in splices {
-        text.replace_range(s..e, &new);
-    }
-    out.text = text;
+    write_parsing(text, splices, &mut out);
     Ok(out)
+}
+
+/// Writes the splices into `out`. One edit that breaks the template is skipped; the
+/// others are still applied.
+fn write_parsing(text: &str, splices: Vec<Splice>, out: &mut Rewritten) {
+    let all = write_splices(text, splices.iter());
+    if crate::reader::parse_text(&all).is_ok() {
+        out.applied = splices.into_iter().flat_map(|s| s.applied).collect();
+        out.text = all;
+        return;
+    }
+    let (kept, dropped): (Vec<_>, Vec<_>) = splices
+        .into_iter()
+        .partition(|s| crate::reader::parse_text(&write_splices(text, [s])).is_ok());
+    for a in dropped.iter().flat_map(|s| &s.applied) {
+        out.skipped.push(Skipped {
+            logical_id: a.logical_id.clone(),
+            cdk_path: a.cdk_path.clone(),
+            path: a.path.clone(),
+            cause: a.cause.clone(),
+            change: a.change.clone(),
+            find: a.before.clone(),
+            reason: "the edited value does not parse".into(),
+            flag: false,
+        });
+    }
+    out.text = write_splices(text, kept.iter());
+    out.applied = kept.into_iter().flat_map(|s| s.applied).collect();
+}
+
+/// A change to the text: the span `start..end` becomes `text`.
+struct Splice {
+    start: usize,
+    end: usize,
+    text: String,
+    applied: Vec<Applied>,
+}
+
+/// `text` with the splices applied; they do not overlap.
+fn write_splices<'a>(text: &str, splices: impl IntoIterator<Item = &'a Splice>) -> String {
+    let mut spans: Vec<_> = splices.into_iter().collect();
+    spans.sort_by_key(|s| std::cmp::Reverse(s.start));
+    let mut out = text.to_string();
+    for s in spans {
+        out.replace_range(s.start..s.end, &s.text);
+    }
+    out
+}
+
+/// Where the value in `raw` ends: its last character, before blanks and a comment.
+fn token_end(raw: &str) -> usize {
+    let mut v = 0;
+    if raw.starts_with('!') {
+        v = raw.find(char::is_whitespace).unwrap_or(raw.len());
+        v += raw[v..].len() - raw[v..].trim_start().len();
+    }
+    let rest = &raw[v..];
+    let mut chars = rest.char_indices();
+    match chars.next() {
+        Some((_, q @ ('"' | '\''))) => {
+            while let Some((i, c)) = chars.next() {
+                if q == '"' && c == '\\' {
+                    chars.next();
+                } else if c == q {
+                    if q == '\'' && rest[i + 1..].starts_with('\'') {
+                        chars.next();
+                    } else {
+                        return v + i + 1;
+                    }
+                }
+            }
+            raw.len()
+        }
+        _ => {
+            let cut = rest
+                .match_indices('#')
+                .find(|(i, _)| *i > 0 && rest[..*i].ends_with(char::is_whitespace))
+                .map_or(rest.len(), |(i, _)| i);
+            v + rest[..cut].trim_end().len()
+        }
+    }
 }
 
 /// The replacement text and the `find` strings that matched.
@@ -248,14 +346,20 @@ struct Spliced {
     used: Vec<String>,
 }
 
-/// The text that replaces the value's span.
-fn splice(value: &str, planned: &[Planned<'_>], in_sub: bool, json: bool) -> Spliced {
+/// The text that replaces the value's span, with the tag the value carries. The error
+/// is why no edit works there, and whether the owner decides.
+fn splice(
+    value: &str,
+    planned: &[Planned<'_>],
+    found: &Located<'_>,
+    json: bool,
+) -> std::result::Result<Spliced, (&'static str, bool)> {
     let used: Vec<String> = planned
         .iter()
         .filter(|p| value.contains(&p.edit.find))
         .map(|p| p.edit.find.clone())
         .collect();
-    let wrap = !in_sub
+    let wrap = !found.in_sub
         && planned
             .iter()
             .any(|p| used.contains(&p.edit.find) && p.with.contains("${"));
@@ -272,13 +376,53 @@ fn splice(value: &str, planned: &[Planned<'_>], in_sub: bool, json: bool) -> Spl
         }
     }
     let quoted = serde_json::to_string(&v).unwrap_or_else(|_| format!("\"{v}\""));
-    let new_text = match (wrap, json) {
-        (false, _) => quoted,
-        (true, true) => format!("{{\"Fn::Sub\": {quoted}}}"),
-        (true, false) => format!("!Sub {quoted}"),
+    let tag = found.tag.as_deref();
+    let tagged = |text: &str| tag.map_or_else(|| text.to_string(), |t| format!("{t} {text}"));
+    let last = planned
+        .first()
+        .and_then(|p| segments(&p.full).last())
+        .unwrap_or_default();
+    let new_text = if !wrap || used.is_empty() {
+        tagged(&quoted)
+    } else if last == "Fn::GetAZs" {
+        // Fn::GetAZs takes a Region name or `Ref`, not Fn::Sub. The empty string means
+        // the Region of the stack, as `Ref: AWS::Region` does.
+        if v != REGION {
+            return Err(("Fn::GetAZs takes a Region name, not a Fn::Sub", false));
+        }
+        tagged("\"\"")
+    } else if planned
+        .first()
+        .is_some_and(|p| segments(&p.full).any(|s| s == "CodeUri"))
+    {
+        return Err((
+            "AWS SAM cannot read an intrinsic function in CodeUri, so the value stays as written",
+            true,
+        ));
+    } else {
+        match (tag, json) {
+            (None, true) if v == REGION => "{\"Ref\": \"AWS::Region\"}".into(),
+            (None, true) => format!("{{\"Fn::Sub\": {quoted}}}"),
+            (None, false) if v == REGION => "!Ref AWS::Region".into(),
+            (None, false) => format!("!Sub {quoted}"),
+            // A value has one tag: the long form takes the Fn::Sub.
+            (Some("!ImportValue" | "!Base64"), _) => {
+                let name = tag.map_or("", |t| &t[1..]);
+                format!("{{\"Fn::{name}\": !Sub {quoted}}}")
+            }
+            _ => {
+                return Err((
+                    "the short-form function takes the value as it is, so Fn::Sub cannot stand in it",
+                    false,
+                ));
+            }
+        }
     };
-    Spliced { new_text, used }
+    Ok(Spliced { new_text, used })
 }
+
+/// The Region of the stack as a template string.
+const REGION: &str = "${AWS::Region}";
 
 /// `Properties.A.B[0]` of a resource, `Value.X` of an output, `Globals.Function.X` of
 /// a SAM Globals section, as a path from the root.
@@ -295,8 +439,8 @@ fn full_path(logical_id: &str, path: &str) -> Option<String> {
 }
 
 /// The keys and indexes of a path. shortcut: a key that contains a dot splits into
-/// several segments; the checks below then see a part of it, so a key such as
-/// `a.Description` counts as free text. Upgrade when a real template needs it.
+/// several segments, so a key such as `a.Ref` counts as `Ref`. Upgrade when a real
+/// template needs it.
 fn segments(path: &str) -> impl Iterator<Item = &str> {
     path.split(['.', '[', ']']).filter(|s| !s.is_empty())
 }
@@ -588,24 +732,25 @@ Resources:
     }
 
     #[test]
-    fn values_under_ref_and_description_are_skipped() {
-        let src = "Resources:\n  R:\n    Type: T\n    Properties:\n      A:\n        Ref: arn:aws:thing\n      Description: Uses arn:aws:thing\n      B:\n        Description: arn:aws:other\n";
+    fn values_under_ref_are_flagged_and_a_description_key_is_edited_like_any_other() {
+        let src = "Resources:\n  R:\n    Type: T\n    Properties:\n      A:\n        Ref: arn:aws:thing\n      Env:\n        Description: arn:aws:other\n";
         let cs = [
             arn("R", "Properties.A.Ref"),
-            arn("R", "Properties.Description"),
-            arn("R", "Properties.B.Description"),
+            arn("R", "Properties.Env.Description"),
         ];
         let t = apply(src, &cs).unwrap();
-        assert_eq!(t.text, src);
-        assert_eq!(t.skipped.len(), 3, "{:?}", t.skipped);
+        assert_eq!(t.skipped.len(), 1, "{:?}", t.skipped);
         assert!(t.skipped[0].reason.contains("Ref"));
         assert!(
             t.skipped[0].flag,
             "no edit works in a Ref, the owner decides"
         );
-        assert!(!t.skipped[1].flag, "free text is only skipped");
-        assert_eq!(t.skipped[1].reason, "free text");
-        assert_eq!(t.skipped[2].reason, "free text");
+        assert!(
+            t.text
+                .contains("Description: !Sub \"arn:${AWS::Partition}:other\""),
+            "{}",
+            t.text
+        );
     }
 
     #[test]
@@ -676,7 +821,7 @@ Resources:
 
     #[test]
     fn outputs_are_reached_through_the_outputs_section() {
-        let src = "Outputs:\n  Url:\n    Value: x.amazonaws.com\n";
+        let src = "Resources:\n  R:\n    Type: T\nOutputs:\n  Url:\n    Value: x.amazonaws.com\n";
         let cs = [change(
             "Outputs/Url",
             "Value",
@@ -688,6 +833,216 @@ Resources:
             t.text.contains("Value: !Sub \"x.${AWS::URLSuffix}\""),
             "{}",
             t.text
+        );
+    }
+
+    fn one(src: &str, c: RequiredChange) -> Rewritten {
+        let t = apply(src, &[c]).unwrap();
+        crate::reader::parse_text(&t.text).unwrap();
+        t
+    }
+
+    #[test]
+    fn a_comment_after_a_quoted_or_tagged_value_stays() {
+        let src = "Resources:\n  R:\n    Type: T\n    Properties:\n      A: \"arn:aws:s3:::a\" # c1\n      B: 'arn:aws:s3:::b'   # it's c2\n      C: !Sub \"arn:aws:s3:::${X}\" # c3 \"q\"\n      D: \"say # not a comment arn:aws:\"  # c4\n";
+        let cs = ["A", "B", "D"].map(|k| arn("R", &format!("Properties.{k}")));
+        let cs = [
+            cs[0].clone(),
+            cs[1].clone(),
+            arn("R", "Properties.C.Fn::Sub"),
+            cs[2].clone(),
+        ];
+        let t = apply(src, &cs).unwrap();
+        assert_eq!(t.applied.len(), 4, "{:?}", t.skipped);
+        for c in ["# c1", "# it's c2", "# c3 \"q\"", "# c4"] {
+            assert!(t.text.contains(c), "{c} in {}", t.text);
+        }
+        assert!(
+            t.text
+                .contains("D: !Sub \"say # not a comment arn:${AWS::Partition}:\"  # c4")
+        );
+        crate::reader::parse_text(&t.text).unwrap();
+    }
+
+    fn region(id: &str, path: &str) -> RequiredChange {
+        change(id, path, "eu-central-1", REGION)
+    }
+
+    #[test]
+    fn get_azs_takes_the_empty_string_for_the_region_of_the_stack() {
+        let short = "Resources:\n  R:\n    Type: T\n    Properties:\n      Zones: !Select [0, !GetAZs eu-central-1] # keep\n      More: !GetAZs 'eu-central-1'\n      Long:\n        Fn::GetAZs: eu-central-1\n";
+        let cs = [
+            region("R", "Properties.Zones.Fn::Select[1].Fn::GetAZs"),
+            region("R", "Properties.More.Fn::GetAZs"),
+            region("R", "Properties.Long.Fn::GetAZs"),
+        ];
+        let t = apply(short, &cs).unwrap();
+        assert_eq!(t.applied.len(), 3, "{:?}", t.skipped);
+        assert!(t.text.contains("!GetAZs \"\"]"), "{}", t.text);
+        assert!(t.text.contains("More: !GetAZs \"\"\n"), "{}", t.text);
+        assert!(t.text.contains("Fn::GetAZs: \"\"\n"), "{}", t.text);
+        assert!(!t.text.contains("!Sub"), "{}", t.text);
+        crate::reader::parse_text(&t.text).unwrap();
+        let json = "{\"Resources\":{\"R\":{\"Type\":\"T\",\"Properties\":{\"Z\":{\"Fn::GetAZs\":\"eu-central-1\"}}}}}";
+        let t = one(json, region("R", "Properties.Z.Fn::GetAZs"));
+        assert!(t.text.contains("{\"Fn::GetAZs\":\"\"}"), "{}", t.text);
+        // Text around the Region is not a Region name: skipped, with a reason.
+        let odd =
+            "Resources:\n  R:\n    Type: T\n    Properties:\n      Z: !GetAZs x-eu-central-1\n";
+        let t = apply(odd, &[region("R", "Properties.Z.Fn::GetAZs")]).unwrap();
+        assert_eq!(t.text, odd);
+        assert_eq!(t.skipped.len(), 1);
+    }
+
+    #[test]
+    fn a_short_form_tag_never_gets_a_second_tag() {
+        let src = "Resources:\n  R:\n    Type: T\n    Properties:\n      A: !ImportValue arn:aws:thing\n      B: !Base64 arn:aws:thing # keep\n      C: !Length arn:aws:thing\n      D: !ImportValue plain.amazonaws.com.cn\n";
+        let cs = [
+            arn("R", "Properties.A.Fn::ImportValue"),
+            arn("R", "Properties.B.Fn::Base64"),
+            arn("R", "Properties.C.Fn::Length"),
+            change(
+                "R",
+                "Properties.D.Fn::ImportValue",
+                "amazonaws.com.cn",
+                "amazonaws.com",
+            ),
+        ];
+        let t = apply(src, &cs).unwrap();
+        assert!(
+            t.text
+                .contains("A: {\"Fn::ImportValue\": !Sub \"arn:${AWS::Partition}:thing\"}"),
+            "{}",
+            t.text
+        );
+        assert!(
+            t.text
+                .contains("B: {\"Fn::Base64\": !Sub \"arn:${AWS::Partition}:thing\"} # keep"),
+            "{}",
+            t.text
+        );
+        assert!(t.text.contains("C: !Length arn:aws:thing"), "{}", t.text);
+        assert!(
+            t.text.contains("D: !ImportValue \"plain.amazonaws.com\""),
+            "{}",
+            t.text
+        );
+        assert_eq!(t.skipped.len(), 1, "{:?}", t.skipped);
+        assert!(t.skipped[0].reason.contains("short-form"));
+        assert_eq!(t.applied.len(), 3);
+        crate::reader::parse_text(&t.text).unwrap();
+    }
+
+    #[test]
+    fn a_value_that_is_only_the_region_becomes_a_ref() {
+        let y = "Resources:\n  R:\n    Type: T\n    Properties:\n      A: eu-central-1 # keep\n      B: !Sub \"eu-central-1\"\n      C: x-eu-central-1\n";
+        let cs = ["A", "B", "C"].map(|k| {
+            let path = if k == "B" {
+                "Properties.B.Fn::Sub".to_string()
+            } else {
+                format!("Properties.{k}")
+            };
+            region("R", &path)
+        });
+        let t = apply(y, &cs).unwrap();
+        assert!(t.text.contains("A: !Ref AWS::Region # keep"), "{}", t.text);
+        assert!(t.text.contains("B: !Sub \"${AWS::Region}\""), "{}", t.text);
+        assert!(
+            t.text.contains("C: !Sub \"x-${AWS::Region}\""),
+            "{}",
+            t.text
+        );
+        let j = "{\"Resources\":{\"R\":{\"Type\":\"T\",\"Properties\":{\"A\":\"eu-central-1\"}}}}";
+        let t = one(j, region("R", "Properties.A"));
+        assert!(
+            t.text.contains("\"A\":{\"Ref\": \"AWS::Region\"}"),
+            "{}",
+            t.text
+        );
+    }
+
+    #[test]
+    fn a_sam_code_uri_is_left_for_the_owner_but_a_plain_edit_is_made() {
+        let src = "Resources:\n  F:\n    Type: AWS::Serverless::Function\n    Properties:\n      CodeUri: s3://b-eu-central-1/k.zip\n      Other: s3://b-eu-central-1/k.zip\n";
+        let cs = [
+            region("F", "Properties.CodeUri"),
+            region("F", "Properties.Other"),
+        ];
+        let t = apply(src, &cs).unwrap();
+        assert!(
+            t.text.contains("CodeUri: s3://b-eu-central-1/k.zip"),
+            "{}",
+            t.text
+        );
+        assert!(
+            t.text
+                .contains("Other: !Sub \"s3://b-${AWS::Region}/k.zip\""),
+            "{}",
+            t.text
+        );
+        let skipped: Vec<_> = t
+            .skipped
+            .iter()
+            .filter(|s| s.path.ends_with("CodeUri"))
+            .collect();
+        assert_eq!(skipped.len(), 1, "{:?}", t.skipped);
+        assert!(skipped[0].flag && skipped[0].reason.contains("CodeUri"));
+        let plain = change("F", "Properties.CodeUri", "-eu-central-1", "-x");
+        let t = apply(src, &[plain]).unwrap();
+        assert!(t.text.contains("CodeUri: \"s3://b-x/k.zip\""), "{}", t.text);
+    }
+
+    #[test]
+    fn an_edit_that_breaks_the_template_is_skipped_and_the_others_stay() {
+        let text = "Resources:\n  R:\n    Type: T\n    Properties:\n      A: 1\n      B: 2\n";
+        let at = |k: &str| text.find(k).unwrap() + 3;
+        let good = |start, new: &str| Splice {
+            start,
+            end: start + 1,
+            text: new.into(),
+            applied: Vec::new(),
+        };
+        // A value that opens a flow sequence it never closes cannot parse.
+        let bad = Splice {
+            start: at("B:"),
+            end: at("B:") + 1,
+            text: "[".into(),
+            applied: Vec::new(),
+        };
+        let all = write_splices(text, [&good(at("A:"), "9"), &bad]);
+        assert!(crate::reader::parse_text(&all).is_err(), "{all}");
+        assert!(crate::reader::parse_text(&write_splices(text, [&good(at("A:"), "9")])).is_ok());
+        let applied = |path: &str| Applied {
+            logical_id: "R".into(),
+            cdk_path: None,
+            path: path.into(),
+            cause: Cause::new(CauseType::Hazard, []),
+            change: String::new(),
+            before: String::new(),
+            after: String::new(),
+        };
+        let mut out = Rewritten {
+            text: String::new(),
+            applied: Vec::new(),
+            skipped: Vec::new(),
+        };
+        let ok = Splice {
+            applied: vec![applied("Properties.A")],
+            ..good(at("A:"), "9")
+        };
+        let broken = Splice {
+            applied: vec![applied("Properties.B")],
+            ..bad
+        };
+        write_parsing(text, vec![ok, broken], &mut out);
+        assert_eq!(out.applied.len(), 1);
+        assert_eq!(out.applied[0].path, "Properties.A");
+        assert_eq!(out.skipped.len(), 1);
+        assert_eq!(out.skipped[0].reason, "the edited value does not parse");
+        assert!(
+            out.text.contains("A: 9") && out.text.contains("B: 2"),
+            "{}",
+            out.text
         );
     }
 }

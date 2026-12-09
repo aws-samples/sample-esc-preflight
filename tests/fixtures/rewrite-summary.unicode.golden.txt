@@ -11,15 +11,15 @@
 │                                                                      │
 ├─ Applied                                                     6 edits │
 │   ✔ FnRole.Properties.ManagedPolicyArns[0]                           │
-│     └ arn:aws: → arn:${AWS::Partition}:                              │
+│     └ `arn:aws:` → `arn:${AWS::Partition}:`                          │
 │   ✔ Fn.Properties.Environment.Variables.QUEUE_URL                    │
-│     └ amazonaws.com → ${AWS::URLSuffix}                              │
-│     └ eu-central-1 → ${AWS::Region}                                  │
+│     └ `amazonaws.com` → `${AWS::URLSuffix}`                          │
+│     └ `eu-central-1` → `${AWS::Region}`                              │
 │   ✔ Fn.Properties.Environment.Variables.DEPLOY_REGION                │
-│     └ eu-central-1 → ${AWS::Region}                                  │
+│     └ `eu-central-1` → `${AWS::Region}`                              │
 │   ✔ Outputs/QueueUrl.Value                                           │
-│     └ amazonaws.com → ${AWS::URLSuffix}                              │
-│     └ eu-central-1 → ${AWS::Region}                                  │
+│     └ `amazonaws.com` → `${AWS::URLSuffix}`                          │
+│     └ `eu-central-1` → `${AWS::Region}`                              │
 │                                                                      │
 ├─ Skipped                                                      1 edit │
 │   ? Fn.Properties.Environment.Variables.POLICY                       │

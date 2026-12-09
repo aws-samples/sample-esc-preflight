@@ -5,9 +5,7 @@
    "endpoint_prefix": "acm",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListCertificates",
-    "uri": "/"
+    "op": "ListCertificates"
    },
    "protocol": "json",
    "service_id": "ACM",
@@ -18,9 +16,7 @@
    "endpoint_prefix": "acm-pca",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListCertificateAuthorities",
-    "uri": "/"
+    "op": "ListCertificateAuthorities"
    },
    "protocol": "json",
    "service_id": "ACM PCA",
@@ -53,9 +49,7 @@
    "endpoint_prefix": "arc-region-switch",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListPlanExecutionEvents",
-    "uri": "/"
+    "op": "ListPlanExecutionEvents"
    },
    "protocol": "json",
    "service_id": "ARC Region switch",
@@ -213,9 +207,7 @@
    "endpoint_prefix": "apprunner",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListConnections",
-    "uri": "/"
+    "op": "ListConnections"
    },
    "protocol": "json",
    "service_id": "AppRunner",
@@ -226,9 +218,7 @@
    "endpoint_prefix": "appstream2",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAssociatedFleets",
-    "uri": "/"
+    "op": "ListAssociatedFleets"
    },
    "protocol": "json",
    "service_id": "AppStream",
@@ -256,9 +246,7 @@
    "endpoint_prefix": "application-autoscaling",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeScalableTargets",
-    "uri": "/"
+    "op": "DescribeScalableTargets"
    },
    "protocol": "json",
    "service_id": "Application Auto Scaling",
@@ -269,9 +257,7 @@
    "endpoint_prefix": "discovery",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAgents",
-    "uri": "/"
+    "op": "DescribeAgents"
    },
    "protocol": "json",
    "service_id": "Application Discovery Service",
@@ -282,9 +268,7 @@
    "endpoint_prefix": "applicationinsights",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeApplication",
-    "uri": "/"
+    "op": "DescribeApplication"
    },
    "protocol": "json",
    "service_id": "Application Insights",
@@ -328,9 +312,7 @@
    "endpoint_prefix": "athena",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDataCatalogs",
-    "uri": "/"
+    "op": "ListDataCatalogs"
    },
    "protocol": "json",
    "service_id": "Athena",
@@ -352,9 +334,7 @@
    "api_version": "2011-01-01",
    "endpoint_prefix": "autoscaling",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAutoScalingGroups",
-    "uri": "/"
+    "op": "DescribeAutoScalingGroups"
    },
    "protocol": "query",
    "service_id": "Auto Scaling",
@@ -364,9 +344,7 @@
    "endpoint_prefix": "autoscaling-plans",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeScalingPlans",
-    "uri": "/"
+    "op": "DescribeScalingPlans"
    },
    "protocol": "json",
    "service_id": "Auto Scaling Plans",
@@ -377,9 +355,7 @@
    "endpoint_prefix": "bcm-dashboards",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListDashboards",
-    "uri": "/"
+    "op": "ListDashboards"
    },
    "protocol": "json",
    "service_id": "BCM Dashboards",
@@ -390,9 +366,7 @@
    "endpoint_prefix": "bcm-data-exports",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListExports",
-    "uri": "/"
+    "op": "ListExports"
    },
    "protocol": "json",
    "service_id": "BCM Data Exports",
@@ -403,9 +377,7 @@
    "endpoint_prefix": "bcm-pricing-calculator",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListBillEstimateCommitments",
-    "uri": "/"
+    "op": "ListBillEstimateCommitments"
    },
    "protocol": "json",
    "service_id": "BCM Pricing Calculator",
@@ -416,9 +388,7 @@
    "endpoint_prefix": "bcm-recommended-actions",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListRecommendedActions",
-    "uri": "/"
+    "op": "ListRecommendedActions"
    },
    "protocol": "json",
    "service_id": "BCM Recommended Actions",
@@ -440,9 +410,7 @@
    "endpoint_prefix": "backup-gateway",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListGateways",
-    "uri": "/"
+    "op": "ListGateways"
    },
    "protocol": "json",
    "service_id": "Backup Gateway",
@@ -526,9 +494,7 @@
    "endpoint_prefix": "bedrock-data-automation-runtime",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListTagsForResource",
-    "uri": "/"
+    "op": "ListTagsForResource"
    },
    "protocol": "json",
    "service_id": "Bedrock Data Automation Runtime",
@@ -550,9 +516,7 @@
    "endpoint_prefix": "billing",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListBillingViews",
-    "uri": "/"
+    "op": "ListBillingViews"
    },
    "protocol": "json",
    "service_id": "Billing",
@@ -569,9 +533,7 @@
    "endpoint_prefix": "budgets",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeBudgets",
-    "uri": "/"
+    "op": "DescribeBudgets"
    },
    "protocol": "json",
    "service_id": "Budgets",
@@ -670,9 +632,7 @@
    "endpoint_prefix": "cloud9",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListEnvironments",
-    "uri": "/"
+    "op": "ListEnvironments"
    },
    "protocol": "json",
    "service_id": "Cloud9",
@@ -683,9 +643,7 @@
    "endpoint_prefix": "cloudcontrolapi",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListResourceRequests",
-    "uri": "/"
+    "op": "ListResourceRequests"
    },
    "protocol": "json",
    "service_id": "CloudControl",
@@ -702,9 +660,7 @@
    "api_version": "2010-05-15",
    "endpoint_prefix": "cloudformation",
    "probe": {
-    "method": "POST",
-    "op": "ListStackInstances",
-    "uri": "/"
+    "op": "ListStackInstances"
    },
    "protocol": "query",
    "service_id": "CloudFormation",
@@ -731,9 +687,7 @@
    "endpoint_prefix": "cloudhsm",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeHapg",
-    "uri": "/"
+    "op": "DescribeHapg"
    },
    "protocol": "json",
    "service_id": "CloudHSM",
@@ -744,9 +698,7 @@
    "endpoint_prefix": "cloudhsmv2",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeClusters",
-    "uri": "/"
+    "op": "DescribeClusters"
    },
    "protocol": "json",
    "service_id": "CloudHSM V2",
@@ -757,9 +709,7 @@
    "api_version": "2013-01-01",
    "endpoint_prefix": "cloudsearch",
    "probe": {
-    "method": "POST",
-    "op": "ListDomainNames",
-    "uri": "/"
+    "op": "ListDomainNames"
    },
    "protocol": "query",
    "service_id": "CloudSearch",
@@ -775,9 +725,7 @@
    "endpoint_prefix": "cloudtrail",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListChannels",
-    "uri": "/"
+    "op": "ListChannels"
    },
    "protocol": "json",
    "service_id": "CloudTrail",
@@ -794,9 +742,7 @@
    "endpoint_prefix": "monitoring",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListDashboards",
-    "uri": "/"
+    "op": "ListDashboards"
    },
    "protocol": "json",
    "service_id": "CloudWatch",
@@ -807,9 +753,7 @@
    "endpoint_prefix": "logs",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAnomalies",
-    "uri": "/"
+    "op": "ListAnomalies"
    },
    "protocol": "json",
    "service_id": "CloudWatch Logs",
@@ -820,9 +764,7 @@
    "endpoint_prefix": "codebuild",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListBuildBatches",
-    "uri": "/"
+    "op": "ListBuildBatches"
    },
    "protocol": "json",
    "service_id": "CodeBuild",
@@ -839,9 +781,7 @@
    "endpoint_prefix": "codecommit",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListRepositories",
-    "uri": "/"
+    "op": "ListRepositories"
    },
    "protocol": "json",
    "service_id": "CodeCommit",
@@ -852,9 +792,7 @@
    "endpoint_prefix": "codeconnections",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListConnections",
-    "uri": "/"
+    "op": "ListConnections"
    },
    "protocol": "json",
    "service_id": "CodeConnections",
@@ -865,9 +803,7 @@
    "endpoint_prefix": "codedeploy",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListApplications",
-    "uri": "/"
+    "op": "ListApplications"
    },
    "protocol": "json",
    "service_id": "CodeDeploy",
@@ -911,9 +847,7 @@
    "endpoint_prefix": "codepipeline",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListPipelines",
-    "uri": "/"
+    "op": "ListPipelines"
    },
    "protocol": "json",
    "service_id": "CodePipeline",
@@ -924,9 +858,7 @@
    "endpoint_prefix": "codestar-connections",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListConnections",
-    "uri": "/"
+    "op": "ListConnections"
    },
    "protocol": "json",
    "service_id": "CodeStar connections",
@@ -937,9 +869,7 @@
    "endpoint_prefix": "cognito-identity",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListIdentityPools",
-    "uri": "/"
+    "op": "ListIdentityPools"
    },
    "protocol": "json",
    "service_id": "Cognito Identity",
@@ -950,9 +880,7 @@
    "endpoint_prefix": "cognito-idp",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListUserPools",
-    "uri": "/"
+    "op": "ListUserPools"
    },
    "protocol": "json",
    "service_id": "Cognito Identity Provider",
@@ -974,9 +902,7 @@
    "endpoint_prefix": "comprehend",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDocumentClassifiers",
-    "uri": "/"
+    "op": "ListDocumentClassifiers"
    },
    "protocol": "json",
    "service_id": "Comprehend",
@@ -987,9 +913,7 @@
    "endpoint_prefix": "comprehendmedical",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeEntitiesDetectionV2Job",
-    "uri": "/"
+    "op": "DescribeEntitiesDetectionV2Job"
    },
    "protocol": "json",
    "service_id": "ComprehendMedical",
@@ -1000,9 +924,7 @@
    "endpoint_prefix": "compute-optimizer",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "GetEnrollmentStatus",
-    "uri": "/"
+    "op": "GetEnrollmentStatus"
    },
    "protocol": "json",
    "service_id": "Compute Optimizer",
@@ -1013,9 +935,7 @@
    "endpoint_prefix": "aco-automation",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListAccounts",
-    "uri": "/"
+    "op": "ListAccounts"
    },
    "protocol": "json",
    "service_id": "Compute Optimizer Automation",
@@ -1026,9 +946,7 @@
    "endpoint_prefix": "config",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListStoredQueries",
-    "uri": "/"
+    "op": "ListStoredQueries"
    },
    "protocol": "json",
    "service_id": "Config Service",
@@ -1114,9 +1032,7 @@
    "endpoint_prefix": "ce",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListCostCategoryDefinitions",
-    "uri": "/"
+    "op": "ListCostCategoryDefinitions"
    },
    "protocol": "json",
    "service_id": "Cost Explorer",
@@ -1127,9 +1043,7 @@
    "endpoint_prefix": "cost-optimization-hub",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "GetPreferences",
-    "uri": "/"
+    "op": "GetPreferences"
    },
    "protocol": "json",
    "service_id": "Cost Optimization Hub",
@@ -1140,9 +1054,7 @@
    "endpoint_prefix": "cur",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeReportDefinitions",
-    "uri": "/"
+    "op": "DescribeReportDefinitions"
    },
    "protocol": "json",
    "service_id": "Cost and Usage Report Service",
@@ -1164,9 +1076,7 @@
    "endpoint_prefix": "dax",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeClusters",
-    "uri": "/"
+    "op": "DescribeClusters"
    },
    "protocol": "json",
    "service_id": "DAX",
@@ -1199,9 +1109,7 @@
    "endpoint_prefix": "datapipeline",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListPipelines",
-    "uri": "/"
+    "op": "ListPipelines"
    },
    "protocol": "json",
    "service_id": "Data Pipeline",
@@ -1234,9 +1142,7 @@
    "endpoint_prefix": "datasync",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAgents",
-    "uri": "/"
+    "op": "ListAgents"
    },
    "protocol": "json",
    "service_id": "DataSync",
@@ -1258,9 +1164,7 @@
    "endpoint_prefix": "dms",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeCertificates",
-    "uri": "/"
+    "op": "DescribeCertificates"
    },
    "protocol": "json",
    "service_id": "Database Migration Service",
@@ -1299,9 +1203,7 @@
    "endpoint_prefix": "devicefarm",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDeviceInstances",
-    "uri": "/"
+    "op": "ListDeviceInstances"
    },
    "protocol": "json",
    "service_id": "Device Farm",
@@ -1312,9 +1214,7 @@
    "endpoint_prefix": "directconnect",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeConnections",
-    "uri": "/"
+    "op": "DescribeConnections"
    },
    "protocol": "json",
    "service_id": "Direct Connect",
@@ -1325,9 +1225,7 @@
    "endpoint_prefix": "ds",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDirectories",
-    "uri": "/"
+    "op": "DescribeDirectories"
    },
    "protocol": "json",
    "service_id": "Directory Service",
@@ -1344,9 +1242,7 @@
    "api_version": "2014-10-31",
    "endpoint_prefix": "rds",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDBClusters",
-    "uri": "/"
+    "op": "DescribeDBClusters"
    },
    "protocol": "query",
    "service_id": "DocDB",
@@ -1367,9 +1263,7 @@
    "endpoint_prefix": "dynamodb",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListTables",
-    "uri": "/"
+    "op": "ListTables"
    },
    "protocol": "json",
    "service_id": "DynamoDB",
@@ -1380,9 +1274,7 @@
    "endpoint_prefix": "streams.dynamodb",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeStream",
-    "uri": "/"
+    "op": "DescribeStream"
    },
    "protocol": "json",
    "service_id": "DynamoDB Streams",
@@ -1399,9 +1291,7 @@
    "api_version": "2016-11-15",
    "endpoint_prefix": "ec2",
    "probe": {
-    "method": "POST",
-    "op": "DescribeVpcs",
-    "uri": "/"
+    "op": "DescribeVpcs"
    },
    "protocol": "ec2",
    "service_id": "EC2",
@@ -1419,9 +1309,7 @@
    "endpoint_prefix": "api.ecr",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeRepositories",
-    "uri": "/"
+    "op": "DescribeRepositories"
    },
    "protocol": "json",
    "service_id": "ECR",
@@ -1432,9 +1320,7 @@
    "endpoint_prefix": "api.ecr-public",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeRepositories",
-    "uri": "/"
+    "op": "DescribeRepositories"
    },
    "protocol": "json",
    "service_id": "ECR PUBLIC",
@@ -1445,9 +1331,7 @@
    "endpoint_prefix": "ecs",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListClusters",
-    "uri": "/"
+    "op": "ListClusters"
    },
    "protocol": "json",
    "service_id": "ECS",
@@ -1486,9 +1370,7 @@
    "endpoint_prefix": "elasticmapreduce",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListClusters",
-    "uri": "/"
+    "op": "ListClusters"
    },
    "protocol": "json",
    "service_id": "EMR",
@@ -1521,9 +1403,7 @@
    "api_version": "2015-02-02",
    "endpoint_prefix": "elasticache",
    "probe": {
-    "method": "POST",
-    "op": "DescribeCacheClusters",
-    "uri": "/"
+    "op": "DescribeCacheClusters"
    },
    "protocol": "query",
    "service_id": "ElastiCache",
@@ -1533,9 +1413,7 @@
    "api_version": "2010-12-01",
    "endpoint_prefix": "elasticbeanstalk",
    "probe": {
-    "method": "POST",
-    "op": "ListAvailableSolutionStacks",
-    "uri": "/"
+    "op": "ListAvailableSolutionStacks"
    },
    "protocol": "query",
    "service_id": "Elastic Beanstalk",
@@ -1545,9 +1423,7 @@
    "api_version": "2012-06-01",
    "endpoint_prefix": "elasticloadbalancing",
    "probe": {
-    "method": "POST",
-    "op": "DescribeLoadBalancers",
-    "uri": "/"
+    "op": "DescribeLoadBalancers"
    },
    "protocol": "query",
    "service_id": "Elastic Load Balancing",
@@ -1557,9 +1433,7 @@
    "api_version": "2015-12-01",
    "endpoint_prefix": "elasticloadbalancing",
    "probe": {
-    "method": "POST",
-    "op": "DescribeLoadBalancers",
-    "uri": "/"
+    "op": "DescribeLoadBalancers"
    },
    "protocol": "query",
    "service_id": "Elastic Load Balancing v2",
@@ -1613,9 +1487,7 @@
    "endpoint_prefix": "events",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListEventBuses",
-    "uri": "/"
+    "op": "ListEventBuses"
    },
    "protocol": "json",
    "service_id": "EventBridge",
@@ -1626,9 +1498,7 @@
    "endpoint_prefix": "fms",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAppsLists",
-    "uri": "/"
+    "op": "ListAppsLists"
    },
    "protocol": "json",
    "service_id": "FMS",
@@ -1639,9 +1509,7 @@
    "endpoint_prefix": "fsx",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeFileSystems",
-    "uri": "/"
+    "op": "DescribeFileSystems"
    },
    "protocol": "json",
    "service_id": "FSx",
@@ -1652,9 +1520,7 @@
    "endpoint_prefix": "firehose",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDeliveryStreams",
-    "uri": "/"
+    "op": "ListDeliveryStreams"
    },
    "protocol": "json",
    "service_id": "Firehose",
@@ -1665,9 +1531,7 @@
    "endpoint_prefix": "frauddetector",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDetector",
-    "uri": "/"
+    "op": "DescribeDetector"
    },
    "protocol": "json",
    "service_id": "FraudDetector",
@@ -1678,9 +1542,7 @@
    "endpoint_prefix": "freetier",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListAccountActivities",
-    "uri": "/"
+    "op": "ListAccountActivities"
    },
    "protocol": "json",
    "service_id": "FreeTier",
@@ -1691,9 +1553,7 @@
    "endpoint_prefix": "gamelift",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListGameServerGroups",
-    "uri": "/"
+    "op": "ListGameServerGroups"
    },
    "protocol": "json",
    "service_id": "GameLift",
@@ -1739,9 +1599,7 @@
    "endpoint_prefix": "globalaccelerator",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAccelerators",
-    "uri": "/"
+    "op": "ListAccelerators"
    },
    "protocol": "json",
    "service_id": "Global Accelerator",
@@ -1752,9 +1610,7 @@
    "endpoint_prefix": "glue",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListRegistries",
-    "uri": "/"
+    "op": "ListRegistries"
    },
    "protocol": "json",
    "service_id": "Glue",
@@ -1809,9 +1665,7 @@
    "endpoint_prefix": "health",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAffectedAccountsForOrganization",
-    "uri": "/"
+    "op": "DescribeAffectedAccountsForOrganization"
    },
    "protocol": "json",
    "service_id": "Health",
@@ -1822,9 +1676,7 @@
    "endpoint_prefix": "healthlake",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListFHIRDatastores",
-    "uri": "/"
+    "op": "ListFHIRDatastores"
    },
    "protocol": "json",
    "service_id": "HealthLake",
@@ -1835,9 +1687,7 @@
    "api_version": "2010-05-08",
    "endpoint_prefix": "iam",
    "probe": {
-    "method": "POST",
-    "op": "ListRoles",
-    "uri": "/"
+    "op": "ListRoles"
    },
    "protocol": "query",
    "service_id": "IAM",
@@ -1859,7 +1709,6 @@
    "api_version": "2010-06-01",
    "endpoint_prefix": "importexport",
    "probe": {
-    "method": "POST",
     "op": "ListJobs",
     "uri": "/?Operation=ListJobs"
    },
@@ -1871,9 +1720,7 @@
    "endpoint_prefix": "inspector",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListRulesPackages",
-    "uri": "/"
+    "op": "ListRulesPackages"
    },
    "protocol": "json",
    "service_id": "Inspector",
@@ -1896,9 +1743,7 @@
    "endpoint_prefix": "interconnect",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListConnections",
-    "uri": "/"
+    "op": "ListConnections"
    },
    "protocol": "json",
    "service_id": "Interconnect",
@@ -1920,9 +1765,7 @@
    "endpoint_prefix": "invoicing",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListInvoiceUnits",
-    "uri": "/"
+    "op": "ListInvoiceUnits"
    },
    "protocol": "json",
    "service_id": "Invoicing",
@@ -1983,9 +1826,7 @@
    "endpoint_prefix": "iotfleetwise",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListCampaigns",
-    "uri": "/"
+    "op": "ListCampaigns"
    },
    "protocol": "json",
    "service_id": "IoTFleetWise",
@@ -1996,9 +1837,7 @@
    "endpoint_prefix": "api.tunneling.iot",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeTunnel",
-    "uri": "/"
+    "op": "DescribeTunnel"
    },
    "protocol": "json",
    "service_id": "IoTSecureTunneling",
@@ -2020,9 +1859,7 @@
    "endpoint_prefix": "iotthingsgraph",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeNamespace",
-    "uri": "/"
+    "op": "DescribeNamespace"
    },
    "protocol": "json",
    "service_id": "IoTThingsGraph",
@@ -2050,9 +1887,7 @@
    "endpoint_prefix": "kms",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListKeys",
-    "uri": "/"
+    "op": "ListKeys"
    },
    "protocol": "json",
    "service_id": "KMS",
@@ -2085,9 +1920,7 @@
    "endpoint_prefix": "kendra-ranking",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeRescoreExecutionPlan",
-    "uri": "/"
+    "op": "DescribeRescoreExecutionPlan"
    },
    "protocol": "json",
    "service_id": "Kendra Ranking",
@@ -2098,9 +1931,7 @@
    "endpoint_prefix": "cassandra",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListKeyspaces",
-    "uri": "/"
+    "op": "ListKeyspaces"
    },
    "protocol": "json",
    "service_id": "Keyspaces",
@@ -2111,9 +1942,7 @@
    "endpoint_prefix": "cassandra-streams",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListStreams",
-    "uri": "/"
+    "op": "ListStreams"
    },
    "protocol": "json",
    "service_id": "KeyspacesStreams",
@@ -2124,9 +1953,7 @@
    "endpoint_prefix": "kinesis",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListStreams",
-    "uri": "/"
+    "op": "ListStreams"
    },
    "protocol": "json",
    "service_id": "Kinesis",
@@ -2137,9 +1964,7 @@
    "endpoint_prefix": "kinesisanalytics",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListApplications",
-    "uri": "/"
+    "op": "ListApplications"
    },
    "protocol": "json",
    "service_id": "Kinesis Analytics",
@@ -2150,9 +1975,7 @@
    "endpoint_prefix": "kinesisanalytics",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListApplications",
-    "uri": "/"
+    "op": "ListApplications"
    },
    "protocol": "json",
    "service_id": "Kinesis Analytics V2",
@@ -2278,9 +2101,7 @@
    "endpoint_prefix": "license-manager",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListLicenseConfigurations",
-    "uri": "/"
+    "op": "ListLicenseConfigurations"
    },
    "protocol": "json",
    "service_id": "License Manager",
@@ -2303,9 +2124,7 @@
    "endpoint_prefix": "lightsail",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "GetInstances",
-    "uri": "/"
+    "op": "GetInstances"
    },
    "protocol": "json",
    "service_id": "Lightsail",
@@ -2322,9 +2141,7 @@
    "endpoint_prefix": "lookoutequipment",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDataIngestionJob",
-    "uri": "/"
+    "op": "DescribeDataIngestionJob"
    },
    "protocol": "json",
    "service_id": "LookoutEquipment",
@@ -2341,9 +2158,7 @@
    "endpoint_prefix": "mturk-requester",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAssignmentsForHIT",
-    "uri": "/"
+    "op": "ListAssignmentsForHIT"
    },
    "protocol": "json",
    "service_id": "MTurk",
@@ -2365,9 +2180,7 @@
    "endpoint_prefix": "airflow-serverless",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListWorkflows",
-    "uri": "/"
+    "op": "ListWorkflows"
    },
    "protocol": "json",
    "service_id": "MWAA Serverless",
@@ -2378,9 +2191,7 @@
    "endpoint_prefix": "machinelearning",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeBatchPredictions",
-    "uri": "/"
+    "op": "DescribeBatchPredictions"
    },
    "protocol": "json",
    "service_id": "Machine Learning",
@@ -2402,9 +2213,7 @@
    "endpoint_prefix": "mail-manager",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListIngressPoints",
-    "uri": "/"
+    "op": "ListIngressPoints"
    },
    "protocol": "json",
    "service_id": "MailManager",
@@ -2432,9 +2241,7 @@
    "endpoint_prefix": "agreement-marketplace",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAgreement",
-    "uri": "/"
+    "op": "DescribeAgreement"
    },
    "protocol": "json",
    "service_id": "Marketplace Agreement",
@@ -2564,9 +2371,7 @@
    "endpoint_prefix": "mediastore",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListContainers",
-    "uri": "/"
+    "op": "ListContainers"
    },
    "protocol": "json",
    "service_id": "MediaStore",
@@ -2577,8 +2382,7 @@
    "endpoint_prefix": "data.mediastore",
    "probe": {
     "method": "GET",
-    "op": "ListItems",
-    "uri": "/"
+    "op": "ListItems"
    },
    "protocol": "rest-json",
    "service_id": "MediaStore Data",
@@ -2610,9 +2414,7 @@
    "endpoint_prefix": "memory-db",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeClusters",
-    "uri": "/"
+    "op": "DescribeClusters"
    },
    "protocol": "json",
    "service_id": "MemoryDB",
@@ -2623,9 +2425,7 @@
    "endpoint_prefix": "mgh",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeApplicationState",
-    "uri": "/"
+    "op": "DescribeApplicationState"
    },
    "protocol": "json",
    "service_id": "Migration Hub",
@@ -2647,9 +2447,7 @@
    "endpoint_prefix": "migrationhub-config",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeHomeRegionControls",
-    "uri": "/"
+    "op": "DescribeHomeRegionControls"
    },
    "protocol": "json",
    "service_id": "MigrationHub Config",
@@ -2682,9 +2480,7 @@
    "api_version": "2014-10-31",
    "endpoint_prefix": "rds",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDBClusters",
-    "uri": "/"
+    "op": "DescribeDBClusters"
    },
    "protocol": "query",
    "service_id": "Neptune",
@@ -2705,9 +2501,7 @@
    "endpoint_prefix": "network-firewall",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListFirewalls",
-    "uri": "/"
+    "op": "ListFirewalls"
    },
    "protocol": "json",
    "service_id": "Network Firewall",
@@ -2835,9 +2629,7 @@
    "endpoint_prefix": "aoss",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListCollections",
-    "uri": "/"
+    "op": "ListCollections"
    },
    "protocol": "json",
    "service_id": "OpenSearchServerless",
@@ -2848,9 +2640,7 @@
    "endpoint_prefix": "organizations",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAccounts",
-    "uri": "/"
+    "op": "ListAccounts"
    },
    "protocol": "json",
    "service_id": "Organizations",
@@ -2872,9 +2662,7 @@
    "endpoint_prefix": "pcs",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListClusters",
-    "uri": "/"
+    "op": "ListClusters"
    },
    "protocol": "json",
    "service_id": "PCS",
@@ -2885,9 +2673,7 @@
    "endpoint_prefix": "pi",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDimensionKeys",
-    "uri": "/"
+    "op": "DescribeDimensionKeys"
    },
    "protocol": "json",
    "service_id": "PI",
@@ -2898,9 +2684,7 @@
    "endpoint_prefix": "partnercentral-account",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListConnectionInvitations",
-    "uri": "/"
+    "op": "ListConnectionInvitations"
    },
    "protocol": "json",
    "service_id": "PartnerCentral Account",
@@ -2911,9 +2695,7 @@
    "endpoint_prefix": "partnercentral-benefits",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListBenefitAllocations",
-    "uri": "/"
+    "op": "ListBenefitAllocations"
    },
    "protocol": "json",
    "service_id": "PartnerCentral Benefits",
@@ -2924,9 +2706,7 @@
    "endpoint_prefix": "partnercentral-channel",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListChannelHandshakes",
-    "uri": "/"
+    "op": "ListChannelHandshakes"
    },
    "protocol": "json",
    "service_id": "PartnerCentral Channel",
@@ -2937,9 +2717,7 @@
    "endpoint_prefix": "partnercentral-selling",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListEngagementByAcceptingInvitationTasks",
-    "uri": "/"
+    "op": "ListEngagementByAcceptingInvitationTasks"
    },
    "protocol": "json",
    "service_id": "PartnerCentral Selling",
@@ -2950,9 +2728,7 @@
    "endpoint_prefix": "controlplane.payment-cryptography",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListAliases",
-    "uri": "/"
+    "op": "ListAliases"
    },
    "protocol": "json",
    "service_id": "Payment Cryptography",
@@ -2991,9 +2767,7 @@
    "endpoint_prefix": "personalize",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAlgorithm",
-    "uri": "/"
+    "op": "DescribeAlgorithm"
    },
    "protocol": "json",
    "service_id": "Personalize",
@@ -3060,9 +2834,7 @@
    "endpoint_prefix": "sms-voice",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAccountAttributes",
-    "uri": "/"
+    "op": "DescribeAccountAttributes"
    },
    "protocol": "json",
    "service_id": "Pinpoint SMS Voice V2",
@@ -3095,9 +2867,7 @@
    "endpoint_prefix": "api.pricing",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeServices",
-    "uri": "/"
+    "op": "DescribeServices"
    },
    "protocol": "json",
    "service_id": "Pricing",
@@ -3114,9 +2884,7 @@
    "endpoint_prefix": "proton",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListComponentOutputs",
-    "uri": "/"
+    "op": "ListComponentOutputs"
    },
    "protocol": "json",
    "service_id": "Proton",
@@ -3177,9 +2945,7 @@
    "api_version": "2014-10-31",
    "endpoint_prefix": "rds",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDBInstances",
-    "uri": "/"
+    "op": "DescribeDBInstances"
    },
    "protocol": "query",
    "service_id": "RDS",
@@ -3212,9 +2978,7 @@
    "api_version": "2012-12-01",
    "endpoint_prefix": "redshift",
    "probe": {
-    "method": "POST",
-    "op": "DescribeClusters",
-    "uri": "/"
+    "op": "DescribeClusters"
    },
    "protocol": "query",
    "service_id": "Redshift",
@@ -3224,9 +2988,7 @@
    "endpoint_prefix": "redshift-data",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDatabases",
-    "uri": "/"
+    "op": "ListDatabases"
    },
    "protocol": "json",
    "service_id": "Redshift Data",
@@ -3237,9 +2999,7 @@
    "endpoint_prefix": "redshift-serverless",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListNamespaces",
-    "uri": "/"
+    "op": "ListNamespaces"
    },
    "protocol": "json",
    "service_id": "Redshift Serverless",
@@ -3250,9 +3010,7 @@
    "endpoint_prefix": "rekognition",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListCollections",
-    "uri": "/"
+    "op": "ListCollections"
    },
    "protocol": "json",
    "service_id": "Rekognition",
@@ -3275,9 +3033,7 @@
    "endpoint_prefix": "tagging",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "GetResources",
-    "uri": "/"
+    "op": "GetResources"
    },
    "protocol": "json",
    "service_id": "Resource Groups Tagging API",
@@ -3310,9 +3066,7 @@
    "endpoint_prefix": "route53domains",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDomains",
-    "uri": "/"
+    "op": "ListDomains"
    },
    "protocol": "json",
    "service_id": "Route 53 Domains",
@@ -3323,9 +3077,7 @@
    "endpoint_prefix": "route53-recovery-cluster",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListRoutingControls",
-    "uri": "/"
+    "op": "ListRoutingControls"
    },
    "protocol": "json",
    "service_id": "Route53 Recovery Cluster",
@@ -3380,9 +3132,7 @@
    "endpoint_prefix": "route53resolver",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListFirewallDomainLists",
-    "uri": "/"
+    "op": "ListFirewallDomainLists"
    },
    "protocol": "json",
    "service_id": "Route53Resolver",
@@ -3393,8 +3143,7 @@
    "endpoint_prefix": "s3",
    "probe": {
     "method": "GET",
-    "op": "ListBuckets",
-    "uri": "/"
+    "op": "ListBuckets"
    },
    "protocol": "rest-xml",
    "service_id": "S3",
@@ -3454,9 +3203,7 @@
    "api_version": "2010-12-01",
    "endpoint_prefix": "email",
    "probe": {
-    "method": "POST",
-    "op": "ListIdentities",
-    "uri": "/"
+    "op": "ListIdentities"
    },
    "protocol": "query",
    "service_id": "SES",
@@ -3477,9 +3224,7 @@
    "endpoint_prefix": "states",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListActivities",
-    "uri": "/"
+    "op": "ListActivities"
    },
    "protocol": "json",
    "service_id": "SFN",
@@ -3490,9 +3235,7 @@
    "api_version": "2010-03-31",
    "endpoint_prefix": "sns",
    "probe": {
-    "method": "POST",
-    "op": "ListSubscriptions",
-    "uri": "/"
+    "op": "ListSubscriptions"
    },
    "protocol": "query",
    "service_id": "SNS",
@@ -3502,9 +3245,7 @@
    "endpoint_prefix": "sqs",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListQueues",
-    "uri": "/"
+    "op": "ListQueues"
    },
    "protocol": "json",
    "service_id": "SQS",
@@ -3515,9 +3256,7 @@
    "endpoint_prefix": "ssm",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListDocuments",
-    "uri": "/"
+    "op": "ListDocuments"
    },
    "protocol": "json",
    "service_id": "SSM",
@@ -3528,9 +3267,7 @@
    "endpoint_prefix": "ssm-contacts",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListContacts",
-    "uri": "/"
+    "op": "ListContacts"
    },
    "protocol": "json",
    "service_id": "SSM Contacts",
@@ -3575,9 +3312,7 @@
    "endpoint_prefix": "sso",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListInstances",
-    "uri": "/"
+    "op": "ListInstances"
    },
    "protocol": "json",
    "service_id": "SSO Admin",
@@ -3594,9 +3329,7 @@
    "api_version": "2011-06-15",
    "endpoint_prefix": "sts",
    "probe": {
-    "method": "POST",
-    "op": "GetCallerIdentity",
-    "uri": "/"
+    "op": "GetCallerIdentity"
    },
    "protocol": "query",
    "service_id": "STS",
@@ -3606,9 +3339,7 @@
    "endpoint_prefix": "swf",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListDomains",
-    "uri": "/"
+    "op": "ListDomains"
    },
    "protocol": "json",
    "service_id": "SWF",
@@ -3619,9 +3350,7 @@
    "endpoint_prefix": "api.sagemaker",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListClusters",
-    "uri": "/"
+    "op": "ListClusters"
    },
    "protocol": "json",
    "service_id": "SageMaker",
@@ -3701,9 +3430,7 @@
    "endpoint_prefix": "secretsmanager",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListSecrets",
-    "uri": "/"
+    "op": "ListSecrets"
    },
    "protocol": "json",
    "service_id": "Secrets Manager",
@@ -3759,9 +3486,7 @@
    "endpoint_prefix": "servicecatalog",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListPortfolios",
-    "uri": "/"
+    "op": "ListPortfolios"
    },
    "protocol": "json",
    "service_id": "Service Catalog",
@@ -3783,9 +3508,7 @@
    "endpoint_prefix": "servicequotas",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListServices",
-    "uri": "/"
+    "op": "ListServices"
    },
    "protocol": "json",
    "service_id": "Service Quotas",
@@ -3796,9 +3519,7 @@
    "endpoint_prefix": "servicediscovery",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListNamespaces",
-    "uri": "/"
+    "op": "ListNamespaces"
    },
    "protocol": "json",
    "service_id": "ServiceDiscovery",
@@ -3809,9 +3530,7 @@
    "endpoint_prefix": "shield",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListProtectionGroups",
-    "uri": "/"
+    "op": "ListProtectionGroups"
    },
    "protocol": "json",
    "service_id": "Shield",
@@ -3834,9 +3553,7 @@
    "api_version": "2009-04-15",
    "endpoint_prefix": "sdb",
    "probe": {
-    "method": "POST",
-    "op": "ListDomains",
-    "uri": "/"
+    "op": "ListDomains"
    },
    "protocol": "query",
    "service_id": "SimpleDB",
@@ -3863,9 +3580,7 @@
    "endpoint_prefix": "snowball",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAddress",
-    "uri": "/"
+    "op": "DescribeAddress"
    },
    "protocol": "json",
    "service_id": "Snowball",
@@ -3893,9 +3608,7 @@
    "endpoint_prefix": "storagegateway",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListGateways",
-    "uri": "/"
+    "op": "ListGateways"
    },
    "protocol": "json",
    "service_id": "Storage Gateway",
@@ -3917,9 +3630,7 @@
    "endpoint_prefix": "support",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAttachment",
-    "uri": "/"
+    "op": "DescribeAttachment"
    },
    "protocol": "json",
    "service_id": "Support",
@@ -3959,9 +3670,7 @@
    "endpoint_prefix": "textract",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListAdapterVersions",
-    "uri": "/"
+    "op": "ListAdapterVersions"
    },
    "protocol": "json",
    "service_id": "Textract",
@@ -3972,9 +3681,7 @@
    "endpoint_prefix": "timestream-influxdb",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListDbInstances",
-    "uri": "/"
+    "op": "ListDbInstances"
    },
    "protocol": "json",
    "service_id": "Timestream InfluxDB",
@@ -3985,9 +3692,7 @@
    "endpoint_prefix": "query.timestream",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeEndpoints",
-    "uri": "/"
+    "op": "DescribeEndpoints"
    },
    "protocol": "json",
    "service_id": "Timestream Query",
@@ -3998,9 +3703,7 @@
    "endpoint_prefix": "ingest.timestream",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListDatabases",
-    "uri": "/"
+    "op": "ListDatabases"
    },
    "protocol": "json",
    "service_id": "Timestream Write",
@@ -4011,9 +3714,7 @@
    "endpoint_prefix": "transcribe",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListLanguageModels",
-    "uri": "/"
+    "op": "ListLanguageModels"
    },
    "protocol": "json",
    "service_id": "Transcribe",
@@ -4024,9 +3725,7 @@
    "endpoint_prefix": "transfer",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListConnectors",
-    "uri": "/"
+    "op": "ListConnectors"
    },
    "protocol": "json",
    "service_id": "Transfer",
@@ -4037,9 +3736,7 @@
    "endpoint_prefix": "translate",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeTextTranslationJob",
-    "uri": "/"
+    "op": "DescribeTextTranslationJob"
    },
    "protocol": "json",
    "service_id": "Translate",
@@ -4072,9 +3769,7 @@
    "endpoint_prefix": "verifiedpermissions",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListPolicyStores",
-    "uri": "/"
+    "op": "ListPolicyStores"
    },
    "protocol": "json",
    "service_id": "VerifiedPermissions",
@@ -4085,9 +3780,7 @@
    "endpoint_prefix": "voiceid",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "DescribeDomain",
-    "uri": "/"
+    "op": "DescribeDomain"
    },
    "protocol": "json",
    "service_id": "Voice ID",
@@ -4098,9 +3791,7 @@
    "endpoint_prefix": "waf",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListRules",
-    "uri": "/"
+    "op": "ListRules"
    },
    "protocol": "json",
    "service_id": "WAF",
@@ -4111,9 +3802,7 @@
    "endpoint_prefix": "waf-regional",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListRules",
-    "uri": "/"
+    "op": "ListRules"
    },
    "protocol": "json",
    "service_id": "WAF Regional",
@@ -4124,9 +3813,7 @@
    "endpoint_prefix": "wafv2",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListRuleGroups",
-    "uri": "/"
+    "op": "ListRuleGroups"
    },
    "protocol": "json",
    "service_id": "WAFV2",
@@ -4181,9 +3868,7 @@
    "endpoint_prefix": "workmail",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListResources",
-    "uri": "/"
+    "op": "ListResources"
    },
    "protocol": "json",
    "service_id": "WorkMail",
@@ -4200,9 +3885,7 @@
    "endpoint_prefix": "workspaces",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeWorkspaces",
-    "uri": "/"
+    "op": "DescribeWorkspaces"
    },
    "protocol": "json",
    "service_id": "WorkSpaces",
@@ -4235,9 +3918,7 @@
    "endpoint_prefix": "workspaces-instances",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListInstanceTypes",
-    "uri": "/"
+    "op": "ListInstanceTypes"
    },
    "protocol": "json",
    "service_id": "Workspaces Instances",
@@ -4265,9 +3946,7 @@
    "endpoint_prefix": "b2bi",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListCapabilities",
-    "uri": "/"
+    "op": "ListCapabilities"
    },
    "protocol": "json",
    "service_id": "b2bi",
@@ -4329,9 +4008,7 @@
    "endpoint_prefix": "evs",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListEnvironmentConnectors",
-    "uri": "/"
+    "op": "ListEnvironmentConnectors"
    },
    "protocol": "json",
    "service_id": "evs",
@@ -4353,9 +4030,7 @@
    "endpoint_prefix": "forecast",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "DescribeAutoPredictor",
-    "uri": "/"
+    "op": "DescribeAutoPredictor"
    },
    "protocol": "json",
    "service_id": "forecast",
@@ -4385,9 +4060,7 @@
    "endpoint_prefix": "identitystore",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListUsers",
-    "uri": "/"
+    "op": "ListUsers"
    },
    "protocol": "json",
    "service_id": "identitystore",
@@ -4416,9 +4089,7 @@
    "endpoint_prefix": "kendra",
    "json_version": "1.1",
    "probe": {
-    "method": "POST",
-    "op": "ListIndices",
-    "uri": "/"
+    "op": "ListIndices"
    },
    "protocol": "json",
    "service_id": "kendra",
@@ -4473,9 +4144,7 @@
    "endpoint_prefix": "odb",
    "json_version": "1.0",
    "probe": {
-    "method": "POST",
-    "op": "ListAutonomousDatabaseBackups",
-    "uri": "/"
+    "op": "ListAutonomousDatabaseBackups"
    },
    "protocol": "json",
    "service_id": "odb",

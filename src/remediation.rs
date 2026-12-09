@@ -260,6 +260,17 @@ fn decide(l: &Literal, h: &Hazard, ctx: &Context) -> Decision {
     // No Region known from the input itself: a literal of the target is the
     // deployment Region. Without `--from`, only where the input states no environment.
     let unstated = env.is_none() || (ctx.source_region.is_some() && stated.is_none());
+    // AWS SAM does not resolve intrinsic functions in CodeUri, so no expression can
+    // replace the literal there.
+    if h.path.split('.').any(|s| s == "CodeUri") {
+        return Decision {
+            tier: Tier::Flag,
+            action: "set the value for the target",
+            change: "AWS SAM cannot read an intrinsic function in CodeUri. Write the value for the target, or point CodeUri at a local path that SAM packages.".into(),
+            precondition: None,
+            replace: None,
+        };
+    }
     match l.kind {
         HazardKind::ArnPartition => Decision {
             tier: Tier::Fix,
@@ -1209,6 +1220,35 @@ mod tests {
             ),
             [Tier::Flag]
         );
+    }
+
+    /// SAM cannot resolve an intrinsic in CodeUri, so a literal there is the owner's.
+    #[test]
+    fn a_literal_in_sam_code_uri_is_flagged() {
+        let ctx = Context {
+            source_region: Some("eu-central-1"),
+            ..Context::default()
+        };
+        let h = Hazard {
+            logical_id: "F".into(),
+            path: "Properties.CodeUri".into(),
+            literals: vec![lit(HazardKind::RegionLiteral, "eu-central-1")],
+            env: None,
+            value: "s3://b-eu-central-1/k.zip".into(),
+            partition_branch: false,
+        };
+        assert_eq!(decide(&h.literals[0], &h, &ctx).tier, Tier::Flag);
+        let other = Hazard {
+            path: "Properties.Other".into(),
+            ..h.clone()
+        };
+        assert_eq!(decide(&other.literals[0], &other, &ctx).tier, Tier::Fix);
+        // CodeUri as an object (Bucket and Key) takes no intrinsic either.
+        let object = Hazard {
+            path: "Properties.CodeUri.Bucket".into(),
+            ..h.clone()
+        };
+        assert_eq!(decide(&object.literals[0], &object, &ctx).tier, Tier::Flag);
     }
 
     #[test]

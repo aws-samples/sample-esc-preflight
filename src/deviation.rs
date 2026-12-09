@@ -536,23 +536,21 @@ mod tests {
 
     #[test]
     fn property_conditions() {
-        let http = r#"{"Resources":{"A":{"Type":"AWS::ApiGatewayV2::Api","Properties":{"ProtocolType":"HTTP"}}}}"#;
-        let ws = r#"{"Resources":{"A":{"Type":"AWS::ApiGatewayV2::Api","Properties":{"ProtocolType":"WEBSOCKET"}}}}"#;
+        let peer = r#"{"Resources":{"A":{"Type":"AWS::EC2::VPCPeeringConnection","Properties":{"PeerRegion":"eu-west-1"}}}}"#;
         let plain = r#"{"Resources":{"S":{"Type":"AWS::SecretsManager::Secret","Properties":{"ReplicaRegions":[]}}}}"#;
         let multi = r#"{"Resources":{"S":{"Type":"AWS::SecretsManager::Secret","Properties":{"ReplicaRegions":[{"Region":"x"}]}}}}"#;
-        assert_eq!(scan(http).0.len(), 1);
-        // The fixture page has no WebSockets sentence, so that rule is stale, not fired.
-        let (d, stale) = scan(ws);
-        assert!(d.is_empty() && stale.contains(&"apigateway-websocket-api".to_string()));
+        // The fixture page has no peering sentence, so that rule is stale, not fired.
+        let (d, stale) = scan(peer);
+        assert!(d.is_empty() && stale.contains(&"vpc-inter-region-peering".to_string()));
         assert!(scan(plain).0.is_empty());
         assert_eq!(scan(multi).0.len(), 1);
     }
 
     #[test]
     fn a_contradicted_blocker_is_a_guide_conflict() {
-        let http = r#"{"Resources":{"A":{"Type":"AWS::ApiGatewayV2::Api","Properties":{"ProtocolType":"HTTP"}}}}"#;
-        let d = assessed(http);
-        assert_eq!(d[0].conflict.as_deref(), Some("HTTP API"));
+        let optimized = r#"{"Resources":{"A":{"Type":"AWS::RDS::DBInstance","Properties":{"Engine":"aurora-postgresql","DBInstanceClass":"db.r6gd.xlarge"}}}}"#;
+        let d = assessed(optimized);
+        assert_eq!(d[0].conflict.as_deref(), Some("Aurora Optimized Reads"));
         assert!(!d[0].blocks());
     }
 

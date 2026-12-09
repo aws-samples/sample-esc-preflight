@@ -46,8 +46,9 @@ esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
 
 What it does:
 
-- It applies only the `fix` tier; there is no option for another. The input is never modified, `--out` must be another file, and an existing `--out` needs `--force`.
-- A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`. Comments, key order and layout outside the edited values stay. An AWS SAM template is rewritten the same way.
+- It applies only the `fix` tier; there is no option for another. The input is never modified: `--out` and `--report` must be other files than the input and each other, also through links, and an existing `--out` needs `--force`.
+- A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`; a value that is only the Region becomes `Ref: AWS::Region`, and the Region in `Fn::GetAZs` becomes an empty string, which means the Region of the stack. Comments, key order and layout outside the edited values stay. An AWS SAM template is rewritten the same way.
+- The template is read on its own, also when it sits next to a `cdk.out` manifest, so the scan of the new file finds what the rewrite left.
 - With `--from <region>`, a Region literal of that Region is a `fix`, so `rewrite` replaces it without another option.
 - `propose` and `flag` changes stay in the new template. The summary and the report's `required_changes` list them for the agent skill, which asks before each proposal.
 
@@ -58,16 +59,18 @@ What it skips, with the reason in the summary and in the report's `skipped` list
 | A change without a replacement | The owner decides the replacement |
 | A block scalar or a value over several lines | A splice would change the layout around it |
 | A value that is not at its path in the file | It is generated or merged, for example by `Fn::ForEach` |
+| A value in a short-form function that takes it as it is, such as `!Length`, or text around the Region in `Fn::GetAZs` | `Fn::Sub` cannot stand there |
+| An edit that would leave the template unreadable | The other edits are still made |
 
-The scan ignores a CloudFormation `Description` string, which is free text, so `rewrite` never edits one.
+The scan ignores the `Description` of a resource and of the AWS SAM `Globals`, which is free text, so `rewrite` never edits one.
 
-A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split` is not skipped but flagged: these take a name, an attribute or a literal string, so no edit in the template works. It is listed under "Left for you" and in the report's `flagged` list, counts in `needs_decision`, and the agent skill records it for the owner.
+A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split`, is not skipped but flagged: these take a name, an attribute or a literal string, so no edit in the template works. It is listed under "Left for you" and in the report's `flagged` list, counts in `needs_decision`, and the agent skill records it for the owner. A literal in the `CodeUri` of an AWS SAM function is a flag in the scan already, since AWS SAM cannot read an intrinsic function there, so it appears in `required_changes`.
 
 Why `rewrite` flags these instead of editing them: a Region, partition or `amazonaws.com` string in such a place is an identifier or a separator. Changing it would break a reference or the list the delimiter builds. The skill never edits for a flag, so a person decides.
 
 `rewrite` rejects input that is not one template file: a directory, `cdk.out`, a Terraform plan and standard input, and a template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions`, because a macro changes the template after the edit.
 
-The JSON report follows [`schema/rewrite.schema.json`](../schema/rewrite.schema.json). It goes to `--report <file>`, or to stdout when stdout is redirected. `applied`, `skipped` and `flagged` hold one entry per decision, with its resources and places, and `outcome` is the scan of the new version, so `--fail-on` exits 2 on what the new version still has. The two scans read the public sources once.
+The JSON report follows [`schema/rewrite.schema.json`](../schema/rewrite.schema.json). It goes to `--report <file>`, or to stdout when stdout is redirected. `applied`, `skipped` and `flagged` hold one entry per decision, with its resources and places: the `path`, the text found, and the replacement or the reason. `outcome` and `required_changes` come from the scan of the new version, so `--fail-on` exits 2 on what the new version still has. The two scans read the public sources once.
 
 The CLI never calls a model. The agent skill is the only place a model runs.
 

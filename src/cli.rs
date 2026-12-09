@@ -51,7 +51,8 @@ struct RewriteArgs {
     /// The CloudFormation or AWS SAM template to read (JSON or YAML). It is never
     /// modified.
     path: String,
-    /// The new version to write. Must be a different file from the input.
+    /// The new version to write, replacing a file only with --force. Must not be the input
+    /// or the report, also through a link. Missing directories are created.
     #[arg(long)]
     out: PathBuf,
     /// Replace --out when it exists.
@@ -68,7 +69,7 @@ struct RewriteArgs {
     #[arg(long)]
     role_arn: Option<String>,
     /// Write the JSON report here. Without it, the report goes to stdout when stdout is
-    /// redirected or piped.
+    /// redirected or piped. Must not be the input or --out.
     #[arg(long)]
     report: Option<PathBuf>,
     /// Indent the JSON report for reading; it is compact by default.
@@ -102,6 +103,11 @@ Scans the template, applies the `fix` changes of the report to a copy, writes it
 and scans the copy again. The input is never modified, and comments and layout outside
 the edited values stay. Changes that need a decision (`propose`, `flag`) are left for the
 esc-preflight agent skill. For a CDK app, a cdk.out directory or Terraform, use the skill.
+The template is read on its own, also when it sits in a cdk.out directory.
+
+The summary goes to stderr. The JSON report goes to --report, or to stdout when that is
+redirected. It lists the edits made and the edits skipped, each with its path, the text
+found and the replacement or the reason, and what the new version still needs.
 
 Examples:
   esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
@@ -448,6 +454,52 @@ fn std_stream(_: &std::fs::Metadata) -> Option<StdStream> {
 fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// `a` and `b` name one file: the same path after links are resolved, or two names
+/// (hard links) of one file.
+fn same_target(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let resolved = |p: &std::path::Path| resolve(p);
+    if resolved(a).is_some_and(|x| Some(x) == resolved(b)) {
+        return true;
+    }
+    std::fs::metadata(a)
+        .ok()
+        .zip(std::fs::metadata(b).ok())
+        .is_some_and(|(x, y)| same_file(&x, &y))
+}
+
+/// The file `p` names once it exists: its longest existing ancestor with links resolved,
+/// then the missing rest without `.` and `..`. None of the rest exists, so none of it can
+/// be a link.
+fn resolve(p: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+    let abs = std::path::absolute(p).ok()?;
+    let mut base = abs.as_path();
+    let mut rest = Vec::new();
+    let real = loop {
+        if let Ok(real) = base.canonicalize() {
+            break real;
+        }
+        rest.push(base.components().next_back()?);
+        base = base.parent()?;
+    };
+    let mut out = real;
+    for c in rest.into_iter().rev() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 fn replace_via_rename(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
@@ -980,18 +1032,19 @@ fn check_rewrite_args(args: &RewriteArgs) -> Result<()> {
     if !input.is_file() {
         return Err(ScanError::Input(format!("{}: no such file", args.path)));
     }
-    let same = args
-        .out
-        .canonicalize()
-        .ok()
-        .zip(input.canonicalize().ok())
-        .is_some_and(|(a, b)| a == b);
-    if same || args.out == input {
+    if same_target(&args.out, input) {
         return Err(ScanError::Input(
             "--out must be a different file than the input: the input is never modified".into(),
         ));
     }
-    if args.out.exists() && !args.force {
+    if let Some(report) = &args.report
+        && (same_target(report, input) || same_target(report, &args.out))
+    {
+        return Err(ScanError::Input(
+            "--report must be a different file than the input and --out".into(),
+        ));
+    }
+    if std::fs::symlink_metadata(&args.out).is_ok() && !args.force {
         return Err(ScanError::Input(format!(
             "{} exists; pass --force to replace it",
             args.out.display()
@@ -1020,18 +1073,37 @@ fn check_rewrite_input(args: &RewriteArgs, t: &Template) -> Result<()> {
     Ok(())
 }
 
+/// `create_dir_all` that records each directory it creates, outermost first. A
+/// directory another process makes meanwhile is accepted and not recorded.
+fn create_dirs(dir: &std::path::Path, made: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    let missing: Vec<_> = dir
+        .ancestors()
+        .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
+        .collect();
+    for d in missing.into_iter().rev() {
+        match std::fs::create_dir(d) {
+            Ok(()) => made.push(d.to_path_buf()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && d.is_dir() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// Scans the input, writes the new version and scans that. The data of the one fetch
 /// serves both scans.
 fn rewrite_run(args: &RewriteArgs, fetch: Fetch<'_>) -> Result<crate::rewrite::Rewrite> {
     check_rewrite_args(args)?;
     let scan = rewrite_scan_args(args, &args.path);
     tui::phase(format!("reading {}", args.path));
-    let template = read_input(Some(&args.path), &args.to)?;
+    // The one read of the input, bounded as the scan's. The template is read on its
+    // own, as a scan of the new file reads it: a manifest next to the input gives the
+    // new file no environment.
+    let text = reader::read_bounded(std::path::Path::new(&args.path), reader::MAX_INPUT_BYTES)?;
+    let template = reader::parse_text(&text)?;
     check_rewrite_input(args, &template)?;
     let fetched = fetch(&scan, &template)?;
     let (report, _) = evaluate(&scan, &template, &fetched);
-    let text = std::fs::read_to_string(&args.path)
-        .map_err(|e| ScanError::Input(format!("cannot read {}: {e}", args.path)))?;
     tui::phase("rewriting the template");
     let done = crate::rewrite::apply(&text, &report.required_changes)?;
     let out = args.out.to_string_lossy().into_owned();
@@ -1043,11 +1115,24 @@ fn rewrite_run(args: &RewriteArgs, fetch: Fetch<'_>) -> Result<crate::rewrite::R
     // The rewrite wraps values in Fn::Sub and adds no resource type, property or
     // service, so what was fetched for the input answers for the new version as well.
     let (after, _) = evaluate(&rewrite_scan_args(args, &out), &rewritten, &fetched);
-    if let Some(dir) = args.out.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| ScanError::Input(format!("cannot create {}: {e}", dir.display())))?;
+    // Both directories exist before anything is written, so a missing report directory
+    // never leaves a template behind on its own. Directories made here are removed again
+    // when a later one cannot be made.
+    let mut made = Vec::new();
+    for path in std::iter::once(&args.out).chain(args.report.as_ref()) {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+            && let Err(e) = create_dirs(dir, &mut made)
+        {
+            for d in made.iter().rev() {
+                let _ = std::fs::remove_dir(d);
+            }
+            return Err(ScanError::Input(format!(
+                "cannot create {}: {e}",
+                dir.display()
+            )));
+        }
     }
-    std::fs::write(&args.out, &done.text)
+    replace_file(&args.out, &done.text)
         .map_err(|e| ScanError::Input(format!("cannot write {out}: {e}")))?;
     Ok(crate::rewrite::Rewrite {
         input: args.path.clone(),
@@ -1716,10 +1801,7 @@ mod tests {
         let (without, text) = region(&[]);
         assert!(text.contains("DEPLOY_REGION: eu-central-1"), "{text}");
         let (with, text) = region(&["--from", "eu-central-1"]);
-        assert!(
-            text.contains("DEPLOY_REGION: !Sub \"${AWS::Region}\""),
-            "{text}"
-        );
+        assert!(text.contains("DEPLOY_REGION: !Ref AWS::Region"), "{text}");
         assert!(with > without);
     }
 
@@ -1809,6 +1891,159 @@ mod tests {
         assert!(check(&[&existing]).contains("--force"));
         let forced = rewrite_args(&[&input, "--out", &existing, "--force"]);
         assert!(check_rewrite_args(&forced).is_ok());
+    }
+
+    #[test]
+    fn rewrite_never_writes_the_input_through_a_link_or_a_report() {
+        let dir = Scratch::new("links");
+        let input = dir.file("t.yaml");
+        std::fs::write(&input, "Resources: {}\n").unwrap();
+        let hard = dir.file("hard.yaml");
+        std::fs::hard_link(&input, &hard).unwrap();
+        let out = dir.file("out.yaml");
+        let check = |extra: &[&str]| {
+            let mut argv = vec![input.as_str(), "--force"];
+            argv.extend(extra);
+            check_rewrite_args(&rewrite_args(&argv))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(check(&["--out", &hard]).contains("different file"));
+        assert!(check(&["--out", &out, "--report", &input]).contains("--report must"));
+        assert!(check(&["--out", &out, "--report", &hard]).contains("--report must"));
+        assert!(check(&["--out", &out, "--report", &out]).contains("--report must"));
+        assert!(
+            check(&["--out", &out, "--report", &dir.file("./out.yaml")]).contains("--report must")
+        );
+        #[cfg(unix)]
+        {
+            let soft = dir.file("soft.yaml");
+            std::os::unix::fs::symlink(&input, &soft).unwrap();
+            assert!(check(&["--out", &soft]).contains("different file"));
+            assert!(check(&["--out", &out, "--report", &soft]).contains("--report must"));
+            // A link to nothing is an existing path as well.
+            let dangling = dir.file("dangling.yaml");
+            std::os::unix::fs::symlink(dir.file("nothing"), &dangling).unwrap();
+            let args = rewrite_args(&[&input, "--out", &dangling]);
+            assert!(
+                check_rewrite_args(&args)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--force")
+            );
+        }
+        // A directory that does not exist yet: the paths are compared as written.
+        let new = dir.file("nd/x.yaml");
+        assert!(check(&["--out", &new, "--report", &new]).contains("--report must"));
+        #[cfg(unix)]
+        {
+            // The same new path reached through a link to an existing directory, also
+            // with `..` after the link, which the system resolves from the link's target.
+            std::fs::create_dir_all(dir.file("a/b")).unwrap();
+            std::os::unix::fs::symlink(dir.file("a/b"), dir.file("sl")).unwrap();
+            let via = dir.file("sl/nd/x.yaml");
+            let direct = dir.file("a/b/nd/x.yaml");
+            assert!(check(&["--out", &via, "--report", &direct]).contains("--report must"));
+            let up = dir.file("sl/../nd/y.yaml");
+            let target = dir.file("a/nd/y.yaml");
+            assert!(check(&["--out", &up, "--report", &target]).contains("--report must"));
+        }
+        let fine = rewrite_args(&[&input, "--out", &out, "--report", &dir.file("r.json")]);
+        assert!(check_rewrite_args(&fine).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rewrite_replaces_a_link_at_out_and_leaves_what_it_pointed_to() {
+        let dir = Scratch::new("replace");
+        let target = dir.file("other.yaml");
+        std::fs::write(&target, "other\n").unwrap();
+        let link = dir.file("link.yaml");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let path = fixture("rewrite-template.yaml");
+        let args = rewrite_args(&[&path, "--out", &link, "--force", "--from", "eu-central-1"]);
+        rewrite_run(&args, &|_, t| Ok(offline(t))).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "other\n");
+        assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert!(
+            std::fs::read_to_string(&link)
+                .unwrap()
+                .contains("!Ref AWS::Region")
+        );
+    }
+
+    #[test]
+    fn the_report_directory_is_created_before_the_template_is_written() {
+        let dir = Scratch::new("reportdir");
+        let path = fixture("rewrite-template.yaml");
+        let out = dir.file("o/t.yaml");
+        let report = dir.file("r/new/rep.json");
+        let args = rewrite_args(&[&path, "--out", &out, "--report", &report]);
+        rewrite_run(&args, &|_, t| Ok(offline(t))).unwrap();
+        assert!(std::path::Path::new(&out).is_file());
+        assert!(std::path::Path::new(&report).parent().unwrap().is_dir());
+        // A report directory that cannot be made: the template's new directory goes too.
+        std::fs::write(dir.file("blk"), "").unwrap();
+        let out = dir.file("o2/t.yaml");
+        let report = dir.file("blk/x/rep.json");
+        let args = rewrite_args(&[&path, "--out", &out, "--report", &report]);
+        assert!(rewrite_run(&args, &|_, t| Ok(offline(t))).is_err());
+        assert!(!std::path::Path::new(&dir.file("o2")).exists());
+    }
+
+    #[test]
+    fn new_directories_of_a_relative_path_are_made_and_recorded() {
+        let top = PathBuf::from(format!("esc-preflight-rel-{}", std::process::id()));
+        let mut made = Vec::new();
+        let made_ok = create_dirs(&top.join("a"), &mut made);
+        let a_is_dir = top.join("a").is_dir();
+        let _ = std::fs::remove_dir_all(&top);
+        made_ok.unwrap();
+        assert!(a_is_dir);
+        assert_eq!(made, [top.clone(), top.join("a")]);
+    }
+
+    #[test]
+    fn a_template_next_to_a_cdk_manifest_is_rewritten_as_a_scan_of_the_copy_reads_it() {
+        let (r, text) = rewritten(
+            "cdk.out/AppStack.template.json",
+            &["--from", "eu-central-1"],
+        );
+        // The manifest names eu-central-1 as the environment; the copy has no manifest.
+        assert!(r.applied.iter().any(|a| a.path == "Properties.BucketName"));
+        assert!(
+            r.after
+                .required_changes
+                .iter()
+                .all(|c| c.tier != remediation::Tier::Fix),
+            "{:?}",
+            r.after.required_changes
+        );
+        let dir = Scratch::new("copy");
+        let copy = dir.file("copy.json");
+        std::fs::write(&copy, &text).unwrap();
+        let mut scan = scan_args(&copy);
+        scan.from = Some("eu-central-1".into());
+        let (plain, ..) = assess_with(&scan, &|_, t| Ok(offline(t))).unwrap();
+        assert_eq!(
+            serde_json::to_string(&plain.required_changes).unwrap(),
+            serde_json::to_string(&r.after.required_changes).unwrap(),
+            "the rewrite's own scan agrees with a scan of the written file"
+        );
+    }
+
+    #[test]
+    fn a_hint_suggests_from_when_region_literals_are_only_proposals() {
+        let summary = |extra: &[&str]| {
+            let (r, _) = rewritten("rewrite-template.yaml", extra);
+            let run = tui::Run {
+                elapsed: None,
+                json: tui::Destination::Nowhere,
+            };
+            crate::summary::rewrite_summary(&r, tui::Style::default(), &run)
+        };
+        assert!(summary(&[]).contains("`--from <region>`"));
+        assert!(!summary(&["--from", "eu-central-1"]).contains("--from <region>"));
     }
 
     #[test]

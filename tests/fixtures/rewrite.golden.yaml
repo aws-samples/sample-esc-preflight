@@ -20,11 +20,16 @@ Resources:
       Environment:
         Variables:
           QUEUE_URL: !Sub "https://sqs.${AWS::Region}.${AWS::URLSuffix}/111122223333/jobs"
-          DEPLOY_REGION: !Sub "${AWS::Region}"
+          DEPLOY_REGION: !Ref AWS::Region
+          BUCKET: !Sub "arn:${AWS::Partition}:s3:::jobs-${AWS::Region}" # quoted
+          TOPIC: !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:jobs" # in a Sub
   Subnet:
     Type: AWS::EC2::Subnet
     Properties:
       AvailabilityZone: eu-central-1a
+      Tags:
+        - Key: zones
+          Value: !Select [0, !GetAZs ""] # current Region
 Outputs:
   QueueUrl:
     Value: !Sub "https://sqs.${AWS::Region}.${AWS::URLSuffix}/111122223333/jobs"

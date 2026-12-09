@@ -1,6 +1,6 @@
-//! The summary of `rewrite`, in the same frame as the scan's. Nothing is cut to fit:
-//! text wraps, inside a word when it has no space, so a path or an expression stays
-//! whole at 72 columns.
+//! The summary of `rewrite`, in the same frame as the scan's, with its width: the
+//! terminal's, from 72 to 100 columns. Nothing is cut to fit: text wraps, inside a word
+//! when it has no space, so a path or an expression stays whole.
 
 use crate::remediation::Tier;
 use crate::report::{clean, unique};
@@ -49,6 +49,38 @@ fn put(f: &mut Frame, lead: &str, text: &str, paint: impl Fn(&str) -> String) {
         };
         f.line(format!("{head}{}", paint(l)));
     }
+}
+
+/// Marks the text that is code to type, in text that is wrapped before it is painted.
+const CODE_ON: char = '\u{1}';
+const CODE_OFF: char = '\u{2}';
+
+/// Like [`put`], and the text between the code marks is painted as code.
+fn put_code(f: &mut Frame, lead: &str, text: &str) {
+    let pen = f.pen;
+    let on = std::cell::Cell::new(false);
+    put(f, lead, text, |line| {
+        let mut out = String::new();
+        let mut piece = String::new();
+        let mut flush = |piece: &mut String, code: bool| {
+            if code && !piece.is_empty() {
+                out.push_str(&pen.code(piece));
+            } else {
+                out.push_str(piece);
+            }
+            piece.clear();
+        };
+        for c in line.chars() {
+            if c == CODE_ON || c == CODE_OFF {
+                flush(&mut piece, on.get());
+                on.set(c == CODE_ON);
+            } else {
+                piece.push(c);
+            }
+        }
+        flush(&mut piece, on.get());
+        out
+    });
 }
 
 fn more(f: &mut Frame, pen: &Pen, rest: usize) {
@@ -165,13 +197,18 @@ pub fn rewrite_summary(r: &Rewrite, st: Style, run: &Run) -> String {
     let applied = by_key(r.applied.iter().map(|a| {
         (
             place(&a.logical_id, a.cdk_path.as_deref(), &a.path),
-            format!("{}  {}  {}", clean(&a.before), pen.arrow(), clean(&a.after)),
+            format!(
+                "`{}` {} {CODE_ON}{}{CODE_OFF}",
+                clean(&a.before),
+                pen.arrow(),
+                clean(&a.after)
+            ),
         )
     }));
     for (key, edits) in applied.iter().take(SHOWN) {
         put(&mut f, &format!("  {} ", pen.ok()), key, |l| pen.bold(l));
         for e in edits {
-            put(&mut f, &format!("    {} ", pen.elbow()), e, str::to_string);
+            put_code(&mut f, &format!("    {} ", pen.elbow()), e);
         }
     }
     more(
@@ -262,6 +299,18 @@ pub fn rewrite_summary(r: &Rewrite, st: Style, run: &Run) -> String {
             put(&mut f, &format!("    {} ", pen.elbow()), pl, |l| pen.dim(l));
         }
         more(&mut f, &pen, places.len().saturating_sub(SHOWN));
+    }
+    // Region literals stay proposals while the Region the workload runs in is unknown.
+    if p.source_region.is_none()
+        && r.left()
+            .any(|c| c.tier == Tier::Propose && c.cause.ids.iter().any(|i| i == "region-literal"))
+    {
+        f.line(format!(
+            "  {} {} {}",
+            pen.dim("Pass"),
+            pen.code("--from <region>"),
+            pen.dim("to apply Region literals as fixes.")
+        ));
     }
     if decisions > 0 {
         put(
