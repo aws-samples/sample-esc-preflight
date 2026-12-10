@@ -104,6 +104,7 @@ pub struct Run {
 /// Text segments: `(r, g, b)` with the 256-color fallback.
 const ACCENT: ((u8, u8, u8), u8) = ((64, 196, 176), 79);
 const RED: ((u8, u8, u8), u8) = ((255, 107, 128), 204);
+const YELLOW: ((u8, u8, u8), u8) = ((240, 200, 90), 221);
 const ON_ACCENT: ((u8, u8, u8), u8) = ((10, 25, 25), 233);
 
 /// Paints and draws in one style.
@@ -143,6 +144,9 @@ impl Pen {
     }
     pub fn red(&self, s: &str) -> String {
         self.paint(&self.rgb(RED, false), s)
+    }
+    pub fn yellow(&self, s: &str) -> String {
+        self.paint(&self.rgb(YELLOW, false), s)
     }
     pub fn dim(&self, s: &str) -> String {
         self.paint("2", s)
@@ -184,7 +188,7 @@ impl Pen {
         self.acc(self.g("✔", "+"))
     }
     pub fn verify(&self) -> String {
-        "?".into()
+        self.yellow("?")
     }
     pub fn note(&self) -> String {
         self.acc("!")

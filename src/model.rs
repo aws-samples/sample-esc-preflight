@@ -146,10 +146,11 @@ pub struct Template {
 
 impl Template {
     pub fn kind(&self) -> InputKind {
-        let cdk = self.assembly || self.resources.values().any(|r| r.cdk_path.is_some());
+        // A single template that carries CDK metadata (a synthesized AWS Solutions
+        // template, say) is edited as CloudFormation: only a cloud assembly is CDK input.
         match self.format {
             SourceFormat::TerraformPlan => InputKind::TerraformPlan,
-            SourceFormat::Cloudformation if cdk => InputKind::CdkAssembly,
+            SourceFormat::Cloudformation if self.assembly => InputKind::CdkAssembly,
             SourceFormat::Cloudformation if self.sam => InputKind::Sam,
             SourceFormat::Cloudformation => InputKind::Cloudformation,
         }

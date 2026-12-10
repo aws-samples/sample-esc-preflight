@@ -11,6 +11,8 @@ use crate::tui::{Frame, Run, Style, elapsed, fit, pad};
 
 mod moves;
 pub use moves::{compare_summary, plan_summary};
+mod rewrite;
+pub use rewrite::rewrite_summary;
 
 /// Required changes shown before the rest is left to the JSON report.
 pub(crate) const MAX_CHANGE_LINES: usize = 8;
@@ -620,9 +622,9 @@ pub(crate) struct Group {
 /// Required changes that read the same in short, worst tier first, then the most
 /// frequent.
 pub(crate) fn change_groups(r: &Report) -> Vec<Group> {
-    let format_of = |c: &RequiredChange| match r.data_provenance.source_format {
+    let format_of = |_: &RequiredChange| match r.data_provenance.source_format {
         SourceFormat::TerraformPlan => 2,
-        SourceFormat::Cloudformation if c.cdk_path.is_some() => 1,
+        SourceFormat::Cloudformation if r.data_provenance.input_kind == InputKind::CdkAssembly => 1,
         SourceFormat::Cloudformation => 0,
     };
     let mut groups: Vec<(Group, Vec<&RequiredChange>)> = Vec::new();

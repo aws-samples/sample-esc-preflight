@@ -38,7 +38,22 @@ def usable(model, protocol, op_name):
     method = op.http.get("method", "POST")
     if "{" in uri or (protocol.startswith("rest") and method != "GET"):
         return None
-    return {"op": op_name, "method": method, "uri": uri}
+    p = {"op": op_name}
+    # POST and / are the defaults the scanner assumes.
+    if method != "POST":
+        p["method"] = method
+    if uri != "/":
+        p["uri"] = uri
+    return p
+
+
+def slim(p):
+    """Keeps the partition keys the scanner reads."""
+    return {
+        "id": p["id"],
+        "outputs": {k: p["outputs"][k] for k in ("dnsSuffix", "dualStackDnsSuffix")},
+        "regions": {r: {"description": v["description"]} for r, v in p["regions"].items()},
+    }
 
 
 def probe(model, protocol, preferred):
@@ -83,6 +98,7 @@ def main() -> None:
     print(f"{len(services)} services, {sum('probe' in s for s in services)} probes -> {path}")
     # Partition facts: ARN prefixes, DNS suffixes and regions per partition.
     parts = json.loads((Path(botocore.__file__).parent / "data" / "partitions.json").read_text())
+    parts = {"partitions": [slim(p) for p in parts["partitions"]]}
     parts["botocore_version"] = botocore.__version__
     dest = path.with_name("partitions.json")
     dest.write_text(json.dumps(parts, indent=1, sort_keys=True) + "\n", encoding="utf-8")

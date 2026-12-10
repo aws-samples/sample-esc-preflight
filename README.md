@@ -10,7 +10,7 @@ Checks a CloudFormation or AWS SAM template, CDK app or Terraform plan for compa
 
 Two more commands help plan a move: `plan` says how each resource reaches the target with IaC, which data stores to fill and what blocks, and `compare` lists what one Region offers and another does not.
 
-It runs locally, read-only, and makes no AI model calls.
+It runs locally, never modifies your input, and makes no AI model calls.
 
 ![esc-preflight scanning a CDK app, then its summary](docs/scan.gif)
 
@@ -50,6 +50,14 @@ Run in your project directory:
 * For a template that does not say which Region it was written for, add `--from <region>` with the Region it runs in today: a literal of that Region then counts as the deployment's own Region, and its fix is the deployment Region.
 * The summary goes to stderr. The JSON report goes to `--out <file>`, or to stdout when it is redirected; the summary's last line says where it went.
 * Add `--profile <profile>` to also check your account in the target (live mode, recommended). Use a read-only role: live mode needs [`iam/esc-preflight-readonly.json`](iam/esc-preflight-readonly.json) plus read access to the services in your input, such as the AWS managed `ReadOnlyAccess` policy. The policy allows `iam:ListAttachedRolePolicies` on every role so the scanner can see whether its own role has `ReadOnlyAccess`; to narrow it, set its `Resource` to the scanning role's ARN. That narrows the role only where no other policy, such as `ReadOnlyAccess`, grants `iam:List*`.
+
+## Rewrite
+
+`rewrite` writes a copy of a single CloudFormation or AWS SAM template with the `fix` changes applied and scans the copy again. [More in the user guide](docs/user-guide.md#rewrite).
+
+```bash
+esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
+```
 
 ## Plan
 
@@ -107,10 +115,10 @@ The server's answers go into the gap register; the scanner's report alone decide
 | `--timeout <seconds>` | `60` | Per-request timeout |
 | `-q`, `--quiet` | | No summary and no progress line |
 
-`esc-preflight plan` takes the scan options except `--fail-on` and `--all`. `esc-preflight compare --from <region>` requires `--from` and takes `--to`, the live mode options, `--properties`, `--out`, `--pretty`, `--timeout` and `-q`.
+`esc-preflight plan` takes the scan options except `--fail-on` and `--all`. `esc-preflight rewrite <template> --out <file>` takes `--to`, `--from`, the live mode options, `--account`, `--fail-on`, `--force`, `--report`, `--pretty`, `--timeout` and `-q`. `esc-preflight compare --from <region>` requires `--from` and takes `--to`, the live mode options, `--properties`, `--out`, `--pretty`, `--timeout` and `-q`.
 
 
-Exit codes: `0` report produced, `1` invalid input, `2` `--fail-on` matched (`scan` only), `3` a data source failed, `4` live-mode authentication failed.
+Exit codes: `0` report produced, `1` invalid input, `2` `--fail-on` matched (`scan` and `rewrite`), `3` a data source failed, `4` live-mode authentication failed.
 
 CI example:
 

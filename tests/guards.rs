@@ -28,6 +28,8 @@ const TEST_ONLY_HOSTS: &[&str] = &[
     "docs.aws.eu.evil.test",
     "sqs.eu-central-1.amazonaws.com",
     "sqs.eusc-de-east-1.amazonaws.eu",
+    // The ignored rewrite test downloads a public AWS Solutions template.
+    "solutions-reference.s3.amazonaws.com",
     "schema.cloudformation.eu-west-1.amazonaws.com",
     "schema.cloudformation.cn-north-1.amazonaws.com.cn",
     "schema.cloudformation.amazonaws.com",

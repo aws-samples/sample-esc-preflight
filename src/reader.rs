@@ -145,12 +145,13 @@ fn parse_with_env(text: &str, env: Option<DeployEnv>) -> Result<Template> {
 }
 
 fn yaml_document(text: &str) -> Result<Value> {
-    // CloudFormation accepts flow collections (`{ ... }`, `[ ... ]`) whose continuation
-    // lines are not indented past the line that opens them; YAML does not. Such input is
-    // read again with those lines indented. Input that parses as is takes the first path.
+    // CloudFormation accepts flow collections (`{ ... }`, `[ ... ]`) and quoted scalars
+    // whose continuation lines are not indented past the line that opens them; YAML does
+    // not. Such input is read again with those lines indented. Input that parses as is
+    // takes the first path.
     let docs = match load(text)? {
         Ok(docs) => docs,
-        Err(e) => match indent_flow_continuations(text).as_deref().map(load) {
+        Err(e) => match loosen(text).as_deref().map(load) {
             Some(Ok(Ok(docs))) => docs,
             Some(Err(rejected)) => return Err(rejected),
             _ => return Err(ScanError::Input(format!("not valid JSON or YAML: {e}"))),
@@ -202,7 +203,7 @@ fn too_deep() -> ScanError {
 /// Indents the continuation lines of multi-line flow collections past the line that
 /// opens them, or `None` when nothing needs it. Only spaces are inserted, so line numbers
 /// stay; block scalars and quoted strings are left as they are.
-fn indent_flow_continuations(text: &str) -> Option<String> {
+pub(crate) fn indent_flow_continuations(text: &str) -> Option<String> {
     let indent = |l: &str| l.len() - l.trim_start_matches(' ').len();
     let (mut out, mut changed) = (String::with_capacity(text.len() + 256), false);
     let mut depth = 0usize;
@@ -270,6 +271,183 @@ fn indent_flow_continuations(text: &str) -> Option<String> {
         }
     }
     changed.then_some(out)
+}
+
+/// Indents the continuation lines of quoted scalars that span lines and close at their
+/// key's indentation, as CloudFormation accepts them, or `None` when nothing needs it
+/// or the text holds a multi-line quote of another shape. Only a quote that starts the
+/// value of a `key: `, after an optional anchor or tag, is carried over line ends, and
+/// its line of closing holds nothing after the quote but spaces or a comment. Only
+/// spaces are inserted, so line numbers stay, and a quoted scalar folds the leading
+/// spaces of its continuation lines away, so its value stays. The numbers of the
+/// indented lines, counted from 1, come with the text.
+pub(crate) fn indent_quote_continuations(text: &str) -> Option<(String, Vec<usize>)> {
+    let indent = |l: &str| l.len() - l.trim_start_matches(' ').len();
+    let mut out = String::with_capacity(text.len() + 256);
+    let mut padded = Vec::new();
+    // Indentation of a block scalar's header line while inside the scalar.
+    let mut scalar: Option<usize> = None;
+    // The open quote and the least indentation of its continuation lines.
+    let mut open: Option<(char, usize)> = None;
+    for (n, line) in text.split_inclusive('\n').enumerate() {
+        let body = line.trim_end_matches(['\n', '\r']);
+        if let Some((q, min)) = open {
+            let mut line_out = line.to_string();
+            if !body.trim().is_empty() && indent(body) < min {
+                line_out.insert_str(0, &" ".repeat(min - indent(body)));
+                padded.push(n + 1);
+            }
+            if let Some(end) = quote_end(body, q) {
+                if !nothing_follows(&body[end..]) {
+                    return None;
+                }
+                open = None;
+            }
+            out.push_str(&line_out);
+        } else {
+            if let Some(h) = scalar {
+                if body.trim().is_empty() || indent(body) > h {
+                    out.push_str(line);
+                    continue;
+                }
+                scalar = None;
+            }
+            out.push_str(line);
+            // A block scalar header, whatever its key: the last word before any comment.
+            let code = body
+                .find(" #")
+                .or_else(|| body.find("\t#"))
+                .map_or(body, |e| &body[..e]);
+            if code
+                .trim_end()
+                .rsplit([' ', '\t'])
+                .next()
+                .is_some_and(|w| w.starts_with(['|', '>']) && w.len() <= 3)
+            {
+                scalar = Some(indent(body));
+                continue;
+            }
+            let Some((key_col, keyed, v)) = value_start(body) else {
+                continue;
+            };
+            let value = &body[v..];
+            if let Some(q @ ('\'' | '"')) = value.chars().next()
+                && quote_end(&value[1..], q).is_none()
+            {
+                if !keyed {
+                    return None;
+                }
+                open = Some((q, key_col + 2));
+            }
+        }
+        // Real templates grow by a few percent, crafted ones by orders of magnitude.
+        if out.len() > 2 * text.len() + (1 << 20) {
+            return None;
+        }
+    }
+    (!padded.is_empty() && open.is_none()).then_some((out, padded))
+}
+
+/// Where a line's value starts: the column of its key after any `- ` of sequence
+/// items, whether a `key: ` precedes the value, and the byte offset of the value after
+/// any anchor and tag. `None` for a blank or comment line.
+fn value_start(body: &str) -> Option<(usize, bool, usize)> {
+    let skip = |s: &str, i: usize| i + s[i..].len() - s[i..].trim_start_matches([' ', '\t']).len();
+    let mut k = skip(body, 0);
+    while body[k..].starts_with("- ") {
+        k = skip(body, k + 2);
+    }
+    if body[k..].is_empty() || body[k..].starts_with('#') {
+        return None;
+    }
+    let rest = &body[k..];
+    // A plain key of CloudFormation's kind, or a quoted key.
+    let key_len = match rest.chars().next() {
+        Some(q @ ('\'' | '"')) => quote_end(&rest[1..], q).map(|e| e + 1),
+        _ => rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "_.:/-".contains(c)))
+            .map(|e| rest[..e].trim_end_matches(':').len()),
+    };
+    let (keyed, mut v) = match key_len {
+        Some(n)
+            if n > 0 && rest[n..].starts_with(':') && rest[n + 1..].starts_with([' ', '\t']) =>
+        {
+            (true, skip(body, k + n + 1))
+        }
+        _ => (false, k),
+    };
+    while body[v..].starts_with(['!', '&']) {
+        let end = body[v..].find([' ', '\t']).map_or(body.len(), |e| v + e);
+        v = skip(body, end);
+    }
+    Some((k, keyed, v))
+}
+
+/// The byte offset just past the quote `q` that closes a quoted scalar in `s`, which
+/// starts inside the scalar.
+fn quote_end(s: &str, q: char) -> Option<usize> {
+    let mut it = s.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        match c {
+            '\\' if q == '"' => {
+                it.next();
+            }
+            '\'' if q == '\'' && it.peek().is_some_and(|&(_, n)| n == '\'') => {
+                it.next();
+            }
+            c if c == q => return Some(i + c.len_utf8()),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether `rest`, the text after a token, holds only spaces and tabs or a comment.
+fn nothing_follows(rest: &str) -> bool {
+    let t = rest.trim_start_matches([' ', '\t']);
+    t.is_empty() || (t.starts_with('#') && t.len() < rest.len())
+}
+
+/// Template text that strict YAML rejects, indented the way CloudFormation reads it, or
+/// `None` when no reading parses. Flow continuations are tried first, as earlier
+/// versions read them; only when that does not parse are quoted scalars carried over
+/// line ends, alone and then together with flow continuations. Such a reading counts
+/// only when the parser finds every line it indented inside a quoted scalar that
+/// started on an earlier line, so no other value takes in the inserted spaces.
+pub(crate) fn loosen(text: &str) -> Option<String> {
+    use saphyr_parser::{Event, Parser, ScalarStyle};
+    let parses = |t: &String| Parser::new_from_str(t).all(|e| e.is_ok());
+    if let Some(t) = indent_flow_continuations(text).filter(parses) {
+        return Some(t);
+    }
+    // The parser also ends a line at a lone carriage return, the line count here does not.
+    if text.replace("\r\n", "").contains('\r') {
+        return None;
+    }
+    let (quoted, padded) = indent_quote_continuations(text)?;
+    let only_quotes_padded = |t: &String| {
+        let mut spans = Vec::new();
+        for event in Parser::new_from_str(t) {
+            match event {
+                Err(_) => return false,
+                Ok((
+                    Event::Scalar(_, ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted, ..),
+                    span,
+                )) => {
+                    spans.push((span.start.line(), span.end.line()));
+                }
+                Ok(_) => {}
+            }
+        }
+        padded
+            .iter()
+            .all(|&l| spans.iter().any(|&(s, e)| s < l && l <= e))
+    };
+    let both = indent_flow_continuations(&quoted);
+    [Some(quoted), both]
+        .into_iter()
+        .flatten()
+        .find(only_quotes_padded)
 }
 
 /// `depth` counts collections; the event pass already bounds it, this keeps the
@@ -644,6 +822,102 @@ mod tests {
         assert!(indent_flow_continuations("a: >- # {\n  x {\nb: 1\n").is_none());
         assert!(parse_text("Resources:\n  T:\n    Type: X\n    Properties: [\n").is_err());
     }
+
+    /// A quoted scalar over several lines that closes at the key's indentation, as in
+    /// AWS sample templates with an inline policy document.
+    #[test]
+    fn quoted_scalars_indented_as_cloudformation_accepts() {
+        let text = "Resources:\n  R:\n    Type: AWS::IAM::Role\n    Properties:\n      Policies:\n        - PolicyName: p\n          PolicyDocument: !Sub '{\n              \"Statement\": [ {\"Resource\": \"${B}\"} ]\n          }'\n        - PolicyName: q\n          PolicyDocument: \"{\n          \\\"x\\\": 1\n          }\"\n";
+        assert!(Yaml::load_from_str(text).is_err(), "strict YAML rejects it");
+        let t = parse_text(text).unwrap();
+        let p = &t.resources["R"].properties["Policies"];
+        assert_eq!(
+            p[0]["PolicyDocument"]["Fn::Sub"],
+            "{ \"Statement\": [ {\"Resource\": \"${B}\"} ] }"
+        );
+        assert_eq!(p[1]["PolicyDocument"], "{ \"x\": 1 }");
+        assert_eq!(p[1]["PolicyName"], "q");
+    }
+
+    /// A quote inside a plain scalar opens nothing, so the lines after it keep their
+    /// structure when the pre-pass runs for a flow continuation elsewhere.
+    #[test]
+    fn quotes_inside_plain_scalars_are_ordinary_characters() {
+        let text = "Resources:\n  T:\n    Type: X\n    Properties:\n      Tags: [{\n      Key: a, Value: b\n      }]\n      L:\n        - it's\n        - b\n        - c'd\n      D: it's a test\n      H: 5\"\n      N: rock 'n roll\n      U: a:b'c\n      Q: [a, 'b c', \"d\"]\n      M:\n        - rock\n          'n roll\n        - b\n        - c'd\n      E: music of the\n        '90s and more\n      K:\n        - k: v\n          'q': w\n      B:\n        - a:\u{a0}'b\n        - c\n        - d'e\n      C: Note:\u{a0}'quoted\n      T:\t|\n        # note\n        'x\n      Z: 1\n";
+        assert!(Yaml::load_from_str(text).is_err(), "strict YAML rejects it");
+        let t = parse_text(text).unwrap();
+        let p = &t.resources["T"].properties;
+        assert_eq!(p["L"], json!(["it's", "b", "c'd"]));
+        assert_eq!(p["D"], "it's a test");
+        assert_eq!(p["H"], "5\"");
+        assert_eq!(p["N"], "rock 'n roll");
+        assert_eq!(p["U"], "a:b'c");
+        assert_eq!(p["Q"], json!(["a", "b c", "d"]));
+        assert_eq!(p["Tags"][0]["Value"], "b");
+        // A plain scalar continued on a line that starts with a quote.
+        assert_eq!(p["M"], json!(["rock 'n roll", "b", "c'd"]));
+        assert_eq!(p["E"], "music of the '90s and more");
+        assert_eq!(p["K"], json!([{"k": "v", "q": "w"}]));
+        // A no-break space is part of a plain scalar, not a separator.
+        assert_eq!(p["B"], json!(["a:\u{a0}'b", "c", "d'e"]));
+        assert_eq!(p["C"], "Note:\u{a0}'quoted");
+        // A tab before a block scalar indicator still starts a block scalar.
+        assert_eq!(p["T"], "# note\n'x\n");
+        assert_eq!(p["Z"], 1);
+    }
+    /// Plain scalars over several lines whose next line starts with a quote, next to a
+    /// flow continuation: read with flow continuations alone, as before.
+    #[test]
+    fn plain_scalars_continued_with_a_quote_keep_their_values() {
+        let text = "Resources:\n  T:\n    Type: X\n    Properties:\n      Tags: [{\n      Key: a, Value: b\n      }]\n      L:\n        - see runbook [1]\n          'n roll\n        - x\n        - c'd\n      M:\n        -\n          rock\n          'n roll\n        - y\n";
+        assert!(Yaml::load_from_str(text).is_err(), "strict YAML rejects it");
+        let t = parse_text(text).unwrap();
+        let p = &t.resources["T"].properties;
+        assert_eq!(p["L"], json!(["see runbook [1] 'n roll", "x", "c'd"]));
+        assert_eq!(p["M"], json!(["rock 'n roll", "y"]));
+    }
+
+    /// A quote carried over line ends opens right after `key: ` and closes with nothing
+    /// after it; any other multi-line quote leaves the YAML error as it is.
+    #[test]
+    fn only_quotes_that_start_a_keyed_value_are_carried_over_lines() {
+        let head = "Resources:\n  T:\n    Type: X\n    Properties:\n";
+        for body in [
+            "      D: 'a\n      b' c\n",
+            "      D: 'a\n      b'x\n",
+            "      L:\n        - 'a\n        b'\n      E: 'c\n      d'\n",
+            "      D: 'a\n      b\n",
+        ] {
+            let text = format!("{head}{body}");
+            assert!(Yaml::load_from_str(&text).is_err(), "{body}");
+            assert!(indent_quote_continuations(&text).is_none(), "{body}");
+            assert!(parse_text(&text).is_err(), "{body}");
+        }
+        // A lone carriage return ends a line for the parser but not for the line count.
+        let text = format!("{head}      D: 'a\r      b'\n      E: 'c\n      d'\n");
+        assert!(loosen(&text).is_none());
+        let text = format!("{head}      D: !Sub \"a\n      b\" # c\n      E: 'c''\n      d'\n");
+        let t = parse_text(&text).unwrap();
+        assert_eq!(t.resources["T"].properties["D"]["Fn::Sub"], "a b");
+        assert_eq!(t.resources["T"].properties["E"], "c' d");
+    }
+
+    /// A block scalar under any header keeps its text when quotes elsewhere are carried
+    /// over lines, and a quote inside it opens nothing.
+    #[test]
+    fn block_scalars_keep_their_text_when_quotes_are_carried() {
+        let text = "Resources:\n  T:\n    Type: X\n    Properties:\n      Input.$: |\n        Note: 'Restart\n        the operators'\n      My Key: &a |\n        Note: 'x\n        y'\n      Größe: >-\n        Note: 'z\n      S: |  # c\n        Note: 's\n      E: 1\n      P: 'a\n      b'\n";
+        assert!(Yaml::load_from_str(text).is_err(), "strict YAML rejects it");
+        let t = parse_text(text).unwrap();
+        let p = &t.resources["T"].properties;
+        assert_eq!(p["Input.$"], "Note: 'Restart\nthe operators'\n");
+        assert_eq!(p["My Key"], "Note: 'x\ny'\n");
+        assert_eq!(p["Größe"], "Note: 'z");
+        assert_eq!(p["S"], "Note: 's\n");
+        assert_eq!(p["E"], 1);
+        assert_eq!(p["P"], "a b");
+    }
+
     use serde_json::json;
 
     #[test]
@@ -657,6 +931,15 @@ mod tests {
             Some("App/Data/Bucket/Resource")
         );
         assert!(t.resources["C"].cdk_path.is_none());
+    }
+
+    #[test]
+    fn a_single_template_with_cdk_metadata_is_cloudformation_input() {
+        let t = parse_text(
+            r#"{"Resources":{"B":{"Type":"AWS::S3::Bucket","Metadata":{"aws:cdk:path":"App/Data/Bucket/Resource"}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(t.kind(), crate::model::InputKind::Cloudformation);
     }
 
     #[test]

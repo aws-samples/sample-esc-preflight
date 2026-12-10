@@ -1,6 +1,6 @@
 //! Command-line entry point and exit-code contract.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -41,7 +41,84 @@ enum Command {
     /// Compare two Regions: what --from offers that --to does not.
     #[command(after_help = COMPARE_HELP)]
     Compare(CompareArgs),
+    /// Write a new version of a CloudFormation or AWS SAM template with the fixes applied.
+    #[command(after_help = REWRITE_HELP)]
+    Rewrite(RewriteArgs),
 }
+
+#[derive(Debug, clap::Args)]
+struct RewriteArgs {
+    /// The CloudFormation or AWS SAM template to read (JSON or YAML). It is never
+    /// modified.
+    path: String,
+    /// The new version to write, replacing a file only with --force. Must not be the input
+    /// or the report, also through a link. Missing directories are created.
+    #[arg(long)]
+    out: PathBuf,
+    /// Replace --out when it exists.
+    #[arg(long)]
+    force: bool,
+    /// Also check the target account (read-only), with the default credential chain.
+    #[arg(long)]
+    live: bool,
+    /// AWS profile for live mode. Implies --live.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Role to assume for live mode, on top of the profile or default credentials.
+    /// Implies --live.
+    #[arg(long)]
+    role_arn: Option<String>,
+    /// Write the JSON report here. Without it, the report goes to stdout when stdout is
+    /// redirected or piped. Must not be the input or --out.
+    #[arg(long)]
+    report: Option<PathBuf>,
+    /// Indent the JSON report for reading; it is compact by default.
+    #[arg(long)]
+    pretty: bool,
+    /// Exit 2 when the new version still has a finding of this kind.
+    #[arg(long, value_enum)]
+    fail_on: Option<FailOn>,
+    /// The Region to move to.
+    #[arg(long, default_value = DEFAULT_REGION)]
+    to: String,
+    /// The Region the workload runs in today. For a template that does not say which
+    /// Region it was written for, a literal of this Region means the deployment's own
+    /// Region, and the rewrite replaces it.
+    #[arg(long)]
+    from: Option<String>,
+    /// Account the input moves to, for a move to another account. Literals of other
+    /// accounts then break.
+    #[arg(long, value_parser = account_id)]
+    account: Option<String>,
+    /// Per-request timeout in seconds.
+    #[arg(long, default_value_t = 60)]
+    timeout: u64,
+    /// Do not print the summary to stderr.
+    #[arg(long, short)]
+    quiet: bool,
+}
+
+const REWRITE_HELP: &str = "\
+Scans the template, applies the `fix` changes of the report to a copy, writes it to --out
+and scans the copy again. The input is never modified, and comments and layout outside
+the edited values stay. Changes that need a decision (`propose`, `flag`) are left for the
+esc-preflight agent skill. For a CDK app, a cdk.out directory or Terraform, use the skill.
+The template is read on its own, also when it sits in a cdk.out directory.
+
+The summary goes to stderr. The JSON report goes to --report, or to stdout when that is
+redirected. It lists the edits made and the edits skipped, each with its path, the text
+found and the replacement or the reason, and what the new version still needs.
+
+Examples:
+  esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
+  esc-preflight rewrite template.json --out out/template.json --report rewrite.json --fail-on blocker
+
+Exit codes:
+  0  new version written
+  1  invalid input or arguments
+  2  a --fail-on finding exists in the new version
+  3  a data source failed
+  4  live-mode authentication failed";
 
 #[derive(Debug, clap::Args)]
 struct PlanArgs {
@@ -211,6 +288,7 @@ pub fn run() -> i32 {
         Command::Scan(args) => run_scan(args),
         Command::Plan(args) => run_plan(args),
         Command::Compare(args) => run_compare(args),
+        Command::Rewrite(args) => run_rewrite(args),
     };
     result.unwrap_or_else(|e| {
         eprintln!("error: {}", printable(&e.to_string()));
@@ -378,6 +456,52 @@ fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
+#[cfg(not(unix))]
+fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// `a` and `b` name one file: the same path after links are resolved, or two names
+/// (hard links) of one file.
+fn same_target(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let resolved = |p: &std::path::Path| resolve(p);
+    if resolved(a).is_some_and(|x| Some(x) == resolved(b)) {
+        return true;
+    }
+    std::fs::metadata(a)
+        .ok()
+        .zip(std::fs::metadata(b).ok())
+        .is_some_and(|(x, y)| same_file(&x, &y))
+}
+
+/// The file `p` names once it exists: its longest existing ancestor with links resolved,
+/// then the missing rest without `.` and `..`. None of the rest exists, so none of it can
+/// be a link.
+fn resolve(p: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+    let abs = std::path::absolute(p).ok()?;
+    let mut base = abs.as_path();
+    let mut rest = Vec::new();
+    let real = loop {
+        if let Ok(real) = base.canonicalize() {
+            break real;
+        }
+        rest.push(base.components().next_back()?);
+        base = base.parent()?;
+    };
+    let mut out = real;
+    for c in rest.into_iter().rev() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
 fn replace_via_rename(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;
     let dir = match p.parent() {
@@ -422,15 +546,49 @@ fn replace_via_rename(p: &std::path::Path, contents: &str) -> std::io::Result<()
     written
 }
 
+/// What the sources gave for one input: everything `evaluate` reads besides the input.
+struct Fetched {
+    data: provider::PublicData,
+    /// The depth checks of the input, with the answers the sources gave.
+    depth: BTreeMap<String, Vec<depth::DepthCheck>>,
+    offered: depth::Offered,
+    /// The resource types whose schemas the property checks read.
+    schema_types: BTreeSet<String>,
+    live: Option<crate::matcher::Live>,
+    live_prov: Option<live::LiveProvenance>,
+    account: Option<crate::account::AccountChecks>,
+    schemas: Option<(schema::SchemaProvenance, schema::Schemas)>,
+    schema_denied: bool,
+    fetched_at: String,
+}
+
+/// Reads the public sources, and the account in live mode, for `template`. Tests
+/// replace it to run offline and to count how often a command fetches.
+type Fetch<'a> = &'a dyn Fn(&ScanArgs, &Template) -> Result<Fetched>;
+
 /// The scan: the full report, the input and the target's partition facts.
 fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFacts)> {
-    let region = &args.to;
+    assess_with(args, &fetch)
+}
+
+fn assess_with(
+    args: &ScanArgs,
+    fetch: Fetch<'_>,
+) -> Result<(Report, Template, extractor::PartitionFacts)> {
     tui::phase(format!("reading {}", input_label(args.path.as_deref())));
-    let template = read_input(args.path.as_deref(), region)?;
+    let template = read_input(args.path.as_deref(), &args.to)?;
+    let fetched = fetch(args, &template)?;
+    let (report, facts) = evaluate(args, &template, &fetched);
+    Ok((report, template, facts))
+}
+
+/// The network half of the scan.
+fn fetch(args: &ScanArgs, template: &Template) -> Result<Fetched> {
+    let region = &args.to;
     let client = http::Client::new(Duration::from_secs(args.timeout))?;
     let mut partition = partition::facts(region)?;
     partition.target_account.clone_from(&args.account);
-    partition.source_partition = extractor::source_partition(&template, &partition);
+    partition.source_partition = extractor::source_partition(template, &partition);
     let live_mode = args.live || args.profile.is_some() || args.role_arn.is_some();
     // China has public data of its own; the Knowledge MCP server does not cover it.
     let china = partition.target_partition == china::PARTITION;
@@ -451,8 +609,8 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
     let listed = listed?;
     gate(region, listed, live_mode)?;
     let tf = tf?;
-    let mut depth = depth::checks(&template, region);
-    let checks = checks(&template, tf.as_ref());
+    let mut depth = depth::checks(template, region);
+    let checks = checks(template, tf.as_ref());
     // Also for checks with an operation: the service decides when the server does not
     // know the operation.
     let services: BTreeSet<String> = checks
@@ -496,7 +654,7 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                 .collect(),
         }
     };
-    let schema_types = schema::types(&template, tf.as_ref());
+    let schema_types = schema::types(template, tf.as_ref());
     // Without live mode the target's schemas come from its public bundle, if it has one;
     // the China availability fetch downloads it anyway.
     let bundle_url = (!live_mode && !schema_types.is_empty() && !china)
@@ -526,7 +684,7 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
     let fetched_at = report::now_utc();
     let mut offered = depth::public_offered(&data.knowledge);
     depth::resolve(&mut depth, &offered, DepthSource::Public);
-    let scan = extractor::hazards(&template, &data.partition);
+    let scan = extractor::hazards(template, &data.partition);
     let (live, live_prov, account, mut schemas, schema_denied) = if live_mode {
         let needs = live::Needs {
             registry: checks.iter().any(|c| type_of(c).is_some()),
@@ -542,7 +700,7 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                     .any(|l| l.kind == extractor::HazardKind::AvailabilityZone),
         };
         tui::phase("checking the target account");
-        let mut c = live_checks(args, &data.partition, &template, &schema_types, needs)?;
+        let mut c = live_checks(args, &data.partition, template, &schema_types, needs)?;
         depth = std::mem::take(&mut c.live.depth);
         offered.extend(std::mem::take(&mut c.live.offered));
         (
@@ -569,31 +727,57 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
             s,
         ));
     }
-    if let Some((_, s)) = &schemas {
-        for (id, checks) in schema::checks(&template, s, data.tf.as_ref()) {
+    Ok(Fetched {
+        data,
+        depth,
+        offered,
+        schema_types,
+        live,
+        live_prov,
+        account,
+        schemas,
+        schema_denied,
+        fetched_at,
+    })
+}
+
+/// The half of the scan that reads no source: what `fetched` says about `template`.
+fn evaluate(
+    args: &ScanArgs,
+    template: &Template,
+    fetched: &Fetched,
+) -> (Report, extractor::PartitionFacts) {
+    let region = &args.to;
+    let data = &fetched.data;
+    let mut facts = data.partition.clone();
+    facts.source_partition = extractor::source_partition(template, &facts);
+    let mut depth = fetched.depth.clone();
+    if let Some((_, s)) = &fetched.schemas {
+        for (id, checks) in schema::checks(template, s, data.tf.as_ref()) {
             depth.entry(id).or_default().extend(checks);
         }
     }
     tui::phase("assessing the resources");
     let findings = matcher::assess(
-        &template,
+        template,
         &data.knowledge,
         data.tf.as_ref(),
-        live.as_ref(),
+        fetched.live.as_ref(),
         &depth,
     );
     let (guide, user_guide) = deviation::assess(
-        &template,
+        template,
         &findings,
         data.guide.as_ref(),
         &data.knowledge,
-        &data.partition,
+        &facts,
     );
+    let scan = extractor::hazards(template, &facts);
     let provenance = Provenance {
         tool_version: env!("CARGO_PKG_VERSION").into(),
         input: input_label(args.path.as_deref()),
         source_region: args.from.clone(),
-        stacks: stacks(&template),
+        stacks: stacks(template),
         source_format: template.format,
         input_kind: template.kind(),
         target_region: region.clone(),
@@ -610,15 +794,15 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
                 unknown: data.knowledge.unknown.iter().cloned().collect(),
             }),
         user_guide,
-        fetched_at,
+        fetched_at: fetched.fetched_at.clone(),
         terraform: data.tf.as_ref().map(|tf| TerraformProvenance {
             aws_provider_version: tf.aws_version.clone(),
             awscc_provider_version: tf.awscc_version.clone(),
         }),
-        live: live_prov,
-        schemas: schemas.map(|(p, _)| p),
-        schema_types: schema_types.len(),
-        schema_denied,
+        live: fetched.live_prov.clone(),
+        schemas: fetched.schemas.as_ref().map(|(p, _)| p.clone()),
+        schema_types: fetched.schema_types.len(),
+        schema_denied: fetched.schema_denied,
         macros: template.macros.clone(),
     };
     let report = report::build(
@@ -628,15 +812,15 @@ fn assess(args: &ScanArgs) -> Result<(Report, Template, extractor::PartitionFact
         guide,
         template.out_of_scope.clone(),
         &remediation::Context {
-            single_region: data.partition.target_regions == 1,
-            target_zones: live.as_ref().and_then(|l| l.target_zones),
-            offered: Some(&offered),
-            facts: Some(&data.partition),
-            account: account.as_ref(),
+            single_region: facts.target_regions == 1,
+            target_zones: fetched.live.as_ref().and_then(|l| l.target_zones),
+            offered: Some(&fetched.offered),
+            facts: Some(&facts),
+            account: fetched.account.as_ref(),
             source_region: args.from.as_deref(),
         },
     );
-    Ok((report, template, data.partition))
+    (report, facts)
 }
 
 /// Live mode's reads of the target account.
@@ -807,6 +991,183 @@ fn run_plan(args: &PlanArgs) -> Result<i32> {
         );
     }
     Ok(0)
+}
+
+/// The arguments of the scan `rewrite` runs on `path`: every option they share.
+fn rewrite_scan_args(r: &RewriteArgs, path: &str) -> ScanArgs {
+    ScanArgs {
+        path: Some(path.into()),
+        live: r.live,
+        profile: r.profile.clone(),
+        role_arn: r.role_arn.clone(),
+        out: None,
+        all: false,
+        pretty: r.pretty,
+        fail_on: r.fail_on,
+        to: r.to.clone(),
+        from: r.from.clone(),
+        account: r.account.clone(),
+        timeout: r.timeout,
+        quiet: true,
+    }
+}
+
+const SKILL_HINT: &str = "use the esc-preflight agent skill";
+
+/// What `rewrite` rejects before it reads or fetches anything.
+fn check_rewrite_args(args: &RewriteArgs) -> Result<()> {
+    check_regions(args.from.as_deref(), &args.to)?;
+    let input = std::path::Path::new(&args.path);
+    if args.path == "-" {
+        return Err(ScanError::Input(format!(
+            "rewrite reads one template file, not standard input; {SKILL_HINT}"
+        )));
+    }
+    if input.is_dir() {
+        return Err(ScanError::Input(format!(
+            "{} is a directory; rewrite reads one CloudFormation or AWS SAM template file. For a cdk.out directory or CDK source, {SKILL_HINT}",
+            args.path
+        )));
+    }
+    if !input.is_file() {
+        return Err(ScanError::Input(format!("{}: no such file", args.path)));
+    }
+    if same_target(&args.out, input) {
+        return Err(ScanError::Input(
+            "--out must be a different file than the input: the input is never modified".into(),
+        ));
+    }
+    if let Some(report) = &args.report
+        && (same_target(report, input) || same_target(report, &args.out))
+    {
+        return Err(ScanError::Input(
+            "--report must be a different file than the input and --out".into(),
+        ));
+    }
+    if std::fs::symlink_metadata(&args.out).is_ok() && !args.force {
+        return Err(ScanError::Input(format!(
+            "{} exists; pass --force to replace it",
+            args.out.display()
+        )));
+    }
+    Ok(())
+}
+
+/// What `rewrite` cannot rewrite once it has read the input.
+fn check_rewrite_input(args: &RewriteArgs, t: &Template) -> Result<()> {
+    // A single template that CDK synthesized, such as an AWS Solutions template, is
+    // rewritten like any other; only an assembly directory is left to the skill.
+    if t.format == SourceFormat::TerraformPlan {
+        return Err(ScanError::Input(format!(
+            "{} is a Terraform plan; rewrite reads CloudFormation or AWS SAM templates. {SKILL_HINT}",
+            args.path
+        )));
+    }
+    if !t.macros.is_empty() {
+        return Err(ScanError::Input(format!(
+            "{} uses the macro {}, which changes the template at deployment, so an edit cannot be checked against what it produces. Rewrite the source of the macro, or {SKILL_HINT}",
+            args.path,
+            t.macros.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// `create_dir_all` that records each directory it creates, outermost first. A
+/// directory another process makes meanwhile is accepted and not recorded.
+fn create_dirs(dir: &std::path::Path, made: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    let missing: Vec<_> = dir
+        .ancestors()
+        .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
+        .collect();
+    for d in missing.into_iter().rev() {
+        match std::fs::create_dir(d) {
+            Ok(()) => made.push(d.to_path_buf()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && d.is_dir() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Scans the input, writes the new version and scans that. The data of the one fetch
+/// serves both scans.
+fn rewrite_run(args: &RewriteArgs, fetch: Fetch<'_>) -> Result<crate::rewrite::Rewrite> {
+    check_rewrite_args(args)?;
+    let scan = rewrite_scan_args(args, &args.path);
+    tui::phase(format!("reading {}", args.path));
+    // The one read of the input, bounded as the scan's. The template is read on its
+    // own, as a scan of the new file reads it: a manifest next to the input gives the
+    // new file no environment.
+    let text = reader::read_bounded(std::path::Path::new(&args.path), reader::MAX_INPUT_BYTES)?;
+    let template = reader::parse_text(&text)?;
+    check_rewrite_input(args, &template)?;
+    let fetched = fetch(&scan, &template)?;
+    let (report, _) = evaluate(&scan, &template, &fetched);
+    tui::phase("rewriting the template");
+    let done = crate::rewrite::apply(&text, &report.required_changes)?;
+    let out = args.out.to_string_lossy().into_owned();
+    let rewritten = reader::parse_text(&done.text).map_err(|e| {
+        ScanError::Input(format!(
+            "the rewritten template does not parse, so nothing was written ({e})"
+        ))
+    })?;
+    // The rewrite wraps values in Fn::Sub and adds no resource type, property or
+    // service, so what was fetched for the input answers for the new version as well.
+    let (after, _) = evaluate(&rewrite_scan_args(args, &out), &rewritten, &fetched);
+    // Both directories exist before anything is written, so a missing report directory
+    // never leaves a template behind on its own. Directories made here are removed again
+    // when a later one cannot be made.
+    let mut made = Vec::new();
+    for path in std::iter::once(&args.out).chain(args.report.as_ref()) {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+            && let Err(e) = create_dirs(dir, &mut made)
+        {
+            for d in made.iter().rev() {
+                let _ = std::fs::remove_dir(d);
+            }
+            return Err(ScanError::Input(format!(
+                "cannot create {}: {e}",
+                dir.display()
+            )));
+        }
+    }
+    replace_file(&args.out, &done.text)
+        .map_err(|e| ScanError::Input(format!("cannot write {out}: {e}")))?;
+    Ok(crate::rewrite::Rewrite {
+        input: args.path.clone(),
+        out,
+        report,
+        after,
+        applied: done.applied,
+        skipped: done.skipped,
+    })
+}
+
+fn run_rewrite(args: &RewriteArgs) -> Result<i32> {
+    let started = Instant::now();
+    tui::start(&format!("Rewriting for {}", args.to), !args.quiet);
+    let rewritten = rewrite_run(args, &fetch);
+    tui::stop();
+    let r = rewritten?;
+    let json = write_json(
+        args.report.as_deref(),
+        &output::to_json(&output::rewrite(&r), args.pretty),
+    )?;
+    if !args.quiet {
+        let run = tui::Run {
+            elapsed: Some(started.elapsed()),
+            json,
+        };
+        eprint!(
+            "{}",
+            crate::summary::rewrite_summary(&r, tui::Style::for_stderr(), &run)
+        );
+    }
+    Ok(match args.fail_on {
+        Some(f) if fails(r.after.outcome, f) => 2,
+        _ => 0,
+    })
 }
 
 fn run_compare(args: &CompareArgs) -> Result<i32> {
@@ -1067,6 +1428,55 @@ fn gate(region: &str, listed: bool, live_mode: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    /// What the recorded public data says about `template`, without any request.
+    fn offline(template: &Template) -> Fetched {
+        let data = crate::report::tests::data();
+        let mut depth = depth::checks(template, &data.partition.target_region);
+        let offered = depth::public_offered(&data.knowledge);
+        depth::resolve(&mut depth, &offered, DepthSource::Public);
+        Fetched {
+            schema_types: schema::types(template, data.tf.as_ref()),
+            data,
+            depth,
+            offered,
+            live: None,
+            live_prov: None,
+            account: None,
+            schemas: None,
+            schema_denied: false,
+            fetched_at: "1970-01-01T00:00:00Z".into(),
+        }
+    }
+
+    fn scan_args(path: &str) -> ScanArgs {
+        let Command::Scan(a) = Cli::try_parse_from(["esc-preflight", "scan", path])
+            .unwrap()
+            .command
+        else {
+            panic!("scan");
+        };
+        a
+    }
+
+    #[test]
+    fn a_scan_fetches_once() {
+        let dir = std::env::temp_dir().join(format!("esc-preflight-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.json");
+        std::fs::write(&file, crate::test_inputs::SAMPLE_TEMPLATE).unwrap();
+        let fetches = Cell::new(0);
+        let count = |_: &ScanArgs, t: &Template| {
+            fetches.set(fetches.get() + 1);
+            Ok(offline(t))
+        };
+        let args = scan_args(file.to_str().unwrap());
+        let (report, ..) = assess_with(&args, &count).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(fetches.get(), 1);
+        assert!(!report.required_changes.is_empty());
+    }
 
     #[test]
     fn errors_quoting_the_input_print_no_control_characters() {
@@ -1283,5 +1693,481 @@ mod tests {
         assert!(e.to_string().contains("--profile"));
         assert!(gate("cn-north-1", false, true).is_ok());
         assert!(gate("eu-west-1", true, false).is_ok());
+    }
+
+    fn rewrite_args(args: &[&str]) -> RewriteArgs {
+        let mut argv = vec!["esc-preflight", "rewrite"];
+        argv.extend(args);
+        let Command::Rewrite(a) = Cli::try_parse_from(argv).unwrap().command else {
+            panic!("rewrite");
+        };
+        a
+    }
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// A directory of its own for one test, removed with the value.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("esc-preflight-{name}-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn file(&self, name: &str) -> String {
+            self.0.join(name).to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// `rewrite` on a fixture, offline: the run and the file it wrote.
+    fn rewritten(fixture_name: &str, extra: &[&str]) -> (crate::rewrite::Rewrite, String) {
+        let dir = Scratch::new(&format!("rewrite-{}", fixture_name.replace('.', "-")));
+        let out = dir.file("out.yaml");
+        let mut argv = vec![fixture(fixture_name), "--out".into(), out.clone()];
+        argv.extend(extra.iter().map(|a| a.to_string()));
+        let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let r = rewrite_run(&rewrite_args(&argv), &|_, t| Ok(offline(t))).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        (r, text)
+    }
+
+    fn golden(file: &str, actual: &str) {
+        let path = fixture(file);
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::write(&path, actual).unwrap();
+        }
+        let expected =
+            std::fs::read_to_string(&path).expect("golden file exists; run with UPDATE_GOLDEN=1");
+        assert_eq!(actual, expected, "{file}");
+    }
+
+    #[test]
+    fn a_rewrite_fetches_as_often_as_a_scan() {
+        let fetches = Cell::new(0);
+        let count = |_: &ScanArgs, t: &Template| {
+            fetches.set(fetches.get() + 1);
+            Ok(offline(t))
+        };
+        let path = fixture("rewrite-template.yaml");
+        assess_with(&scan_args(&path), &count).unwrap();
+        let scan_fetches = fetches.replace(0);
+        let dir = Scratch::new("fetches");
+        let args = rewrite_args(&[&path, "--out", &dir.file("out.yaml")]);
+        rewrite_run(&args, &count).unwrap();
+        assert_eq!(scan_fetches, 1);
+        assert_eq!(fetches.get(), scan_fetches);
+    }
+
+    #[test]
+    fn the_rewrite_matches_its_golden_file_and_leaves_no_fix() {
+        let input = std::fs::read_to_string(fixture("rewrite-template.yaml")).unwrap();
+        let (r, text) = rewritten("rewrite-template.yaml", &["--from", "eu-central-1"]);
+        golden("rewrite.golden.yaml", &text);
+        assert!(text.contains("# A service written for eu-central-1."));
+        assert!(text.contains("# basic logging"));
+        assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+        assert!(
+            r.after
+                .required_changes
+                .iter()
+                .all(|c| c.tier != remediation::Tier::Fix),
+            "{:?}",
+            r.after.required_changes
+        );
+        // The input is never modified.
+        let again = std::fs::read_to_string(fixture("rewrite-template.yaml")).unwrap();
+        assert_eq!(input, again);
+    }
+
+    #[test]
+    fn from_makes_the_source_region_a_fix_without_another_option() {
+        let region = |extra: &[&str]| {
+            let (r, text) = rewritten("rewrite-template.yaml", extra);
+            (r.applied.len(), text)
+        };
+        let (without, text) = region(&[]);
+        assert!(text.contains("DEPLOY_REGION: eu-central-1"), "{text}");
+        let (with, text) = region(&["--from", "eu-central-1"]);
+        assert!(text.contains("DEPLOY_REGION: !Ref AWS::Region"), "{text}");
+        assert!(with > without);
+    }
+
+    #[test]
+    fn rewrite_passes_every_shared_option_to_the_scan() {
+        let r = rewrite_args(&[
+            "t.yaml",
+            "--out",
+            "o.yaml",
+            "--live",
+            "--profile",
+            "p",
+            "--role-arn",
+            "arn:aws-eusc:iam::111122223333:role/r",
+            "--to",
+            "eusc-de-east-1",
+            "--from",
+            "eu-west-1",
+            "--account",
+            "111122223333",
+            "--timeout",
+            "7",
+            "--fail-on",
+            "hazard",
+            "--pretty",
+        ]);
+        let s = rewrite_scan_args(&r, "x.yaml");
+        assert_eq!(s.path.as_deref(), Some("x.yaml"));
+        assert!(s.live && s.pretty && s.quiet && !s.all);
+        assert_eq!(s.profile.as_deref(), Some("p"));
+        assert_eq!(
+            s.role_arn.as_deref(),
+            Some("arn:aws-eusc:iam::111122223333:role/r")
+        );
+        assert_eq!(s.to, "eusc-de-east-1");
+        assert_eq!(s.from.as_deref(), Some("eu-west-1"));
+        assert_eq!(s.account.as_deref(), Some("111122223333"));
+        assert_eq!(s.timeout, 7);
+        assert_eq!(s.fail_on, Some(FailOn::Hazard));
+        assert!(s.out.is_none());
+    }
+
+    #[test]
+    fn rewrite_rejects_what_is_not_one_template_file() {
+        let dir = Scratch::new("rejects");
+        let out = dir.file("out.yaml");
+        let err = |input: &str| {
+            let args = rewrite_args(&[input, "--out", &out]);
+            rewrite_run(&args, &|_, t| Ok(offline(t)))
+                .err()
+                .unwrap()
+                .to_string()
+        };
+        for input in ["-", &dir.0.to_string_lossy(), &fixture("cdk.out")] {
+            let e = err(input);
+            assert!(e.contains("agent skill"), "{input}: {e}");
+        }
+        let plan = err(&fixture("tf-plan.json"));
+        assert!(
+            plan.contains("Terraform") && plan.contains("agent skill"),
+            "{plan}"
+        );
+        std::fs::write(
+            dir.file("macro.yaml"),
+            "Transform: MyMacro\nResources:\n  B:\n    Type: AWS::S3::Bucket\n",
+        )
+        .unwrap();
+        assert!(err(&dir.file("macro.yaml")).contains("macro MyMacro"));
+        assert!(!std::path::Path::new(&out).exists());
+    }
+
+    #[test]
+    fn rewrite_rejects_the_input_as_output_and_an_existing_output() {
+        let dir = Scratch::new("outputs");
+        let input = dir.file("t.yaml");
+        std::fs::write(&input, "Resources: {}\n").unwrap();
+        let check = |extra: &[&str]| {
+            let mut argv = vec![input.as_str(), "--out"];
+            argv.extend(extra);
+            check_rewrite_args(&rewrite_args(&argv))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(check(&[&input]).contains("different file"));
+        let existing = dir.file("existing.yaml");
+        std::fs::write(&existing, "x").unwrap();
+        assert!(check(&[&existing]).contains("--force"));
+        let forced = rewrite_args(&[&input, "--out", &existing, "--force"]);
+        assert!(check_rewrite_args(&forced).is_ok());
+    }
+
+    #[test]
+    fn rewrite_never_writes_the_input_through_a_link_or_a_report() {
+        let dir = Scratch::new("links");
+        let input = dir.file("t.yaml");
+        std::fs::write(&input, "Resources: {}\n").unwrap();
+        let hard = dir.file("hard.yaml");
+        std::fs::hard_link(&input, &hard).unwrap();
+        let out = dir.file("out.yaml");
+        let check = |extra: &[&str]| {
+            let mut argv = vec![input.as_str(), "--force"];
+            argv.extend(extra);
+            check_rewrite_args(&rewrite_args(&argv))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(check(&["--out", &hard]).contains("different file"));
+        assert!(check(&["--out", &out, "--report", &input]).contains("--report must"));
+        assert!(check(&["--out", &out, "--report", &hard]).contains("--report must"));
+        assert!(check(&["--out", &out, "--report", &out]).contains("--report must"));
+        assert!(
+            check(&["--out", &out, "--report", &dir.file("./out.yaml")]).contains("--report must")
+        );
+        #[cfg(unix)]
+        {
+            let soft = dir.file("soft.yaml");
+            std::os::unix::fs::symlink(&input, &soft).unwrap();
+            assert!(check(&["--out", &soft]).contains("different file"));
+            assert!(check(&["--out", &out, "--report", &soft]).contains("--report must"));
+            // A link to nothing is an existing path as well.
+            let dangling = dir.file("dangling.yaml");
+            std::os::unix::fs::symlink(dir.file("nothing"), &dangling).unwrap();
+            let args = rewrite_args(&[&input, "--out", &dangling]);
+            assert!(
+                check_rewrite_args(&args)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("--force")
+            );
+        }
+        // A directory that does not exist yet: the paths are compared as written.
+        let new = dir.file("nd/x.yaml");
+        assert!(check(&["--out", &new, "--report", &new]).contains("--report must"));
+        #[cfg(unix)]
+        {
+            // The same new path reached through a link to an existing directory, also
+            // with `..` after the link, which the system resolves from the link's target.
+            std::fs::create_dir_all(dir.file("a/b")).unwrap();
+            std::os::unix::fs::symlink(dir.file("a/b"), dir.file("sl")).unwrap();
+            let via = dir.file("sl/nd/x.yaml");
+            let direct = dir.file("a/b/nd/x.yaml");
+            assert!(check(&["--out", &via, "--report", &direct]).contains("--report must"));
+            let up = dir.file("sl/../nd/y.yaml");
+            let target = dir.file("a/nd/y.yaml");
+            assert!(check(&["--out", &up, "--report", &target]).contains("--report must"));
+        }
+        let fine = rewrite_args(&[&input, "--out", &out, "--report", &dir.file("r.json")]);
+        assert!(check_rewrite_args(&fine).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rewrite_replaces_a_link_at_out_and_leaves_what_it_pointed_to() {
+        let dir = Scratch::new("replace");
+        let target = dir.file("other.yaml");
+        std::fs::write(&target, "other\n").unwrap();
+        let link = dir.file("link.yaml");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let path = fixture("rewrite-template.yaml");
+        let args = rewrite_args(&[&path, "--out", &link, "--force", "--from", "eu-central-1"]);
+        rewrite_run(&args, &|_, t| Ok(offline(t))).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "other\n");
+        assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert!(
+            std::fs::read_to_string(&link)
+                .unwrap()
+                .contains("!Ref AWS::Region")
+        );
+    }
+
+    #[test]
+    fn the_report_directory_is_created_before_the_template_is_written() {
+        let dir = Scratch::new("reportdir");
+        let path = fixture("rewrite-template.yaml");
+        let out = dir.file("o/t.yaml");
+        let report = dir.file("r/new/rep.json");
+        let args = rewrite_args(&[&path, "--out", &out, "--report", &report]);
+        rewrite_run(&args, &|_, t| Ok(offline(t))).unwrap();
+        assert!(std::path::Path::new(&out).is_file());
+        assert!(std::path::Path::new(&report).parent().unwrap().is_dir());
+        // A report directory that cannot be made: the template's new directory goes too.
+        std::fs::write(dir.file("blk"), "").unwrap();
+        let out = dir.file("o2/t.yaml");
+        let report = dir.file("blk/x/rep.json");
+        let args = rewrite_args(&[&path, "--out", &out, "--report", &report]);
+        assert!(rewrite_run(&args, &|_, t| Ok(offline(t))).is_err());
+        assert!(!std::path::Path::new(&dir.file("o2")).exists());
+    }
+
+    #[test]
+    fn new_directories_of_a_relative_path_are_made_and_recorded() {
+        let top = PathBuf::from(format!("esc-preflight-rel-{}", std::process::id()));
+        let mut made = Vec::new();
+        let made_ok = create_dirs(&top.join("a"), &mut made);
+        let a_is_dir = top.join("a").is_dir();
+        let _ = std::fs::remove_dir_all(&top);
+        made_ok.unwrap();
+        assert!(a_is_dir);
+        assert_eq!(made, [top.clone(), top.join("a")]);
+    }
+
+    #[test]
+    fn a_template_next_to_a_cdk_manifest_is_rewritten_as_a_scan_of_the_copy_reads_it() {
+        let (r, text) = rewritten(
+            "cdk.out/AppStack.template.json",
+            &["--from", "eu-central-1"],
+        );
+        // The manifest names eu-central-1 as the environment; the copy has no manifest.
+        assert!(r.applied.iter().any(|a| a.path == "Properties.BucketName"));
+        assert!(
+            r.after
+                .required_changes
+                .iter()
+                .all(|c| c.tier != remediation::Tier::Fix),
+            "{:?}",
+            r.after.required_changes
+        );
+        let dir = Scratch::new("copy");
+        let copy = dir.file("copy.json");
+        std::fs::write(&copy, &text).unwrap();
+        let mut scan = scan_args(&copy);
+        scan.from = Some("eu-central-1".into());
+        let (plain, ..) = assess_with(&scan, &|_, t| Ok(offline(t))).unwrap();
+        assert_eq!(
+            serde_json::to_string(&plain.required_changes).unwrap(),
+            serde_json::to_string(&r.after.required_changes).unwrap(),
+            "the rewrite's own scan agrees with a scan of the written file"
+        );
+    }
+
+    #[test]
+    fn a_hint_suggests_from_when_region_literals_are_only_proposals() {
+        let summary = |extra: &[&str]| {
+            let (r, _) = rewritten("rewrite-template.yaml", extra);
+            let run = tui::Run {
+                elapsed: None,
+                json: tui::Destination::Nowhere,
+            };
+            crate::summary::rewrite_summary(&r, tui::Style::default(), &run)
+        };
+        assert!(summary(&[]).contains("`--from <region>`"));
+        assert!(!summary(&["--from", "eu-central-1"]).contains("--from <region>"));
+    }
+
+    #[test]
+    fn the_rewrite_report_matches_its_schema_and_golden_file() {
+        let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
+        // The files of the test run sit in a scratch directory.
+        r.input = "template.yaml".into();
+        r.out = "template.esc.yaml".into();
+        let out = output::rewrite(&r);
+        let json = output::to_json(&out, true);
+        let schema = crate::report::tests::output_schema::<output::RewriteOut>();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut errors = Vec::new();
+        crate::report::tests::schema_errors(&value, &schema, &schema, "", &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        golden("rewrite-report.golden.json", &json);
+        assert!(!json.contains("null") && !json.contains("[]"), "{json}");
+        let compact = output::to_json(&out, false);
+        assert_eq!(compact.lines().count(), 1);
+        // One entry per decision and reason, not one per edit.
+        let skips: Vec<_> = out
+            .skipped
+            .iter()
+            .filter_map(|g| g.reason.as_deref())
+            .collect();
+        // A `Description` is free text: the scan no longer reports it, so it is not skipped.
+        assert!(!skips.contains(&"free text"), "{skips:?}");
+        assert!(
+            skips.iter().any(|s| s.contains("block scalar")),
+            "{skips:?}"
+        );
+        assert_eq!(out.summary.applied, r.applied.len());
+        assert_eq!(out.summary.skipped + out.summary.flagged, r.skipped.len());
+    }
+
+    #[test]
+    fn the_rewrite_summary_matches_its_golden_files_and_fits_72_columns() {
+        let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
+        r.input = "template.yaml".into();
+        r.out = "template.esc.yaml".into();
+        let run = tui::Run {
+            elapsed: None,
+            json: tui::Destination::File("rewrite.json".into()),
+        };
+        for (unicode, suffix) in [(true, "unicode"), (false, "ascii")] {
+            let style = tui::Style {
+                unicode,
+                width: 72,
+                ..tui::Style::default()
+            };
+            let text = crate::summary::rewrite_summary(&r, style, &run);
+            golden(&format!("rewrite-summary.{suffix}.golden.txt"), &text);
+            assert!(text.lines().all(|l| tui::width(l) <= 72), "{text}");
+            assert!(unicode || text.is_ascii(), "{text}");
+            assert!(!text.contains('\u{1b}'), "no color without a terminal");
+        }
+    }
+
+    #[test]
+    fn a_single_template_with_cdk_metadata_reads_as_cloudformation_in_the_summary() {
+        let (mut r, _) = rewritten("rewrite-cdk-metadata-template.yaml", &[]);
+        r.input = "template.yaml".into();
+        r.out = "template.esc.yaml".into();
+        let run = tui::Run {
+            elapsed: None,
+            json: tui::Destination::File("rewrite.json".into()),
+        };
+        let text = crate::summary::rewrite_summary(&r, tui::Style::default(), &run);
+        assert!(text.contains("CloudFormation template"), "{text}");
+        assert!(text.contains("${AWS::Region}"), "{text}");
+        assert!(
+            !text.contains("CDK assembly") && !text.contains("${Aws."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn long_names_wrap_instead_of_being_cut() {
+        let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
+        let long = format!("{}/template.yaml", "a-long-directory-name".repeat(6));
+        r.input.clone_from(&long);
+        r.out = long.replace("template", "template.esc");
+        let run = tui::Run {
+            elapsed: None,
+            json: tui::Destination::File(long.replace("template.yaml", "rewrite.json")),
+        };
+        for width in [72, 100] {
+            let style = tui::Style {
+                width,
+                ..tui::Style::default()
+            };
+            let text = crate::summary::rewrite_summary(&r, style, &run);
+            assert!(text.lines().all(|l| tui::width(l) <= width), "{text}");
+            let flat: String = text
+                .lines()
+                .map(|l| l.trim_matches(|c| c == '|' || c == ' '))
+                .collect();
+            assert!(flat.contains(&r.out), "the output path is whole: {text}");
+            assert!(flat.contains(&long), "the input path is whole: {text}");
+            assert!(!text.contains('~'), "nothing is cut: {text}");
+        }
+    }
+
+    /// Rewrites a public AWS Solutions template against the live sources. Run with
+    /// `cargo test -- --ignored`.
+    #[test]
+    #[ignore = "network"]
+    fn live_rewrite_of_an_aws_solutions_template() -> std::result::Result<(), String> {
+        const URL: &str = "https://solutions-reference.s3.amazonaws.com/serverless-image-handler/latest/serverless-image-handler.template";
+        let text = reqwest::blocking::get(URL)
+            .and_then(reqwest::blocking::Response::error_for_status)
+            .and_then(reqwest::blocking::Response::text)
+            .map_err(|e| format!("cannot download {URL}: {e}"))?;
+        let dir = Scratch::new("solutions");
+        let (input, out) = (dir.file("solution.template"), dir.file("out.template"));
+        std::fs::write(&input, text).map_err(|e| e.to_string())?;
+        let args = rewrite_args(&[&input, "--out", &out, "--from", "eu-west-1", "--quiet"]);
+        let r = rewrite_run(&args, &fetch).map_err(|e| format!("rewrite failed: {e}"))?;
+        if r.applied.is_empty() {
+            return Err(format!("no edit was applied to {URL}"));
+        }
+        let written = std::fs::read_to_string(&out).map_err(|e| e.to_string())?;
+        serde_json::from_str::<serde_json::Value>(&written)
+            .map_err(|e| format!("the new template is not valid JSON: {e}"))?;
+        Ok(())
     }
 }

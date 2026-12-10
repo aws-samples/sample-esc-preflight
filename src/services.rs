@@ -24,8 +24,20 @@ pub struct Service {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Probe {
     pub op: String,
+    /// `POST` unless given.
+    #[serde(default = "post")]
     pub method: String,
+    /// `/` unless given.
+    #[serde(default = "root")]
     pub uri: String,
+}
+
+fn post() -> String {
+    "POST".into()
+}
+
+fn root() -> String {
+    "/".into()
 }
 
 pub struct Index {

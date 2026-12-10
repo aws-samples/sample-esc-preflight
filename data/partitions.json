@@ -5,13 +5,8 @@
    "id": "aws",
    "outputs": {
     "dnsSuffix": "amazonaws.com",
-    "dualStackDnsSuffix": "api.aws",
-    "implicitGlobalRegion": "us-east-1",
-    "name": "aws",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.aws"
    },
-   "regionRegex": "^(us|eu|ap|sa|ca|me|af|il|mx)\\-\\w+\\-\\d+$",
    "regions": {
     "af-south-1": {
      "description": "Africa (Cape Town)"
@@ -130,13 +125,8 @@
    "id": "aws-cn",
    "outputs": {
     "dnsSuffix": "amazonaws.com.cn",
-    "dualStackDnsSuffix": "api.amazonwebservices.com.cn",
-    "implicitGlobalRegion": "cn-northwest-1",
-    "name": "aws-cn",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.amazonwebservices.com.cn"
    },
-   "regionRegex": "^cn\\-\\w+\\-\\d+$",
    "regions": {
     "aws-cn-global": {
      "description": "aws-cn global region"
@@ -153,13 +143,8 @@
    "id": "aws-eusc",
    "outputs": {
     "dnsSuffix": "amazonaws.eu",
-    "dualStackDnsSuffix": "api.amazonwebservices.eu",
-    "implicitGlobalRegion": "eusc-de-east-1",
-    "name": "aws-eusc",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.amazonwebservices.eu"
    },
-   "regionRegex": "^eusc\\-(de)\\-\\w+\\-\\d+$",
    "regions": {
     "eusc-de-east-1": {
      "description": "AWS European Sovereign Cloud (Germany)"
@@ -170,13 +155,8 @@
    "id": "aws-iso",
    "outputs": {
     "dnsSuffix": "c2s.ic.gov",
-    "dualStackDnsSuffix": "api.aws.ic.gov",
-    "implicitGlobalRegion": "us-iso-east-1",
-    "name": "aws-iso",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.aws.ic.gov"
    },
-   "regionRegex": "^us\\-iso\\-\\w+\\-\\d+$",
    "regions": {
     "aws-iso-global": {
      "description": "aws-iso global region"
@@ -193,13 +173,8 @@
    "id": "aws-iso-b",
    "outputs": {
     "dnsSuffix": "sc2s.sgov.gov",
-    "dualStackDnsSuffix": "api.aws.scloud",
-    "implicitGlobalRegion": "us-isob-east-1",
-    "name": "aws-iso-b",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.aws.scloud"
    },
-   "regionRegex": "^us\\-isob\\-\\w+\\-\\d+$",
    "regions": {
     "aws-iso-b-global": {
      "description": "aws-iso-b global region"
@@ -216,13 +191,8 @@
    "id": "aws-iso-e",
    "outputs": {
     "dnsSuffix": "cloud.adc-e.uk",
-    "dualStackDnsSuffix": "api.cloud-aws.adc-e.uk",
-    "implicitGlobalRegion": "eu-isoe-west-1",
-    "name": "aws-iso-e",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.cloud-aws.adc-e.uk"
    },
-   "regionRegex": "^eu\\-isoe\\-\\w+\\-\\d+$",
    "regions": {
     "aws-iso-e-global": {
      "description": "aws-iso-e global region"
@@ -236,13 +206,8 @@
    "id": "aws-iso-f",
    "outputs": {
     "dnsSuffix": "csp.hci.ic.gov",
-    "dualStackDnsSuffix": "api.aws.hci.ic.gov",
-    "implicitGlobalRegion": "us-isof-south-1",
-    "name": "aws-iso-f",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.aws.hci.ic.gov"
    },
-   "regionRegex": "^us\\-isof\\-\\w+\\-\\d+$",
    "regions": {
     "aws-iso-f-global": {
      "description": "aws-iso-f global region"
@@ -259,13 +224,8 @@
    "id": "aws-us-gov",
    "outputs": {
     "dnsSuffix": "amazonaws.com",
-    "dualStackDnsSuffix": "api.aws",
-    "implicitGlobalRegion": "us-gov-west-1",
-    "name": "aws-us-gov",
-    "supportsDualStack": true,
-    "supportsFIPS": true
+    "dualStackDnsSuffix": "api.aws"
    },
-   "regionRegex": "^us\\-gov\\-\\w+\\-\\d+$",
    "regions": {
     "aws-us-gov-global": {
      "description": "aws-us-gov global region"
@@ -278,6 +238,5 @@
     }
    }
   }
- ],
- "version": "1.1"
+ ]
 }

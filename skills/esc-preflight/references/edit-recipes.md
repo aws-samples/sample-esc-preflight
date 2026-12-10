@@ -25,6 +25,11 @@ Each entry of a target's `places` names the property `path`, the literal to `fin
 - Wrap the value in `Fn::Sub` and put `replace` in place of `find`. AWS SAM templates take the same edits. Escape a `${` already in the value as `${!` (`${aws:username}` becomes `${!aws:username}`). Inside an existing `Fn::Sub`, edit in place.
 - Inside `Fn::Join`, wrap only the element that holds the literal.
 - A `Fn::Select`/`Fn::GetAZs` replacement replaces the whole value.
+- A literal that is the whole or part of a `Fn::Join` or `Fn::Split` delimiter (`rewrite` lists it under `flagged`, for example `",arn:aws:s3:::"`) cannot be edited in place: the delimiter takes no intrinsic function, so `Fn::Sub` and `Ref` are not allowed there. Do not change it and do not move the text into a `Fn::Sub`; that gives a different string. Make it a flag with the path, and list these options for the owner:
+  - Let the parameter or input carry full ARNs, then join with a plain `","`.
+  - If the number of items is fixed, build the list from separate `Fn::Sub` elements.
+  - Generate the string in the code that produces the template (CDK source or the generator), where the partition is a token.
+  A delimiter that holds only text without a partition, Region or suffix needs no edit.
 
 ## Terraform
 

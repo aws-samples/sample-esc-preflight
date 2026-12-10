@@ -1,0 +1,35 @@
+# A service written for eu-central-1. Comments and layout stay in the rewrite.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Jobs service
+Resources:
+  FnRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" # basic logging
+  Fn:
+    Type: AWS::Lambda::Function
+    Properties:
+      Role: !GetAtt FnRole.Arn
+      Environment:
+        Variables:
+          QUEUE_URL: !Sub "https://sqs.${AWS::Region}.${AWS::URLSuffix}/111122223333/jobs"
+          DEPLOY_REGION: !Ref AWS::Region
+          BUCKET: !Sub "arn:${AWS::Partition}:s3:::jobs-${AWS::Region}" # quoted
+          TOPIC: !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:jobs" # in a Sub
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: eu-central-1a
+      Tags:
+        - Key: zones
+          Value: !Select [0, !GetAZs ""] # current Region
+Outputs:
+  QueueUrl:
+    Value: !Sub "https://sqs.${AWS::Region}.${AWS::URLSuffix}/111122223333/jobs"

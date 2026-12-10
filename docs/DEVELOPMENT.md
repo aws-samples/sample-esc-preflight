@@ -31,8 +31,13 @@ A run reads the input into one model, checks it against the target, and renders 
 | Turn findings into required changes with tiers and replacements | `src/remediation.rs` |
 | Run the live account checks | `src/account.rs` |
 | Build `plan` and `compare` | `src/plan.rs`, `src/compare.rs` |
+| Apply the `fix` edits to a copy of a template (`rewrite`) | `src/rewrite.rs` |
 | Render the summaries and the JSON | `src/summary.rs`, `src/summary/`, `src/tui.rs`, `src/output.rs` |
 | Parse the command line and wire the steps | `src/cli.rs` |
+
+The YAML reader retries once with `reader::indent_flow_continuations` when the strict parser rejects the text: CloudFormation accepts a multi-line `{...}` or `[...]` whose continuation lines sit at the key's own indentation (AWS Solutions templates use it), YAML 1.2 does not. `rewrite` uses the same fallback and writes the template with those lines indented one column deeper only when it makes an edit.
+
+`rewrite` finds each edit's value by its path in the parsed document (`saphyr` keeps source spans) and replaces the span of the value, without a comment after it, with a quoted string, wrapped in `!Sub` or `{"Fn::Sub": ...}` when the replacement holds `${`. A value that is only the Region becomes `Ref: AWS::Region`, and a Region under `Fn::GetAZs` becomes `""`, which means the stack's Region. The rest of the file is untouched. A value that is already an `Fn::Sub` template is edited in place; a short-form tag keeps its value as it is or takes the long form. The new text is parsed before it is written, and an edit that breaks it is skipped. Only single-line string values are spliced. The scan of the new template reuses the data fetched for the input, which holds because the edits add no resource type, property or service.
 
 Availability data is never bundled. Every run fetches it, so the output reflects the target as of the run, and the `sources` block of the report records what was read.
 

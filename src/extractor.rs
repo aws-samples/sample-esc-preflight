@@ -110,6 +110,10 @@ pub struct Hazard {
     /// The whole string the literals were found in.
     #[serde(skip)]
     pub value: String,
+    /// The value is an element of an `Fn::Join` next to an `Fn::If` that already
+    /// branches on the partition (such as an `IsChinaPartition` condition).
+    #[serde(skip)]
+    pub partition_branch: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -170,6 +174,16 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
             }
             "values"
         };
+        // A resource's own `Description` property is free text for readers: an example
+        // Region or host in it is no deployment value. A key of that name deeper in, such
+        // as an environment variable or a tag, is user data and stays scanned.
+        if r.origin == Origin::Cfn
+            && r.resource_type != OUTPUT_TYPE
+            && let Some(m) = props.as_object_mut()
+            && m.get("Description").is_some_and(Value::is_string)
+        {
+            m.remove("Description");
+        }
         // The resource's own environment first, then the input's other environments:
         // a CDK pipeline or a multi-region plan writes in the environments it deploys to.
         let envs: Vec<&DeployEnv> = r
@@ -266,6 +280,7 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
                 literals,
                 env: r.env.clone(),
                 value: s.to_string(),
+                partition_branch: joined_next_to_partition_branch(&props, root, path),
             });
         });
     }
@@ -282,6 +297,72 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
             })
             .collect(),
     }
+}
+
+/// The value at `path` (`root` first) is an element of an `Fn::Join` whose neighbor is an
+/// `Fn::If` that picks a China suffix (`.cn`, `amazonaws.com.cn`) or names a China
+/// condition: the template already branches on the partition there.
+fn joined_next_to_partition_branch(props: &Value, root: &str, path: &str) -> bool {
+    let Some(rel) = path.strip_prefix(root) else {
+        return false;
+    };
+    // `.A.B[1][4]` to keys and indexes; a key with a dot is not found, which is fine.
+    let mut steps: Vec<Result<&str, usize>> = Vec::new();
+    for part in rel.split('.').filter(|p| !p.is_empty()) {
+        let mut rest = part;
+        if let Some(i) = rest.find('[') {
+            if i > 0 {
+                steps.push(Ok(&rest[..i]));
+            }
+            rest = &rest[i..];
+            while let Some(end) = rest.find(']') {
+                let Ok(n) = rest[1..end].parse::<usize>() else {
+                    return false;
+                };
+                steps.push(Err(n));
+                rest = &rest[end + 1..];
+            }
+        } else {
+            steps.push(Ok(rest));
+        }
+    }
+    // The last step is the element's index; the node before it is the element list.
+    let Some(Err(at)) = steps.last() else {
+        return false;
+    };
+    let mut node = props;
+    for st in &steps[..steps.len() - 1] {
+        let next = match st {
+            Ok(k) => node.get(*k),
+            Err(i) => node.get(*i),
+        };
+        let Some(n) = next else {
+            return false;
+        };
+        node = n;
+    }
+    let Some(list) = node.as_array() else {
+        return false;
+    };
+    // Only the elements of an `Fn::Join` list.
+    if !matches!(steps.iter().rev().nth(2), Some(Ok("Fn::Join"))) {
+        return false;
+    }
+    let is_china_if = |v: &Value| {
+        let Some(args) = v.get("Fn::If").and_then(Value::as_array) else {
+            return false;
+        };
+        let cond = args.first().and_then(Value::as_str).unwrap_or_default();
+        cond.to_ascii_lowercase().contains("china")
+            || args[1.min(args.len())..].iter().any(|b| {
+                b.as_str()
+                    .is_some_and(|s| s.ends_with(".cn") || s.contains("amazonaws.com.cn"))
+            })
+    };
+    [at.wrapping_sub(1), at + 1]
+        .iter()
+        .filter_map(|i| list.get(*i))
+        .any(is_china_if)
 }
 
 /// A literal found in `s`. A literal rule's match names its rule and Region within `s`.
@@ -406,9 +487,19 @@ fn scan_literal(s: &str, facts: &PartitionFacts) -> Vec<(HazardKind, String)> {
             found.push((HazardKind::ArnPartition, needle));
         }
     }
+    let rules = crate::rules::literals(s, facts);
     match principal_suffix(s, facts) {
         // `<service>.amazonaws.com` is the documented service principal, also regional.
-        Some((SERVICE_PRINCIPAL_SUFFIX, _)) => {}
+        // A host a literal rule names, such as `b.s3-eu-west-1.amazonaws.com`, is an
+        // endpoint: its suffix is a hazard too, as it is once the rule's fix is applied.
+        Some((SERVICE_PRINCIPAL_SUFFIX, _)) => {
+            if !rules.is_empty() {
+                found.push((
+                    suffix_kind(SERVICE_PRINCIPAL_SUFFIX, facts),
+                    SERVICE_PRINCIPAL_SUFFIX.to_string(),
+                ));
+            }
+        }
         Some((suffix, false)) if facts.is_target_suffix(suffix) => {}
         Some((suffix, false)) => found.push((HazardKind::ServicePrincipal, suffix.to_string())),
         // A bare host with a Region label, such as an SQS endpoint.
@@ -422,7 +513,7 @@ fn scan_literal(s: &str, facts: &PartitionFacts) -> Vec<(HazardKind, String)> {
         }
     }
     // A literal rule's match replaces its Region too, so the Region is not reported twice.
-    let rule_spans: Vec<std::ops::Range<usize>> = crate::rules::literals(s, facts)
+    let rule_spans: Vec<std::ops::Range<usize>> = rules
         .into_iter()
         .map(|(_, lit, _, span)| {
             found.push((HazardKind::LegacyEndpoint, lit.to_string()));
@@ -859,6 +950,86 @@ pub(crate) mod tests {
             ],
             "not the description"
         );
+    }
+
+    #[test]
+    fn a_host_next_to_a_china_branch_is_marked() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let json = r#"{"Conditions":{"IsChinaPartition":{"Fn::Equals":[{"Ref":"AWS::Partition"},"aws-cn"]}},
+          "Resources":{"R":{"Type":"AWS::CloudFormation::StackSet","Properties":{
+            "TemplateURL":{"Fn::Join":["",["b.s3.",{"Ref":"AWS::Region"},".amazonaws.com",
+              {"Fn::If":["IsChinaPartition",".cn",""]},"/t.json"]]},
+            "Other":{"Fn::Join":["",["c.s3.",{"Ref":"AWS::Region"},".amazonaws.com","/t.json"]]}}}}}"#;
+        let marks: Vec<(String, bool)> = hazards(&reader::parse_text(json).unwrap(), &f)
+            .hazards
+            .into_iter()
+            .map(|h| (h.path, h.partition_branch))
+            .collect();
+        assert!(
+            marks.contains(&("Properties.TemplateURL.Fn::Join[1][2]".into(), true)),
+            "{marks:?}"
+        );
+        assert!(
+            marks.contains(&("Properties.Other.Fn::Join[1][2]".into(), false)),
+            "{marks:?}"
+        );
+    }
+
+    #[test]
+    fn description_text_is_no_hazard() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let json = r#"{"Resources":{"R":{"Type":"AWS::SSM::Parameter","Properties":{
+            "Description":"list of regions (eg. us-east-1,us-west-2)",
+            "Value":"us-west-2"}}}}"#;
+        let found = lits(json, &f);
+        assert!(
+            found.iter().all(|(_, v, _)| !v.contains("us-east-1")),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|(_, v, _)| v == "us-west-2"),
+            "other properties are still scanned: {found:?}"
+        );
+    }
+
+    /// A host a literal rule names is an endpoint, so its suffix is reported with the rule's
+    /// literal, as a rescan reports it once the rule's fix is applied.
+    #[test]
+    fn a_legacy_endpoint_host_also_reports_its_suffix() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let kinds = |host: &str| -> Vec<HazardKind> {
+            let json = format!(
+                r#"{{"Resources":{{"R":{{"Type":"AWS::X::Y","Properties":{{"Q":"{host}"}}}}}}}}"#
+            );
+            lits(&json, &f).into_iter().map(|(k, ..)| k).collect()
+        };
+        let legacy = kinds("b.s3-eu-central-1.amazonaws.com");
+        assert!(legacy.contains(&HazardKind::LegacyEndpoint), "{legacy:?}");
+        assert!(legacy.contains(&HazardKind::DnsSuffix), "{legacy:?}");
+        assert!(!kinds("s3.amazonaws.com").contains(&HazardKind::DnsSuffix));
+    }
+
+    /// A SAM Globals section sets the functions' own Description.
+    #[test]
+    fn a_globals_description_is_no_hazard() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let yaml = "Transform: AWS::Serverless-2016-10-31\nGlobals:\n  Function:\n    Description: deployed to us-east-1 only\n    Timeout: 3\nResources:\n  F:\n    Type: AWS::Serverless::Function\n    Properties:\n      Runtime: nodejs22.x\n      Handler: i.h\n      CodeUri: src/\n";
+        let found = lits(yaml, &f);
+        assert!(found.iter().all(|(_, v, _)| v != "us-east-1"), "{found:?}");
+    }
+
+    #[test]
+    fn a_nested_key_named_description_is_still_scanned() {
+        let f = crate::provider::partition::facts("eu-west-1").unwrap();
+        let json = r#"{"Resources":{"R":{"Type":"AWS::Lambda::Function","Properties":{
+            "Description":"runs in us-east-1",
+            "Environment":{"Variables":{"Description":"us-west-2"}},
+            "Tags":[{"Key":"Description","Value":"ap-south-1"}]}}}}"#;
+        let found = lits(json, &f);
+        let has = |r: &str| found.iter().any(|(_, v, _)| v == r);
+        assert!(!has("us-east-1"), "{found:?}");
+        assert!(has("us-west-2"), "environment variable: {found:?}");
+        assert!(has("ap-south-1"), "tag value: {found:?}");
     }
 
     #[test]

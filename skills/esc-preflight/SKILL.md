@@ -70,11 +70,26 @@ Locate targets by `logical_id` (`<stack>/<id>` in a CDK assembly), `cdk_path` (d
 
 ## 3. Apply fixes
 
+**Single CloudFormation or SAM template (a file, including a synthesized one):**
+
+1. Run `esc-preflight rewrite <template> --from <source> --out <copy>`, with the Region the template runs in today as `<source>`. It applies the `fix` entries to the copy and never changes the original.
+2. From here on, work only on `<copy>`. Scan it with the flags of step 1, and treat that scan as the report for steps 4 to 6.
+3. A `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand to `<copy>`. Each entry in `flagged` (a value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, a `Fn::Join` or `Fn::Split` delimiter, or a SAM `CodeUri`) cannot be edited in the template: do not change it, and record it in the gap register (step 5) with the options of [references/edit-recipes.md](references/edit-recipes.md).
+4. If the CLI has no `rewrite` command, apply the fixes by hand to a copy of the template.
+
+**CDK app or Terraform:** `rewrite` does not apply. Edit the source, never `cdk.out` or the plan, using the list below and the recipes.
+
+If the template is generated (for example `cdk synth` output), the copy is only a preview. Make the same changes in the generator's source before the owner relies on it.
+
 Show the `fix` entries as one list, then apply them all. Edit mechanics and traps per source format are in [references/edit-recipes.md](references/edit-recipes.md); read it before the first edit.
 
 ## 4. Proposals
 
-Ask once per `propose` entry, showing `change`, `precondition`, `consequence` and `doc` once, with an opt-out per target. Ask per target for `candidates` and for a precondition that names a decision (for example "the account the stack deploys to"). A declined proposal becomes a flag. If a proposal replaces a resource with another type, give the new construct a new ID and say that data must be migrated before the old resource is removed; write no migration.
+Ask once per `propose` entry, showing `change`, `precondition`, `consequence` and `doc` once, with an opt-out per target. Ask per target for `candidates` and for a precondition that names a decision (for example "the account the stack deploys to"). A declined proposal becomes a flag.
+
+Apply the approved proposals yourself; the CLI never does. On a single template, edit the `rewrite` copy (`<copy>`), at each target's `path`, replacing the `find` literal inside its `within` value with the `replace` expression. Edit the source for CDK and Terraform. Then scan again as in step 6 and confirm the proposal no longer appears.
+
+A host or Region literal can sit next to a condition that already branches on the partition, such as an `Fn::If` on an `IsChinaPartition` condition. The scan marks these itself: a DNS suffix proposal with the action "extend the partition branch" and no `replace` is this case. If that condition already handles the partition, extend its branch with the target's value and do not wrap the literal in `${AWS::URLSuffix}`, because the pseudo parameter would stack on the branch's own suffix (`.cn.cn`). Otherwise wrap the literal. If it is unclear which case applies, do not edit: make the entry a flag and ask the owner. If a proposal replaces a resource with another type, give the new construct a new ID and say that data must be migrated before the old resource is removed; write no migration.
 
 ## 5. Gap register
 

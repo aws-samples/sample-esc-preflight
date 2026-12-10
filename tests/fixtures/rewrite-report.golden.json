@@ -1,0 +1,196 @@
+{
+  "schema_version": 2,
+  "run": {
+    "tool_version": "0.3.2",
+    "mode": "public",
+    "input_kind": "cloudformation",
+    "source_region": "eu-central-1",
+    "target_region": "eusc-de-east-1"
+  },
+  "sources": {
+    "fetched_at": "1970-01-01T00:00:00Z",
+    "public": {
+      "services_url": "https://knowledge-mcp.global.api.aws",
+      "types_urls": [
+        "https://prod.capabilities.builder.aws.com"
+      ],
+      "products_url": "https://prod.capabilities.builder.aws.com"
+    },
+    "user_guide_url": "",
+    "partition_data": "botocore 1.44.2",
+    "terraform": {
+      "aws_provider_version": "6.71.0",
+      "awscc_provider_version": "1.108.0"
+    }
+  },
+  "input": "template.yaml",
+  "output": "template.esc.yaml",
+  "summary": {
+    "applied": 6,
+    "skipped": 1,
+    "flagged": 1,
+    "needs_decision": 2
+  },
+  "outcome": {
+    "blocker": false,
+    "hazard": true,
+    "disputed": false
+  },
+  "applied": [
+    {
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "arn-partition"
+        ]
+      },
+      "change": "Build the ARN from the partition instead of the literal.",
+      "targets": [
+        {
+          "logical_id": "FnRole",
+          "places": [
+            {
+              "path": "Properties.ManagedPolicyArns[0]",
+              "find": "arn:aws:",
+              "replace": "arn:${AWS::Partition}:"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "dns-suffix",
+          "region-literal"
+        ]
+      },
+      "change": "Build the host name from the partition's DNS suffix instead of the literal. Use the deployment Region instead of the literal.",
+      "targets": [
+        {
+          "logical_id": "Fn",
+          "places": [
+            {
+              "path": "Properties.Environment.Variables.QUEUE_URL",
+              "find": "amazonaws.com",
+              "replace": "${AWS::URLSuffix}"
+            },
+            {
+              "path": "Properties.Environment.Variables.QUEUE_URL",
+              "find": "eu-central-1",
+              "replace": "${AWS::Region}"
+            }
+          ]
+        },
+        {
+          "logical_id": "Outputs/QueueUrl",
+          "places": [
+            {
+              "path": "Value",
+              "find": "amazonaws.com",
+              "replace": "${AWS::URLSuffix}"
+            },
+            {
+              "path": "Value",
+              "find": "eu-central-1",
+              "replace": "${AWS::Region}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "region-literal"
+        ]
+      },
+      "change": "Use the deployment Region instead of the literal.",
+      "targets": [
+        {
+          "logical_id": "Fn",
+          "places": [
+            {
+              "path": "Properties.Environment.Variables.DEPLOY_REGION",
+              "find": "eu-central-1",
+              "replace": "${AWS::Region}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "arn-partition"
+        ]
+      },
+      "change": "Build the ARN from the partition instead of the literal.",
+      "reason": "block scalar or multi-line value",
+      "targets": [
+        {
+          "logical_id": "Fn",
+          "places": [
+            {
+              "path": "Properties.Environment.Variables.POLICY",
+              "find": "arn:aws:"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "flagged": [
+    {
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "arn-partition"
+        ]
+      },
+      "change": "Build the ARN from the partition instead of the literal.",
+      "reason": "the value is the delimiter of Fn::Join or Fn::Split, which takes a literal string",
+      "targets": [
+        {
+          "logical_id": "Outputs/Buckets",
+          "places": [
+            {
+              "path": "Value.Fn::Join[0]",
+              "find": "arn:aws:"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "required_changes": [
+    {
+      "tier": "flag",
+      "cause": {
+        "type": "hazard",
+        "ids": [
+          "availability-zone"
+        ]
+      },
+      "impact": "breaks",
+      "decided_by": "scanner",
+      "change": "Choose the zone in the target. Run in live mode to compare with the target's zones.",
+      "targets": [
+        {
+          "logical_id": "Subnet",
+          "places": [
+            {
+              "path": "Properties.AvailabilityZone",
+              "find": "eu-central-1a"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

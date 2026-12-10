@@ -260,6 +260,17 @@ fn decide(l: &Literal, h: &Hazard, ctx: &Context) -> Decision {
     // No Region known from the input itself: a literal of the target is the
     // deployment Region. Without `--from`, only where the input states no environment.
     let unstated = env.is_none() || (ctx.source_region.is_some() && stated.is_none());
+    // AWS SAM does not resolve intrinsic functions in CodeUri, so no expression can
+    // replace the literal there.
+    if h.path.split('.').any(|s| s == "CodeUri") {
+        return Decision {
+            tier: Tier::Flag,
+            action: "set the value for the target",
+            change: "AWS SAM cannot read an intrinsic function in CodeUri. Write the value for the target, or point CodeUri at a local path that SAM packages.".into(),
+            precondition: None,
+            replace: None,
+        };
+    }
     match l.kind {
         HazardKind::ArnPartition => Decision {
             tier: Tier::Fix,
@@ -271,6 +282,17 @@ fn decide(l: &Literal, h: &Hazard, ctx: &Context) -> Decision {
                 "arn:${Aws.PARTITION}:",
                 "arn:${data.aws_partition.current.partition}:",
             ),
+        },
+        // The template already branches on the partition next to this host: wrapping it
+        // in the suffix expression would stack on the branch's own suffix (`.cn.cn`).
+        HazardKind::DnsSuffix if h.partition_branch => Decision {
+            tier: Tier::Propose,
+            action: "extend the partition branch",
+            change: "A condition next to this host already branches on the partition. Extend that branch with the target's suffix; do not wrap the host in the partition DNS suffix, which would stack on the branch's own suffix.".into(),
+            precondition: Some(
+                "The target serves this host name with the suffix the extended branch gives it. Check the target's endpoints.",
+            ),
+            replace: None,
         },
         HazardKind::DnsSuffix => Decision {
             // Hosts without a Region label, such as `s3.amazonaws.com`, mostly have no
@@ -1024,6 +1046,7 @@ mod tests {
                 logical_id: "R".into(),
                 path: path.into(),
                 value: value.into(),
+                partition_branch: false,
                 literals,
                 env: None,
             },
@@ -1128,6 +1151,7 @@ mod tests {
                     .join("."),
                 literals,
                 env,
+                partition_branch: false,
             },
             ctx,
         )
@@ -1148,6 +1172,7 @@ mod tests {
                 ],
                 env: None,
                 value: "arn:aws:x sqs.eu-central-1.amazonaws.com/q".into(),
+                partition_branch: false,
             },
             &Context::default(),
         );
@@ -1195,6 +1220,35 @@ mod tests {
             ),
             [Tier::Flag]
         );
+    }
+
+    /// SAM cannot resolve an intrinsic in CodeUri, so a literal there is the owner's.
+    #[test]
+    fn a_literal_in_sam_code_uri_is_flagged() {
+        let ctx = Context {
+            source_region: Some("eu-central-1"),
+            ..Context::default()
+        };
+        let h = Hazard {
+            logical_id: "F".into(),
+            path: "Properties.CodeUri".into(),
+            literals: vec![lit(HazardKind::RegionLiteral, "eu-central-1")],
+            env: None,
+            value: "s3://b-eu-central-1/k.zip".into(),
+            partition_branch: false,
+        };
+        assert_eq!(decide(&h.literals[0], &h, &ctx).tier, Tier::Flag);
+        let other = Hazard {
+            path: "Properties.Other".into(),
+            ..h.clone()
+        };
+        assert_eq!(decide(&other.literals[0], &other, &ctx).tier, Tier::Fix);
+        // CodeUri as an object (Bucket and Key) takes no intrinsic either.
+        let object = Hazard {
+            path: "Properties.CodeUri.Bucket".into(),
+            ..h.clone()
+        };
+        assert_eq!(decide(&object.literals[0], &object, &ctx).tier, Tier::Flag);
     }
 
     #[test]
@@ -1415,6 +1469,7 @@ mod tests {
                 literals: z("eu-central-1b"),
                 env: None,
                 value: "eu-central-1b".into(),
+                partition_branch: false,
             },
             &live,
         );
@@ -1432,6 +1487,7 @@ mod tests {
                 literals: vec![lit(kind, lit_value)],
                 env: None,
                 value: whole.into(),
+                partition_branch: false,
             },
             ctx,
         )[0]
