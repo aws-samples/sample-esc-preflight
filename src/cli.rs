@@ -2052,6 +2052,9 @@ mod tests {
         // The files of the test run sit in a scratch directory.
         r.input = "template.yaml".into();
         r.out = "template.esc.yaml".into();
+        // Golden files name no release.
+        r.report.data_provenance.tool_version = "test".into();
+        r.after.data_provenance.tool_version = "test".into();
         let out = output::rewrite(&r);
         let json = output::to_json(&out, true);
         let schema = crate::report::tests::output_schema::<output::RewriteOut>();
@@ -2084,6 +2087,9 @@ mod tests {
         let (mut r, _) = rewritten("rewrite-skips-template.yaml", &["--from", "eu-central-1"]);
         r.input = "template.yaml".into();
         r.out = "template.esc.yaml".into();
+        // Golden files name no release.
+        r.report.data_provenance.tool_version = "test".into();
+        r.after.data_provenance.tool_version = "test".into();
         let run = tui::Run {
             elapsed: None,
             json: tui::Destination::File("rewrite.json".into()),

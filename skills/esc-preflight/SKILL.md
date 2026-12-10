@@ -2,9 +2,9 @@
 name: esc-preflight
 description: Prepare CDK, CloudFormation or Terraform code for another AWS Region or partition, such as the AWS European Sovereign Cloud (ESC), AWS GovCloud (US) or another Region of the global partition. Runs the esc-preflight scanner, applies the changes it marks as safe, asks before the ones it proposes, and records the rest for the owner. Use when the user wants to check, migrate, port or make infrastructure code ready for a target Region or partition, or remove hardcoded Regions, zones, partitions or account IDs.
 license: MIT-0
-compatibility: Needs the esc-preflight CLI 0.3.2 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.2) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
+compatibility: Needs the esc-preflight CLI 0.3.3 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.3) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
 metadata:
-  version: "0.3.2"
+  version: "0.3.3"
 ---
 
 # esc-preflight
@@ -23,7 +23,7 @@ The `esc-preflight` CLI decides what changes; you apply its decisions in the sou
 
 ## 1. Target and input
 
-Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.3.2, give the user the install command from `compatibility` above and stop.
+Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.3.3, give the user the install command from `compatibility` above and stop.
 
 Produce the input for the target, then scan. Synth and plan run the project's code: run them only for code the user trusts, otherwise ask the user to produce the input. Create a temporary directory outside the repository (`mktemp -d`, called `<tmp>` below) for `tfplan`, `plan.json` and the reports, and delete it on every exit, each stop included; never write them into the project.
 
@@ -75,7 +75,6 @@ Locate targets by `logical_id` (`<stack>/<id>` in a CDK assembly), `cdk_path` (d
 1. Run `esc-preflight rewrite <template> --from <source> --out <copy>`, with the Region the template runs in today as `<source>`. It applies the `fix` entries to the copy and never changes the original.
 2. From here on, work only on `<copy>`. Scan it with the flags of step 1, and treat that scan as the report for steps 4 to 6.
 3. A `fix` that `rewrite` skipped (its `skipped` list says why) is applied by hand to `<copy>`. Each entry in `flagged` (a value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, a `Fn::Join` or `Fn::Split` delimiter, or a SAM `CodeUri`) cannot be edited in the template: do not change it, and record it in the gap register (step 5) with the options of [references/edit-recipes.md](references/edit-recipes.md).
-4. If the CLI has no `rewrite` command, apply the fixes by hand to a copy of the template.
 
 **CDK app or Terraform:** `rewrite` does not apply. Edit the source, never `cdk.out` or the plan, using the list below and the recipes.
 
