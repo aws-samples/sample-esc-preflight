@@ -27,7 +27,7 @@ It runs locally, never modifies your input, and makes no AI model calls.
 Requires [Rust](https://www.rust-lang.org/tools/install) 1.99 or later.
 
 ```bash
-cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.2
+cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.3
 ```
 
 ## How it works
