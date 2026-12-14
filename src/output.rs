@@ -1,4 +1,4 @@
-//! The JSON that `scan`, `plan`, `compare` and `rewrite` write (schema version 2).
+//! The JSON that `scan`, `plan` and `compare` write (schema version 3).
 //!
 //! The in-memory results (`Report`, `Plan`, `Comparison`) stay flat, because the
 //! terminal summaries read them; this module shapes them for agents and CI. Every
@@ -24,7 +24,7 @@ use crate::rules::{DataDecision, Layer, MovePath};
 /// Version of the JSON shape, the same for all four commands. Adding a key or an
 /// enum value keeps it; removing or renaming one, or changing what one means,
 /// increments it.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Compact JSON by default, indented with `pretty`. Null values and empty lists are
 /// left out.
@@ -54,7 +54,8 @@ pub enum Mode {
 pub struct Run {
     pub tool_version: String,
     pub mode: Mode,
-    /// What produced the input; picks the `replace` expression. Scan and plan.
+    /// What produced the input; picks the `replace` expression. Plan; a scan names it
+    /// per input (`inputs[].kind`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_kind: Option<InputKind>,
     /// The Region the workload runs in today. Plan and compare; for plan, null when
@@ -68,9 +69,6 @@ pub struct Run {
     /// The move goes to another partition. Plan; null when the source is unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crosses_partition: Option<bool>,
-    /// Where the input was synthesized (CDK) or planned (Terraform). Scan.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub input_environments: Vec<InputEnvironment>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,6 +110,10 @@ pub struct Sources {
     /// plan; null when none were read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schemas: Option<SchemaSources>,
+    /// The `--data` snapshot that answered the run instead of the network; `fetched_at`
+    /// is then when the snapshot was written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_snapshot: Option<String>,
     /// The schemas whose properties were compared. Compare; null when properties were
     /// not compared.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -196,19 +198,24 @@ pub struct SchemaRef {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Scan {
-    #[cfg_attr(test, schemars(extend("const" = 2)))]
+    #[cfg_attr(test, schemars(extend("const" = 3)))]
     pub schema_version: u32,
     pub run: Run,
-    pub sources: Sources,
+    /// Null when no input was scanned, so nothing was fetched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Sources>,
+    /// Across every input.
     pub summary: Summary,
+    /// What `--fail-on` reads: across every input, without the changes `--accept`
+    /// accepts.
     pub outcome: Outcome,
+    /// What was found under the scanned paths, in path order; other entries refer to
+    /// an input by its index here.
+    pub inputs: Vec<InputOut>,
     /// Resources that need action or verification; with `--all`, also available
     /// resources whose depth checks or sources say something.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub findings: Vec<ScanFinding>,
-    /// With `--all`: the available resources, logical ids by resource type.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub available: BTreeMap<String, Vec<String>>,
     /// Features that work with a documented difference, and guide restrictions the
     /// public data contradicts (`conflict`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -222,17 +229,169 @@ pub struct Scan {
     pub required_changes: Vec<ChangeGroup>,
     /// Terraform resources of providers other than aws and awscc.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub out_of_scope: Vec<OutOfScope>,
-    /// Live mode's checks of the target account.
+    pub out_of_scope: Vec<OutOfScopeOut>,
+    /// Live mode's checks of the target account, for all inputs together.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<crate::account::AccountChecks>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<Warning<WarningCode>>,
+    pub warnings: Vec<InputWarning>,
+}
+
+/// One input found under the scanned paths.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct InputOut {
+    /// As found: under a scanned path, or the path itself.
+    pub path: String,
+    /// What produced it; for `needs_input`, the kind its input will be. Picks the
+    /// `replace` expressions of its targets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<InputKind>,
+    pub status: InputStatus,
+    /// For `needs_input`: the command that produces the input, run in `path`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// For `error`: why the input could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// For `scanned`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<InputVerdict>,
+    /// Required changes by tier, as `summary` counts them.
+    pub fixes: usize,
+    pub proposals: usize,
+    pub flags: usize,
+    /// Where the input was synthesized (CDK) or planned (Terraform).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub environments: Vec<InputEnvironment>,
+    /// With `--all`: the available resources, logical ids by resource type.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub available: BTreeMap<String, Vec<String>>,
+    /// With `--fix` or `--diff`, for a CloudFormation or AWS SAM template: the values
+    /// edited. The rest of the entry, and the findings, are of the edited template.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<usize>,
+    /// With `--fix` or `--diff`: `fix` edits that were not made, and why. They stay
+    /// in `required_changes`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_fixed: Vec<NotFixed>,
+    /// With `--fix-to`: the copy of the template, edited or as it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub written: Option<String>,
+}
+
+/// A `fix` edit `--fix` did not make.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct NotFixed {
+    /// The logical id, `Outputs/<name>`, `Globals/<section>`, or `*` for the template.
+    pub logical_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub find: Option<String>,
+    pub reason: String,
+    /// The value cannot be edited in the template at all, so the owner decides.
+    pub owner_decides: bool,
+}
+
+/// What `--fix` or `--diff` did to one template.
+#[derive(Debug, Default)]
+pub struct Fixed {
+    pub applied: usize,
+    pub not_fixed: Vec<NotFixed>,
+    /// The unified diff of the edits; empty when nothing changed.
+    pub diff: String,
+    /// With `--fix-to`: where the copy went.
+    pub written: Option<String>,
+    /// The template could not be read or written; `not_fixed` says why.
+    pub failed: bool,
+}
+
+impl Fixed {
+    /// Nothing was edited, for `reason`.
+    pub fn none(reason: String, failed: bool) -> Self {
+        Self {
+            not_fixed: vec![NotFixed {
+                logical_id: "*".into(),
+                path: None,
+                find: None,
+                reason,
+                owner_decides: false,
+            }],
+            failed,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum InputStatus {
+    Scanned,
+    /// A CDK app or Terraform configuration without a synthesized or planned input.
+    NeedsInput,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum InputVerdict {
+    /// No required change.
+    Ready,
+    /// Required changes, none of which blocks.
+    ReadyAfterChanges,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct OutOfScopeOut {
+    pub input: usize,
+    #[serde(flatten)]
+    pub resource: OutOfScope,
+}
+
+/// A warning, and the input it is about; absent when it is about every input.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct InputWarning {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<usize>,
+    #[serde(flatten)]
+    pub warning: Warning<WarningCode>,
+}
+
+/// An input and what scanning it gave.
+pub struct InputScan {
+    pub path: String,
+    /// The path under the scanned path it was found in (its file name for a scanned
+    /// file), which finding ids hash, so they do not depend on the working directory.
+    pub id_path: String,
+    pub kind: Option<InputKind>,
+    pub scanned: Scanned,
+    pub fixed: Option<Fixed>,
+}
+
+pub enum Scanned {
+    Report {
+        report: Box<Report>,
+        template: Box<crate::model::Template>,
+    },
+    NeedsInput {
+        command: String,
+    },
+    Error {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct ScanFinding {
+    pub input: usize,
     pub logical_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cdk_path: Option<String>,
@@ -275,6 +434,7 @@ pub struct DepthOut {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Caveat {
+    pub input: usize,
     pub logical_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cdk_path: Option<String>,
@@ -332,6 +492,16 @@ pub struct DocumentedSentence {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Target {
+    /// Scan: the index of the input in `inputs`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<usize>,
+    /// Scan: a stable id of this decision for this resource, the same in every run
+    /// while the input path, the resource and the cause stay. `--accept` reads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Scan: `--accept` names `id`, so the change does not count for `--fail-on`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub accepted: bool,
     /// The logical id, Terraform address, `Outputs/<name>`, `Globals/<section>`,
     /// `Parameters/<name>`, or `*` for the whole input.
     pub logical_id: String,
@@ -348,6 +518,27 @@ pub struct Target {
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<Place>,
+    /// Where the resource is in the input, so a finding can point at it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+}
+
+/// A template file and line, or for Terraform the module the resource is in.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Location {
+    /// The template, as read: the scanned file, or a stack template of a cloud assembly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// The 1-based line of the resource's key in `file`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    /// Terraform: the module address (`module.a.module.b`); absent for the root module.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// Terraform: the module's `source` as written, such as a local path or a git URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module_source: Option<String>,
 }
 
 /// One value to change: `find` in the value at `path`, replaced by `replace`.
@@ -360,7 +551,7 @@ pub struct Place {
     /// The literal; absent for a property that is set at all.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub find: Option<String>,
-    /// The expression for the input's kind (see `run.input_kind`); absent where the
+    /// The expression for the input's kind (`inputs[].kind`, or `run.input_kind`); absent where the
     /// owner decides or chooses among `candidates`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replace: Option<String>,
@@ -368,11 +559,453 @@ pub struct Place {
     /// for proposals and flags.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub within: Option<String>,
+    /// The 1-based line of the value in the target's `location.file`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
 }
 
+/// One input's report, as the JSON of a scan of that input alone.
+#[cfg(test)]
 pub fn scan(r: &Report) -> Scan {
     let p = &r.data_provenance;
-    let mut envs: Vec<InputEnvironment> = p.input_environments.iter().map(env).collect();
+    let input = InputScan {
+        path: p.input.clone(),
+        id_path: p.input.clone(),
+        kind: Some(p.input_kind),
+        scanned: Scanned::Report {
+            report: Box::new(r.clone()),
+            template: Box::default(),
+        },
+        fixed: None,
+    };
+    let run = Run {
+        tool_version: p.tool_version.clone(),
+        mode: mode(p.live.is_some()),
+        input_kind: None,
+        source_region: p.source_region.clone(),
+        target_region: p.target_region.clone(),
+        target_account: p.target_account.clone(),
+        crosses_partition: None,
+    };
+    scan_inputs(std::slice::from_ref(&input), run)
+}
+
+/// The JSON of a scan: every input, and the findings and changes of those scanned,
+/// each naming its input. `run` says what ran; the sources come from the first
+/// scanned input, as one fetch served them all.
+pub fn scan_inputs(inputs: &[InputScan], run: Run) -> Scan {
+    let mut out = Scan {
+        schema_version: SCHEMA_VERSION,
+        run,
+        sources: None,
+        summary: Summary::default(),
+        outcome: Outcome::default(),
+        inputs: Vec::new(),
+        findings: Vec::new(),
+        caveats: Vec::new(),
+        documented_differences: Vec::new(),
+        required_changes: Vec::new(),
+        out_of_scope: Vec::new(),
+        account: None,
+        warnings: Vec::new(),
+    };
+    let mut warnings: Vec<(usize, Warning<WarningCode>)> = Vec::new();
+    let mut scanned = 0;
+    for (i, input) in inputs.iter().enumerate() {
+        let mut entry = InputOut {
+            path: input.path.clone(),
+            kind: input.kind,
+            status: InputStatus::Scanned,
+            command: None,
+            error: None,
+            verdict: None,
+            fixes: 0,
+            proposals: 0,
+            flags: 0,
+            environments: Vec::new(),
+            available: BTreeMap::new(),
+            fixed: input.fixed.as_ref().map(|f| f.applied),
+            not_fixed: input
+                .fixed
+                .as_ref()
+                .map(|f| f.not_fixed.clone())
+                .unwrap_or_default(),
+            written: input.fixed.as_ref().and_then(|f| f.written.clone()),
+        };
+        let (r, template) = match &input.scanned {
+            Scanned::Report { report, template } => (report.as_ref(), template.as_ref()),
+            Scanned::NeedsInput { command } => {
+                entry.status = InputStatus::NeedsInput;
+                entry.command = Some(command.clone());
+                out.inputs.push(entry);
+                continue;
+            }
+            Scanned::Error { message } => {
+                entry.status = InputStatus::Error;
+                entry.error = Some(message.clone());
+                out.inputs.push(entry);
+                continue;
+            }
+        };
+        scanned += 1;
+        let p = &r.data_provenance;
+        if out.sources.is_none() {
+            out.sources = Some(sources(r));
+            out.account = r.account.clone().map(|mut a| {
+                a.ssm_parameters.clear();
+                a
+            });
+        }
+        if let (Some(all), Some(a)) = (out.account.as_mut(), &r.account) {
+            // The account is one; each input brings the public SSM parameters it uses,
+            // named with the input when there are several.
+            for p in &a.ssm_parameters {
+                let used: Vec<String> = p
+                    .used_by
+                    .iter()
+                    .map(|u| {
+                        if inputs.len() > 1 {
+                            format!("{}: {u}", input.path)
+                        } else {
+                            u.clone()
+                        }
+                    })
+                    .collect();
+                match all.ssm_parameters.iter_mut().find(|x| x.name == p.name) {
+                    Some(x) => x.used_by.extend(used),
+                    None => all.ssm_parameters.push(crate::account::SsmParameterCheck {
+                        used_by: used,
+                        ..p.clone()
+                    }),
+                }
+            }
+        }
+        let (findings, available) = findings(r, i);
+        entry.available = available;
+        entry.environments = environments(r);
+        entry.fixes = r.summary.fixes;
+        entry.proposals = r.summary.proposals;
+        entry.flags = r.summary.flags;
+        entry.verdict = Some(if r.outcome.blocker {
+            InputVerdict::Blocked
+        } else if r.summary.fixes + r.summary.proposals + r.summary.flags > 0 {
+            InputVerdict::ReadyAfterChanges
+        } else {
+            InputVerdict::Ready
+        });
+        out.inputs.push(entry);
+        out.findings.extend(findings);
+        out.caveats
+            .extend(r.deviations.iter().filter(|d| !d.blocks()).map(|d| Caveat {
+                input: i,
+                logical_id: d.logical_id.clone(),
+                cdk_path: cdk_path(r, &d.logical_id),
+                resource_type: d.resource_type.clone(),
+                rule: d.rule.clone(),
+                documented: d.documented.clone(),
+                source: d.source.clone(),
+                decided_by: d.decided_by,
+                conflict: d.conflict.clone(),
+            }));
+        for d in &r.documented_differences {
+            if !out.documented_differences.contains(d) {
+                out.documented_differences.push(d.clone());
+            }
+        }
+        let mut groups = groups(&r.required_changes, p.input_kind);
+        crate::locate::annotate(&mut groups, template);
+        for t in groups.iter_mut().flat_map(|g| g.targets.iter_mut()) {
+            t.input = Some(i);
+        }
+        for g in &mut groups {
+            let cause = g.cause.clone();
+            for t in &mut g.targets {
+                let whole_account = cause.kind == CauseType::Account && t.logical_id == "*";
+                let path = if whole_account {
+                    ""
+                } else {
+                    input.id_path.as_str()
+                };
+                t.id = Some(finding_id(path, &out.run.target_region, &cause, t));
+            }
+        }
+        merge_groups(&mut out.required_changes, groups);
+        out.out_of_scope
+            .extend(r.out_of_scope.iter().map(|o| OutOfScopeOut {
+                input: i,
+                resource: o.clone(),
+            }));
+        warnings.extend(r.warnings.iter().map(|w| (i, w.clone())));
+        add(&mut out.summary, &r.summary);
+        out.outcome.blocker |= r.outcome.blocker;
+        out.outcome.hazard |= r.outcome.hazard;
+        out.outcome.disputed |= r.outcome.disputed;
+    }
+    if let Some(a) = &out.account {
+        out.summary.account_blockers = a.blockers();
+    }
+    // A warning every scanned input has is about the run, as from the shared fetch.
+    for (i, w) in &warnings {
+        let everywhere = scanned > 1 && warnings.iter().filter(|(_, x)| x == w).count() == scanned;
+        let entry = InputWarning {
+            input: (!everywhere).then_some(*i),
+            warning: w.clone(),
+        };
+        if !out.warnings.contains(&entry) {
+            out.warnings.push(entry);
+        }
+    }
+    out
+}
+
+/// Marks the targets whose id `ids` holds as accepted, and takes them out of the
+/// outcome: a blocker or hazard stays only while a change of that class is open.
+/// Disputed findings have no id, so they stay. The ids no target has are returned.
+pub fn accept(scan: &mut Scan, ids: &std::collections::BTreeSet<String>) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let (mut blocker, mut hazard) = (false, false);
+    for g in &mut scan.required_changes {
+        for t in &mut g.targets {
+            if let Some(id) = t.id.as_ref().filter(|i| ids.contains(*i)) {
+                t.accepted = true;
+                seen.insert(id.clone());
+                continue;
+            }
+            if blocks(g.cause.kind) {
+                blocker = true;
+            } else {
+                hazard = true;
+            }
+        }
+    }
+    if !seen.is_empty() {
+        scan.outcome.blocker &= blocker;
+        scan.outcome.hazard &= hazard;
+        // An input stays blocked while one of its blocking changes, or an account
+        // check, is open.
+        let open_block = |i: usize| {
+            scan.required_changes.iter().any(|g| {
+                blocks(g.cause.kind)
+                    && g.targets.iter().any(|t| {
+                        !t.accepted
+                            && (t.input == Some(i)
+                                || (g.cause.kind == CauseType::Account && t.logical_id == "*"))
+                    })
+            })
+        };
+        let still: Vec<bool> = (0..scan.inputs.len()).map(open_block).collect();
+        for (i, input) in scan.inputs.iter_mut().enumerate() {
+            if input.verdict == Some(InputVerdict::Blocked) && !still[i] {
+                input.verdict = Some(InputVerdict::ReadyAfterChanges);
+            }
+        }
+    }
+    ids.iter().filter(|i| !seen.contains(*i)).cloned().collect()
+}
+
+/// Causes that block deployment, as `outcome.blocker` counts them.
+fn blocks(kind: CauseType) -> bool {
+    matches!(
+        kind,
+        CauseType::Availability
+            | CauseType::Deviation
+            | CauseType::Depth
+            | CauseType::Account
+            | CauseType::Zones
+    )
+}
+
+/// The finding ids in `text`: `PF-` and 8 lowercase hex digits. In a file with Markdown
+/// headings, such as a gap register, only the ids in sections whose heading starts with
+/// "Accepted" count, so open decisions listed elsewhere in it are not accepted.
+pub fn finding_ids(text: &str) -> std::collections::BTreeSet<String> {
+    let re = regex_lite::Regex::new(r"\bPF-[0-9a-f]{8}\b").expect("valid pattern");
+    let heading = |l: &str| {
+        let t = l.trim_start();
+        let n = t.chars().take_while(|c| *c == '#').count();
+        (n > 0 && t[n..].starts_with(' '))
+            .then(|| (n, t[n..].trim().to_lowercase().starts_with("accepted")))
+    };
+    // A plain list of ids is read whole; a Markdown file only in its "Accepted" sections.
+    if !text.lines().any(|l| heading(l).is_some()) {
+        return re.find_iter(text).map(|m| m.as_str().to_string()).collect();
+    }
+    let mut out = std::collections::BTreeSet::new();
+    let mut inside: Option<usize> = None;
+    for line in text.lines() {
+        if let Some((level, accepted)) = heading(line) {
+            if accepted {
+                inside = Some(level);
+                continue;
+            }
+            if inside.is_some_and(|l| level <= l) {
+                inside = None;
+            }
+        }
+        if inside.is_some() {
+            out.extend(re.find_iter(line).map(|m| m.as_str().to_string()));
+        }
+    }
+    out
+}
+
+/// The paths finding ids hash, one per input: its path under the most specific of
+/// `roots` it is in (its file name for a root that is the file), so an id does not
+/// depend on where the scan runs or what the checkout is called. With several roots the
+/// path starts with the root's directory under the directory all roots are in, so two
+/// roots with the same layout stay apart.
+pub fn id_paths<'a>(inputs: impl IntoIterator<Item = &'a str>, roots: &[String]) -> Vec<String> {
+    use std::path::{Path, PathBuf};
+    let canon = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
+    let roots: Vec<(PathBuf, PathBuf)> = roots
+        .iter()
+        .filter(|r| r.as_str() != "-")
+        .map(|r| {
+            let c = canon(r);
+            let dir = if c.is_file() {
+                c.parent().map(Path::to_path_buf).unwrap_or_default()
+            } else {
+                c.clone()
+            };
+            (c, dir)
+        })
+        .collect();
+    // Several roots are named by their directories under the directory they are all in,
+    // which is nothing for files side by side; one root names nothing.
+    let common = roots.iter().map(|(_, d)| d.clone()).reduce(|a, b| {
+        a.ancestors()
+            .find(|x| b.starts_with(x))
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    });
+    let names: Vec<Option<String>> = roots
+        .iter()
+        .map(|(_, d)| {
+            if roots.len() == 1 {
+                return None;
+            }
+            common
+                .as_ref()
+                .and_then(|c| d.strip_prefix(c).ok())
+                .filter(|r| !r.as_os_str().is_empty())
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    inputs
+        .into_iter()
+        .map(|input| {
+            if input == "-" {
+                return "-".to_string();
+            }
+            let p = canon(input);
+            let best = roots
+                .iter()
+                .zip(&names)
+                .filter(|((c, _), _)| p.starts_with(c))
+                .max_by_key(|((c, _), _)| c.components().count());
+            let file = || {
+                p.file_name()
+                    .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned())
+            };
+            match best {
+                Some(((c, d), n)) => {
+                    let rel = if c == &p {
+                        PathBuf::from(file())
+                    } else {
+                        p.strip_prefix(d)
+                            .map(Path::to_path_buf)
+                            .unwrap_or_else(|_| PathBuf::from(file()))
+                    };
+                    let rel = rel.to_string_lossy().replace('\\', "/");
+                    match n {
+                        Some(n) => format!("{n}/{rel}"),
+                        None => rel,
+                    }
+                }
+                None => file(),
+            }
+        })
+        .collect()
+}
+
+/// Per-input counts summed; the account is one for all inputs, so its blockers are not.
+fn add(to: &mut Summary, s: &Summary) {
+    let account = to.account_blockers.max(s.account_blockers);
+    to.resources += s.resources;
+    to.available += s.available;
+    to.not_available += s.not_available;
+    to.disputed += s.disputed;
+    to.cannot_assess += s.cannot_assess;
+    to.planned += s.planned;
+    to.hazards += s.hazards;
+    to.hazards_breaking += s.hazards_breaking;
+    to.hazards_portability += s.hazards_portability;
+    to.environment_literal_places += s.environment_literal_places;
+    to.divergences += s.divergences;
+    to.depth_blockers += s.depth_blockers;
+    to.deviation_blockers += s.deviation_blockers;
+    to.guide_conflicts += s.guide_conflicts;
+    to.caveats += s.caveats;
+    to.dependencies += s.dependencies;
+    to.fixes += s.fixes;
+    to.proposals += s.proposals;
+    to.flags += s.flags;
+    to.account_blockers = account;
+}
+
+/// One input's groups into the merged list: a decision several inputs share is one
+/// group. Account checks are about the one target account, so they are kept once.
+fn merge_groups(into: &mut Vec<ChangeGroup>, groups: Vec<ChangeGroup>) {
+    for mut g in groups {
+        let targets = std::mem::take(&mut g.targets);
+        let i = match into.iter().position(|k| {
+            let mut k = k.clone();
+            k.targets.clear();
+            k == g
+        }) {
+            Some(i) => i,
+            None => {
+                into.push(g);
+                into.len() - 1
+            }
+        };
+        for t in targets {
+            // Region opt-in, quotas and SCPs are about the one account: once. A missing
+            // SSM parameter belongs to each input's resource.
+            let account = into[i].cause.kind == CauseType::Account && t.logical_id == "*";
+            if account && into[i].targets.iter().any(|x| x.logical_id == "*") {
+                continue;
+            }
+            into[i].targets.push(t);
+        }
+    }
+}
+
+/// `PF-` and 8 hex digits of a hash of the input path, the resource, the cause and
+/// the property paths: the same in every run while those stay.
+fn finding_id(path: &str, target_region: &str, cause: &Cause, t: &Target) -> String {
+    let mut paths: Vec<&str> = t.places.iter().map(|p| p.path.as_str()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    let cause = serde_json::to_string(cause).unwrap_or_default();
+    let key = [path, target_region, &t.logical_id, &cause, &paths.join(",")].join("\n");
+    // FNV-1a, 64 bits, folded to 32.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("PF-{:08x}", (h >> 32) ^ (h & 0xffff_ffff))
+}
+
+/// Where one input was synthesized or planned, with the literals written for it.
+fn environments(r: &Report) -> Vec<InputEnvironment> {
+    let mut envs: Vec<InputEnvironment> = r
+        .data_provenance
+        .input_environments
+        .iter()
+        .map(env)
+        .collect();
     for e in &r.environment_literals {
         let i = match envs
             .iter()
@@ -387,45 +1020,7 @@ pub fn scan(r: &Report) -> Scan {
         envs[i].literal_places += e.places;
         envs[i].zones_used.extend(e.zones.iter().cloned());
     }
-    let (findings, available) = findings(r);
-    Scan {
-        schema_version: SCHEMA_VERSION,
-        run: Run {
-            tool_version: p.tool_version.clone(),
-            mode: mode(p.live.is_some()),
-            input_kind: Some(p.input_kind),
-            source_region: p.source_region.clone(),
-            target_region: p.target_region.clone(),
-            target_account: p.target_account.clone(),
-            crosses_partition: None,
-            input_environments: envs,
-        },
-        sources: sources(r),
-        summary: r.summary.clone(),
-        outcome: r.outcome,
-        findings,
-        available,
-        caveats: r
-            .deviations
-            .iter()
-            .filter(|d| !d.blocks())
-            .map(|d| Caveat {
-                logical_id: d.logical_id.clone(),
-                cdk_path: cdk_path(r, &d.logical_id),
-                resource_type: d.resource_type.clone(),
-                rule: d.rule.clone(),
-                documented: d.documented.clone(),
-                source: d.source.clone(),
-                decided_by: d.decided_by,
-                conflict: d.conflict.clone(),
-            })
-            .collect(),
-        documented_differences: r.documented_differences.clone(),
-        required_changes: groups(&r.required_changes, p.input_kind),
-        out_of_scope: r.out_of_scope.clone(),
-        account: r.account.clone(),
-        warnings: r.warnings.clone(),
-    }
+    envs
 }
 
 fn env(e: &DeployEnv) -> InputEnvironment {
@@ -467,6 +1062,7 @@ fn sources(r: &Report) -> Sources {
             types: s.types,
         }),
         compared_schemas: None,
+        data_snapshot: crate::provider::snapshot::path(),
     }
 }
 
@@ -476,7 +1072,7 @@ fn plain(f: &Finding) -> bool {
     f.verdict == Verdict::Available && !f.divergence && f.depth.is_empty()
 }
 
-fn findings(r: &Report) -> (Vec<ScanFinding>, BTreeMap<String, Vec<String>>) {
+fn findings(r: &Report, input: usize) -> (Vec<ScanFinding>, BTreeMap<String, Vec<String>>) {
     let mut available: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut out = Vec::new();
     for f in &r.findings {
@@ -497,6 +1093,7 @@ fn findings(r: &Report) -> (Vec<ScanFinding>, BTreeMap<String, Vec<String>>) {
                 )
         };
         out.push(ScanFinding {
+            input,
             logical_id: f.logical_id.clone(),
             cdk_path: f.cdk_path.clone(),
             resource_type: f.resource_type.clone(),
@@ -615,6 +1212,9 @@ fn target(c: &RequiredChange, kind: InputKind) -> Target {
         .as_ref()
         .filter(|_| c.cause.kind != CauseType::Hazard);
     Target {
+        input: None,
+        id: None,
+        accepted: false,
         logical_id: c.logical_id.clone(),
         cdk_path: c.cdk_path.clone(),
         resource_type: resource.cloned(),
@@ -638,180 +1238,10 @@ fn target(c: &RequiredChange, kind: InputKind) -> Target {
                     .clone()
                 }),
                 within: e.within.clone().filter(|w| *w != e.find),
+                line: None,
             })
             .collect(),
-    }
-}
-
-// ---------------------------------------------------------------- rewrite
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct RewriteOut {
-    #[cfg_attr(test, schemars(extend("const" = 2)))]
-    pub schema_version: u32,
-    pub run: Run,
-    /// The sources of the scan of the input; the scan of the new version reuses them.
-    pub sources: Sources,
-    /// The template that was read.
-    pub input: String,
-    /// The new template that was written.
-    pub output: String,
-    pub summary: RewriteSummary,
-    /// What `--fail-on` decides, from the scan of the new template.
-    pub outcome: Outcome,
-    /// The edits that were made, one entry per decision.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub applied: Vec<EditGroup>,
-    /// The edits that were not made, one entry per decision and reason.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub skipped: Vec<EditGroup>,
-    /// Values no edit in the template can change, such as a `Fn::Join` delimiter. The
-    /// owner decides; the agent skill records them as flags.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub flagged: Vec<EditGroup>,
-    /// What the new template still needs: the `propose` and `flag` changes of its scan,
-    /// for the esc-preflight agent skill.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub required_changes: Vec<ChangeGroup>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct RewriteSummary {
-    /// Edits made.
-    pub applied: usize,
-    /// Edits not made.
-    pub skipped: usize,
-    /// Values no edit can change, left to the owner; they count in `needs_decision`.
-    pub flagged: usize,
-    /// Changes of the new template and flagged values that need a decision.
-    pub needs_decision: usize,
-}
-
-/// One decision and the places it was applied to or skipped at.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct EditGroup {
-    pub cause: Cause,
-    pub change: String,
-    /// Why the edits were not made; absent for applied edits.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    /// For applied edits, `find` is the text that was replaced and `replace` what
-    /// replaced it.
-    pub targets: Vec<Target>,
-}
-
-/// An edit as the groups read it.
-struct EditRow<'a> {
-    cause: &'a Cause,
-    change: &'a str,
-    reason: Option<&'a str>,
-    logical_id: &'a str,
-    cdk_path: Option<&'a str>,
-    path: &'a str,
-    find: &'a str,
-    replace: Option<&'a str>,
-}
-
-/// Edits with the same decision and reason become one group, in the order they first
-/// appear; places of one resource go under one target.
-fn edit_groups<'a>(rows: impl IntoIterator<Item = EditRow<'a>>) -> Vec<EditGroup> {
-    let mut out: Vec<EditGroup> = Vec::new();
-    for r in rows {
-        let place = Place {
-            path: r.path.into(),
-            find: Some(r.find.into()).filter(|f: &String| !f.is_empty()),
-            replace: r.replace.map(String::from),
-            within: None,
-        };
-        let i = out.iter().position(|g| {
-            g.cause == *r.cause && g.change == r.change && g.reason.as_deref() == r.reason
-        });
-        let g = match i {
-            Some(i) => &mut out[i],
-            None => {
-                out.push(EditGroup {
-                    cause: r.cause.clone(),
-                    change: r.change.into(),
-                    reason: r.reason.map(String::from),
-                    targets: Vec::new(),
-                });
-                out.last_mut().expect("just pushed")
-            }
-        };
-        let cdk = r.cdk_path.map(String::from);
-        match g
-            .targets
-            .iter_mut()
-            .find(|t| t.logical_id == r.logical_id && t.cdk_path == cdk)
-        {
-            Some(t) => t.places.push(place),
-            None => g.targets.push(Target {
-                logical_id: r.logical_id.into(),
-                cdk_path: cdk,
-                resource_type: None,
-                roadmap: None,
-                reason: None,
-                places: vec![place],
-            }),
-        }
-    }
-    out
-}
-
-fn skip_row(s: &crate::rewrite::Skipped) -> EditRow<'_> {
-    EditRow {
-        cause: &s.cause,
-        change: &s.change,
-        reason: Some(&s.reason),
-        logical_id: &s.logical_id,
-        cdk_path: s.cdk_path.as_deref(),
-        path: &s.path,
-        find: &s.find,
-        replace: None,
-    }
-}
-
-pub fn rewrite(r: &crate::rewrite::Rewrite) -> RewriteOut {
-    let p = &r.report.data_provenance;
-    let left: Vec<RequiredChange> = r.left().cloned().collect();
-    RewriteOut {
-        schema_version: SCHEMA_VERSION,
-        run: Run {
-            tool_version: p.tool_version.clone(),
-            mode: mode(p.live.is_some()),
-            input_kind: Some(p.input_kind),
-            source_region: p.source_region.clone(),
-            target_region: p.target_region.clone(),
-            target_account: p.target_account.clone(),
-            crosses_partition: None,
-            input_environments: Vec::new(),
-        },
-        sources: sources(&r.report),
-        input: r.input.clone(),
-        output: r.out.clone(),
-        summary: RewriteSummary {
-            applied: r.applied.len(),
-            skipped: r.skipped.iter().filter(|s| !s.flag).count(),
-            flagged: r.skipped.iter().filter(|s| s.flag).count(),
-            needs_decision: left.len() + r.skipped.iter().filter(|s| s.flag).count(),
-        },
-        outcome: r.after.outcome,
-        applied: edit_groups(r.applied.iter().map(|a| EditRow {
-            cause: &a.cause,
-            change: &a.change,
-            reason: None,
-            logical_id: &a.logical_id,
-            cdk_path: a.cdk_path.as_deref(),
-            path: &a.path,
-            find: &a.before,
-            replace: Some(&a.after),
-        })),
-        skipped: edit_groups(r.skipped.iter().filter(|s| !s.flag).map(skip_row)),
-        flagged: edit_groups(r.skipped.iter().filter(|s| s.flag).map(skip_row)),
-        required_changes: groups(&left, r.after.data_provenance.input_kind),
+        location: None,
     }
 }
 
@@ -820,7 +1250,7 @@ pub fn rewrite(r: &crate::rewrite::Rewrite) -> RewriteOut {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct PlanOut {
-    #[cfg_attr(test, schemars(extend("const" = 2)))]
+    #[cfg_attr(test, schemars(extend("const" = 3)))]
     pub schema_version: u32,
     pub run: Run,
     /// The sources of the scan the plan ran: `blocked` depends on them.
@@ -878,7 +1308,6 @@ pub fn plan(p: &Plan, r: &Report) -> PlanOut {
             target_region: prov.target_region.clone(),
             target_account: r.data_provenance.target_account.clone(),
             crosses_partition: prov.crosses_partition,
-            input_environments: Vec::new(),
         },
         sources: sources(r),
         summary: p.summary.clone(),
@@ -909,7 +1338,7 @@ pub fn plan(p: &Plan, r: &Report) -> PlanOut {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct CompareOut {
-    #[cfg_attr(test, schemars(extend("const" = 2)))]
+    #[cfg_attr(test, schemars(extend("const" = 3)))]
     pub schema_version: u32,
     pub run: Run,
     pub sources: Sources,
@@ -1012,7 +1441,6 @@ pub fn compare(c: &Comparison) -> CompareOut {
             target_region: c.to.clone(),
             target_account: None,
             crosses_partition: None,
-            input_environments: Vec::new(),
         },
         sources: Sources {
             fetched_at: p.fetched_at.clone(),
@@ -1031,6 +1459,7 @@ pub fn compare(c: &Comparison) -> CompareOut {
                 read_only_access: None,
             }),
             schemas: None,
+            data_snapshot: crate::provider::snapshot::path(),
             compared_schemas: match (&p.from_schemas, &p.to_schemas) {
                 (Some(a), Some(b)) => Some(ComparedSchemas {
                     types: p.compared_types,
@@ -1184,16 +1613,11 @@ mod tests {
     }
 
     #[test]
-    fn committed_schema_matches_the_rewrite_types() {
-        assert_committed_schema::<RewriteOut>("rewrite.schema.json");
-    }
-
-    #[test]
     fn json_is_compact_unless_pretty() {
         let c = compare(&comparison());
         let compact = to_json(&c, false);
         assert_eq!(compact.lines().count(), 1);
-        assert!(compact.starts_with(r#"{"schema_version":2,"run":{"#));
+        assert!(compact.starts_with(r#"{"schema_version":3,"run":{"#));
         assert!(to_json(&c, true).lines().count() > 10);
     }
 
@@ -1354,12 +1778,195 @@ mod tests {
             }
         }
         // Unfiltered, as with `--all`: plain findings become the inventory.
-        assert!(!out.available.is_empty());
+        assert!(!out.inputs[0].available.is_empty());
         let mut gaps = r.clone();
         crate::report::gaps_only(&mut gaps);
         let out = scan(&gaps);
-        assert!(out.available.is_empty() && out.documented_differences.is_empty());
+        assert!(out.inputs[0].available.is_empty() && out.documented_differences.is_empty());
         assert!(!r.documented_differences.is_empty());
+    }
+
+    #[test]
+    fn several_inputs_keep_their_findings_apart() {
+        let r = crate::report::tests::fixed(crate::test_inputs::SAMPLE_TEMPLATE);
+        let input = |path: &str| InputScan {
+            path: path.into(),
+            id_path: path.into(),
+            kind: Some(InputKind::Cloudformation),
+            scanned: Scanned::Report {
+                report: Box::new(r.clone()),
+                template: Box::default(),
+            },
+            fixed: None,
+        };
+        let inputs = [
+            input("a/template.yaml"),
+            InputScan {
+                path: "app".into(),
+                id_path: "app".into(),
+                kind: Some(InputKind::CdkAssembly),
+                scanned: Scanned::NeedsInput {
+                    command: "npx cdk synth".into(),
+                },
+                fixed: None,
+            },
+            input("b/template.yaml"),
+        ];
+        let run = scan(&r).run;
+        let one = scan(&r);
+        let out = scan_inputs(&inputs, run);
+        let statuses: Vec<_> = out.inputs.iter().map(|i| i.status).collect();
+        assert_eq!(
+            statuses,
+            [
+                InputStatus::Scanned,
+                InputStatus::NeedsInput,
+                InputStatus::Scanned
+            ]
+        );
+        assert_eq!(out.inputs[1].command.as_deref(), Some("npx cdk synth"));
+        // The same decisions, each with a target per scanned input.
+        assert_eq!(out.required_changes.len(), one.required_changes.len());
+        for (g, o) in out.required_changes.iter().zip(&one.required_changes) {
+            assert_eq!(g.targets.len(), 2 * o.targets.len(), "{}", g.change);
+        }
+        let targets: Vec<&Target> = out
+            .required_changes
+            .iter()
+            .flat_map(|g| &g.targets)
+            .collect();
+        assert!(targets.iter().all(|t| matches!(t.input, Some(0 | 2))));
+        // Ids are unique across inputs, and a rescan gives the same ones.
+        let mut ids: Vec<&str> = targets.iter().filter_map(|t| t.id.as_deref()).collect();
+        assert_eq!(ids.len(), targets.len());
+        assert!(ids.iter().all(|i| i.len() == 11 && i.starts_with("PF-")));
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), targets.len());
+        let again = scan_inputs(&inputs, scan(&r).run);
+        assert_eq!(again.required_changes, out.required_changes);
+        assert_eq!(out.summary.fixes, 2 * one.summary.fixes);
+        assert_eq!(out.findings.len(), 2 * one.findings.len());
+        // A warning both inputs have is about the run.
+        assert!(out.warnings.iter().all(|w| w.input.is_none()));
+        assert_eq!(out.warnings.len(), one.warnings.len());
+    }
+
+    #[test]
+    fn accepted_changes_leave_the_outcome_and_unknown_ids_are_returned() {
+        let r = crate::report::tests::fixed(crate::test_inputs::SAMPLE_TEMPLATE);
+        let base = scan(&r);
+        assert!(base.outcome.blocker && base.outcome.hazard);
+        let ids_of = |pick: &dyn Fn(CauseType) -> bool| -> std::collections::BTreeSet<String> {
+            base.required_changes
+                .iter()
+                .filter(|g| pick(g.cause.kind))
+                .flat_map(|g| g.targets.iter().filter_map(|t| t.id.clone()))
+                .collect()
+        };
+        let hazards = |k| {
+            matches!(
+                k,
+                CauseType::Hazard | CauseType::Environment | CauseType::Dependency
+            )
+        };
+        let mut s = base.clone();
+        let mut ids = ids_of(&hazards);
+        ids.insert("PF-00000000".into());
+        assert_eq!(accept(&mut s, &ids), ["PF-00000000"]);
+        assert!(s.outcome.blocker && !s.outcome.hazard);
+        assert_eq!(s.outcome.disputed, base.outcome.disputed);
+        let marked = s
+            .required_changes
+            .iter()
+            .flat_map(|g| &g.targets)
+            .filter(|t| t.accepted)
+            .count();
+        assert_eq!(marked, ids.len() - 1);
+        let mut all = base.clone();
+        assert!(accept(&mut all, &ids_of(&|_| true)).is_empty());
+        assert!(!all.outcome.blocker && !all.outcome.hazard);
+        // Nothing accepted: the outcome is the scan's.
+        let mut none = base.clone();
+        accept(&mut none, &["PF-12345678".to_string()].into());
+        assert_eq!(none.outcome, base.outcome);
+    }
+
+    #[test]
+    fn id_paths_do_not_depend_on_where_the_scan_runs() {
+        let base = std::env::temp_dir().join(format!("esc-preflight-ids-{}", std::process::id()));
+        for d in ["x/app", "y/app", "repo/a"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        for f in ["x/app/t.yaml", "y/app/t.yaml", "repo/a/t.yaml"] {
+            std::fs::write(base.join(f), "").unwrap();
+        }
+        let s = |p: &str| base.join(p).display().to_string();
+        let ids = |inputs: &[&str], roots: &[&str]| {
+            let inputs: Vec<String> = inputs.iter().map(|p| s(p)).collect();
+            let roots: Vec<String> = roots.iter().map(|p| s(p)).collect();
+            id_paths(inputs.iter().map(String::as_str), &roots)
+        };
+        // A directory root, its file named directly, and a root above it agree.
+        assert_eq!(ids(&["repo/a/t.yaml"], &["repo"]), ["a/t.yaml"]);
+        assert_eq!(ids(&["repo/a/t.yaml"], &["repo/a/t.yaml"]), ["t.yaml"]);
+        assert_eq!(ids(&["repo/a/t.yaml"], &["repo/a"]), ["t.yaml"]);
+        // Two roots with the same layout and name stay apart.
+        assert_eq!(
+            ids(&["x/app/t.yaml", "y/app/t.yaml"], &["x/app", "y/app"]),
+            ["x/app/t.yaml", "y/app/t.yaml"]
+        );
+        // Files side by side, from any checkout name, hash as their names.
+        assert_eq!(
+            ids(
+                &["x/app/t.yaml", "repo/a/t.yaml"],
+                &["x/app/t.yaml", "repo/a/t.yaml"]
+            ),
+            ["x/app/t.yaml", "repo/a/t.yaml"]
+        );
+        std::fs::write(base.join("repo/a/u.yaml"), "").unwrap();
+        assert_eq!(
+            ids(
+                &["repo/a/t.yaml", "repo/a/u.yaml"],
+                &["repo/a/t.yaml", "repo/a/u.yaml"]
+            ),
+            ["t.yaml", "u.yaml"]
+        );
+        assert_eq!(id_paths(["-"], &["-".to_string()]), ["-"]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn accepting_every_blocker_of_an_input_unblocks_its_verdict() {
+        let r = crate::report::tests::fixed(crate::test_inputs::SAMPLE_TEMPLATE);
+        let mut s = scan(&r);
+        assert_eq!(s.inputs[0].verdict, Some(InputVerdict::Blocked));
+        let blocking: std::collections::BTreeSet<String> = s
+            .required_changes
+            .iter()
+            .filter(|g| blocks(g.cause.kind))
+            .flat_map(|g| g.targets.iter().filter_map(|t| t.id.clone()))
+            .collect();
+        accept(&mut s, &blocking);
+        assert_eq!(s.inputs[0].verdict, Some(InputVerdict::ReadyAfterChanges));
+        assert!(!s.outcome.blocker);
+    }
+
+    #[test]
+    fn finding_ids_are_read_from_any_text() {
+        let text = "| PF-0a1b2c3d | accepted |\n- PF-ffffffff: owner decided\nPF-12345 PF-0A1B2C3D xPF-11111111";
+        let ids: Vec<String> = finding_ids(text).into_iter().collect();
+        assert_eq!(ids, ["PF-0a1b2c3d", "PF-ffffffff"]);
+    }
+
+    #[test]
+    fn a_gap_register_accepts_only_its_accepted_sections() {
+        let text = "# Gaps\n## Decisions needed\n### 1. hazard · PF-11111111\n## Accepted\n### 2. availability · PF-22222222\n#### note PF-33333333\n## Verify\n- PF-44444444\n";
+        let ids: Vec<String> = finding_ids(text).into_iter().collect();
+        assert_eq!(ids, ["PF-22222222", "PF-33333333"]);
+        // Nothing accepted yet, or under another heading: nothing counts.
+        assert!(finding_ids("# Gaps\n## Decisions needed\n- PF-11111111\n").is_empty());
+        assert!(finding_ids("## Not accepted\n- PF-11111111\n").is_empty());
     }
 
     #[test]

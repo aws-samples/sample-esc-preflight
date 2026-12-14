@@ -24,20 +24,24 @@ A run reads the input into one model, checks it against the target, and renders 
 
 | Step | Code |
 |---|---|
+| Find the inputs under the scanned paths | `src/discover.rs` |
 | Read CloudFormation, SAM, `cdk.out` or a Terraform plan into one model | `src/reader.rs`, `src/reader/`, `src/model.rs` |
-| Fetch availability data, the partition's user guide and resource schemas | `src/provider/` |
+| Fetch availability data, the partition's user guide and resource schemas, or read them from a data snapshot | `src/provider/`, `src/provider/snapshot.rs` |
 | Find unavailable types and services, values the target does not offer, and documented deviations | `src/depth.rs`, `src/deviation.rs` |
 | Find hardcoded values | `src/extractor.rs` |
 | Turn findings into required changes with tiers and replacements | `src/remediation.rs` |
 | Run the live account checks | `src/account.rs` |
 | Build `plan` and `compare` | `src/plan.rs`, `src/compare.rs` |
-| Apply the `fix` edits to a copy of a template (`rewrite`) | `src/rewrite.rs` |
-| Render the summaries and the JSON | `src/summary.rs`, `src/summary/`, `src/tui.rs`, `src/output.rs` |
+| Apply the `fix` edits to a template (`--fix`, `--diff`, `--fix-to`) | `src/fix.rs` |
+| Find each change's file and line | `src/locate.rs` |
+| Render the summaries, the JSON and SARIF | `src/summary.rs`, `src/summary/`, `src/tui.rs`, `src/output.rs`, `src/sarif.rs` |
 | Parse the command line and wire the steps | `src/cli.rs` |
 
-The YAML reader retries once with `reader::indent_flow_continuations` when the strict parser rejects the text: CloudFormation accepts a multi-line `{...}` or `[...]` whose continuation lines sit at the key's own indentation (AWS Solutions templates use it), YAML 1.2 does not. `rewrite` uses the same fallback and writes the template with those lines indented one column deeper only when it makes an edit.
+The YAML reader retries once with `reader::indent_flow_continuations` when the strict parser rejects the text: CloudFormation accepts a multi-line `{...}` or `[...]` whose continuation lines sit at the key's own indentation (AWS Solutions templates use it), YAML 1.2 does not. `--fix` locates values in the indented text and splices them into the text as written, so the indentation stays.
 
-`rewrite` finds each edit's value by its path in the parsed document (`saphyr` keeps source spans) and replaces the span of the value, without a comment after it, with a quoted string, wrapped in `!Sub` or `{"Fn::Sub": ...}` when the replacement holds `${`. A value that is only the Region becomes `Ref: AWS::Region`, and a Region under `Fn::GetAZs` becomes `""`, which means the stack's Region. The rest of the file is untouched. A value that is already an `Fn::Sub` template is edited in place; a short-form tag keeps its value as it is or takes the long form. The new text is parsed before it is written, and an edit that breaks it is skipped. Only single-line string values are spliced. The scan of the new template reuses the data fetched for the input, which holds because the edits add no resource type, property or service.
+`--fix` finds each edit's value by its path in the parsed document (`saphyr` keeps source spans) and replaces the span of the value, without a comment after it, with a quoted string, wrapped in `!Sub` or `{"Fn::Sub": ...}` when the replacement holds `${`. A value that is only the Region becomes `Ref: AWS::Region`, and a Region under `Fn::GetAZs` becomes `""`, which means the stack's Region. The rest of the file is untouched. A value that is already an `Fn::Sub` template is edited in place; a short-form tag keeps its value as it is or takes the long form. The new text is parsed before it is written, and an edit that breaks it is skipped. Only single-line string values are spliced, so the line count stays and `--diff` compares line by line. The scan of the edited template reuses the data fetched for the input, which holds because the edits add no resource type, property or service.
+
+A scan of many inputs fetches once for a merged template whose resources are keyed `<index>\u{1f}<id>`, then evaluates each input on its own. Finding ids are FNV-1a hashes of the input path under the scanned path (with several scanned paths, after the scanned directory's name), the target Region, the logical ID, the cause and the property paths; account-wide checks hash no path. A data snapshot records each public response by method, URL and request body in `src/provider/http.rs`; a run from it looks them up the same way, so it answers exactly the requests of the run that wrote it.
 
 Availability data is never bundled. Every run fetches it, so the output reflects the target as of the run, and the `sources` block of the report records what was read.
 

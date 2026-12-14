@@ -69,18 +69,36 @@ impl Client {
 
     /// GETs `url` and returns the body as bytes.
     pub fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
-        self.send(url, || self.inner.get(url))
+        self.exchange("GET", url, None, || self.inner.get(url))
     }
 
     /// POSTs a JSON body to `url` and returns the response body.
     pub fn post_json(&self, url: &str, body: &serde_json::Value) -> Result<String> {
-        let bytes = self.send(url, || {
+        let bytes = self.exchange("POST", url, Some(body), || {
             self.inner
                 .post(url)
                 .header("Accept", "application/json, text/event-stream")
                 .json(body)
         })?;
         String::from_utf8(bytes).map_err(|e| ScanError::DataSource(format!("{url}: {e}")))
+    }
+
+    /// The response from the data snapshot when the run reads one, else from the
+    /// network, kept for the snapshot when the run writes one.
+    fn exchange(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<&serde_json::Value>,
+        req: impl Fn() -> reqwest::blocking::RequestBuilder,
+    ) -> Result<Vec<u8>> {
+        check_allowed(url)?;
+        if let Some(r) = super::snapshot::lookup(method, url, body) {
+            return r;
+        }
+        let got = self.send(url, req);
+        super::snapshot::keep(method, url, body, &got);
+        got
     }
 
     /// 404 is not retried. 429 waits as long as `Retry-After` says, twice at most;

@@ -10,7 +10,7 @@ Checks a CloudFormation or AWS SAM template, CDK app or Terraform plan for compa
 
 Two more commands help plan a move: `plan` says how each resource reaches the target with IaC, which data stores to fill and what blocks, and `compare` lists what one Region offers and another does not.
 
-It runs locally, never modifies your input, and makes no AI model calls.
+It runs locally, changes your files only with `--fix`, and makes no AI model calls.
 
 ![esc-preflight scanning a CDK app, then its summary](docs/scan.gif)
 
@@ -18,8 +18,8 @@ It runs locally, never modifies your input, and makes no AI model calls.
 
 * Find out whether the IaC templates behind your AWS landing zone and cloud workloads deploy in ESC.
 * Give your AI coding assistant a deterministic check for the IaC it writes, instead of relying on trial and error.
-* Run `esc-preflight scan --fail-on blocker` in CI, so no pipeline ships a service, feature or value ESC does not offer.
-* In an automated migration, scan, change and re-scan IaC code until no blockers remain, across repositories.
+* Run `esc-preflight scan --fail-on blocker` in CI, so no pipeline ships a service, feature or value ESC does not offer, and upload `--format sarif` to code scanning.
+* Migrate many repositories at once through AWS Transform continuous modernization: scan, fix, accept the gaps you decided on, and re-scan until no blockers remain ([Mass migrations with AWS Transform](docs/aws-transform.md)).
 * Move between any Regions or partitions, not only to ESC: `--to eu-west-1` for a move within the global partition, `--to us-gov-west-1` for AWS GovCloud (US), or `--to cn-north-1` for AWS China.
 
 ## Install
@@ -27,7 +27,7 @@ It runs locally, never modifies your input, and makes no AI model calls.
 Requires [Rust](https://www.rust-lang.org/tools/install) 1.99 or later.
 
 ```bash
-cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.3.3
+cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.0
 ```
 
 ## How it works
@@ -45,18 +45,18 @@ Run in your project directory:
 | Terraform | `d=$(mktemp -d) && { terraform plan -out="$d/tfplan" && terraform show -json "$d/tfplan" \| esc-preflight scan; rm -r "$d"; }` |
 
 * A Terraform plan file holds sensitive values unencrypted, so the example keeps it in a temporary directory outside the project and deletes it afterwards.
-* Without a path, `scan` reads `cdk.out` or a single template in the current directory.
+* `scan` takes any number of files and directories, by default the current directory, and finds the templates, `cdk.out` directories and plan JSON in them; it names CDK apps and Terraform configurations that have none, with the command that produces it.
 * For a target other than ESC, add `--to <region>` and synthesize or plan for that Region.
 * For a template that does not say which Region it was written for, add `--from <region>` with the Region it runs in today: a literal of that Region then counts as the deployment's own Region, and its fix is the deployment Region.
 * The summary goes to stderr. The JSON report goes to `--out <file>`, or to stdout when it is redirected; the summary's last line says where it went.
 * Add `--profile <profile>` to also check your account in the target (live mode, recommended). Use a read-only role: live mode needs [`iam/esc-preflight-readonly.json`](iam/esc-preflight-readonly.json) plus read access to the services in your input, such as the AWS managed `ReadOnlyAccess` policy. The policy allows `iam:ListAttachedRolePolicies` on every role so the scanner can see whether its own role has `ReadOnlyAccess`; to narrow it, set its `Resource` to the scanning role's ARN. That narrows the role only where no other policy, such as `ReadOnlyAccess`, grants `iam:List*`.
 
-## Rewrite
+## Fix
 
-`rewrite` writes a copy of a single CloudFormation or AWS SAM template with the `fix` changes applied and scans the copy again. [More in the user guide](docs/user-guide.md#rewrite).
+`--fix` applies the `fix` changes to CloudFormation and AWS SAM templates in place and scans them again; `--diff` shows the edits without writing, and `--fix-to <dir>` writes edited copies for files without version control. [More in the user guide](docs/user-guide.md#fixing-templates).
 
 ```bash
-esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
+esc-preflight scan --from eu-central-1 --diff
 ```
 
 ## Plan
@@ -97,40 +97,47 @@ The server's answers go into the gap register; the scanner's report alone decide
 
 ## Options
 
-`esc-preflight scan [OPTIONS] [PATH]`
+`esc-preflight scan [OPTIONS] [PATH]...`
 
 | Option | Default | Description |
 |---|---|---|
-| `PATH` | current directory or stdin | Template, CDK app or `cdk.out`, or `terraform show -json` output; `-` reads stdin |
+| `PATH` | current directory or stdin | Templates, `cdk.out` directories, `terraform show -json` output, or directories to search; `-` reads stdin |
 | `--profile <name>` | | AWS profile; turns on live mode |
 | `--role-arn <arn>` | | Role to assume; turns on live mode |
 | `--live` | | Live mode with the default credential chain |
 | `--account <id>` | | Account the input moves to; other accounts' IDs then break |
 | `--all` | | Report every resource, not only gaps, and every documented difference of the input's services |
 | `--fail-on blocker\|hazard\|disputed` | | Exit 2 on a matching finding; `hazard` includes `portability` literals and dependencies, `disputed` includes guide conflicts |
-| `--out <file>` | stdout when redirected | JSON report file |
+| `--fix` | | Apply the `fix` changes to CloudFormation and AWS SAM templates in place |
+| `--diff` | | Print the `fix` changes as a unified diff and write nothing |
+| `--fix-to <dir>` | | Write the templates with the `fix` changes to a new directory; the originals stay |
+| `--accept <file>` | | Finding ids in this file do not count for `--fail-on` |
+| `--format json\|sarif` | `json` | Report format |
+| `--data-out <file>` | | Save the fetched public data |
+| `--data <file>` | | Run from saved data instead of the network |
+| `--out <file>` | stdout when redirected | Report file |
 | `--pretty` | | Indent the JSON report |
 | `--to <region>` | `eusc-de-east-1` | The Region to move to |
 | `--from <region>` | | The Region the workload runs in today, for a template that does not say it |
 | `--timeout <seconds>` | `60` | Per-request timeout |
 | `-q`, `--quiet` | | No summary and no progress line |
 
-`esc-preflight plan` takes the scan options except `--fail-on` and `--all`. `esc-preflight rewrite <template> --out <file>` takes `--to`, `--from`, the live mode options, `--account`, `--fail-on`, `--force`, `--report`, `--pretty`, `--timeout` and `-q`. `esc-preflight compare --from <region>` requires `--from` and takes `--to`, the live mode options, `--properties`, `--out`, `--pretty`, `--timeout` and `-q`.
+`esc-preflight plan` takes one input and the scan options except `--fail-on`, `--all`, `--fix`, `--diff`, `--fix-to`, `--accept` and `--format`. `esc-preflight compare --from <region>` requires `--from` and takes `--to`, the live mode options, `--properties`, `--data-out`, `--data`, `--out`, `--pretty`, `--timeout` and `-q`.
 
 
-Exit codes: `0` report produced, `1` invalid input, `2` `--fail-on` matched (`scan` and `rewrite`), `3` a data source failed, `4` live-mode authentication failed.
+Exit codes: `0` report produced, `1` invalid input, an input that could not be read or fixed, no input scanned, or with `--fail-on` an input that still needs producing, `2` `--fail-on` matched (`scan`), `3` a data source failed, `4` live-mode authentication failed.
 
 CI example:
 
 ```bash
-esc-preflight scan --fail-on blocker -q --out esc-report.json
+esc-preflight scan . --fail-on blocker -q --out esc-report.json
 ```
 
 For how to read the report, what live mode checks, and `plan` and `compare` in detail, see the [user guide](docs/user-guide.md).
 
 ## Network access
 
-Every run fetches current data over HTTPS, with no cache, and follows no redirects. Allow these hosts:
+Every run fetches current data over HTTPS and follows no redirects; `--data-out` saves it and `--data` runs from the saved file instead. Allow these hosts:
 
 | Host | Data |
 |---|---|

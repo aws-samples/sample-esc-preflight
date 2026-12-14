@@ -1,6 +1,24 @@
 # esc-preflight User Guide
 
-This guide explains how to act on a scan report, what live mode adds, how `rewrite` applies the safe changes to a template, and how the `plan` and `compare` commands help you prepare a move. The [README](../README.md) covers installation and the basic commands.
+This guide explains how to scan many inputs at once, act on the report, apply the safe changes with `--fix`, accept the gaps you decided on, run from saved data, and prepare a move with `plan` and `compare`. The [README](../README.md) covers installation and the basic commands.
+
+## Scanning Many Inputs
+
+`scan` takes any number of paths and searches directories for CloudFormation and AWS SAM templates, CDK `cdk.out` directories and `terraform show -json` output. It skips hidden folders such as `.git` and `.terraform`, and `node_modules`, `build`, `dist`, `target`, `vendor` and `__pycache__`; a template inside a found `cdk.out` is not a second input:
+
+```bash
+esc-preflight scan infra/ services/ --out report.json
+```
+
+The public data is fetched once for all inputs, and each input is checked on its own. The report lists every input under `inputs`, with its status and verdict:
+
+| Status | Meaning |
+|---|---|
+| `scanned` | Checked; `verdict` is `ready`, `ready_after_changes` or `blocked` |
+| `needs_input` | A CDK app or Terraform configuration without a synthesized or planned input; `command` produces it, run in `path`. The scan never runs it. The Terraform command writes the plan to a temporary directory outside the project, because a plan holds sensitive values unencrypted, and prints the file to add to the scan paths. With `--fail-on`, an input that needs producing exits 1 |
+| `error` | The input could not be read; `error` says why. The other inputs are still scanned, and the run exits 1 at the end. A search that stops at its bounds (5,000 inputs or 200,000 directory entries) adds an `error` entry too |
+
+Findings and required changes name their input by its index in `inputs`. Each target of a required change has an `id`, `PF-` and 8 hex digits, which stays the same across runs while the target Region, the input path under the scanned path, the resource, the cause and the property paths stay, also when you scan from another directory or another checkout. With several scanned paths, the input path starts with the scanned directory under the directory they are all in. With one input, the summary has the detailed layout; with several, it has one line per input that needs something.
 
 ## Reading the Scan Report
 
@@ -36,41 +54,76 @@ Live mode also checks Availability Zones, Bedrock models, RDS instance classes a
 
 The role needs [`iam/esc-preflight-readonly.json`](../iam/esc-preflight-readonly.json) plus read access to the services in your input. Service control policies can only be read from the management account or a delegated administrator; a check the role cannot read is skipped with a warning.
 
-## Rewrite
+## Fixing Templates
 
-`rewrite` writes a new version of one CloudFormation or AWS SAM template with the `fix` changes of the scan applied, scans the new version and reports what is left. Use it for a single template, such as an AWS Solutions template or a Service Catalog product. For CDK or Terraform source, use the agent skill, which edits the source.
+`--fix` applies the `fix` changes to CloudFormation and AWS SAM templates in place, then reports on the edited files; `--diff` prints the same edits as a unified diff to stdout and writes nothing. Commit or stash first: git is the undo, and the diff or the pull request is the review.
 
 ```bash
-esc-preflight rewrite template.yaml --from eu-central-1 --out template.esc.yaml
+esc-preflight scan infra/ --from eu-central-1 --diff
+esc-preflight scan infra/ --from eu-central-1 --fix
 ```
 
 What it does:
 
-- It applies only the `fix` tier; there is no option for another. The input is never modified: `--out` and `--report` must be other files than the input and each other, also through links, and an existing `--out` needs `--force`.
-- A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`; a value that is only the Region becomes `Ref: AWS::Region`, and the Region in `Fn::GetAZs` becomes an empty string, which means the Region of the stack. Comments, key order and layout outside the edited values stay. An AWS SAM template is rewritten the same way.
-- The template is read on its own, also when it sits next to a `cdk.out` manifest, so the scan of the new file finds what the rewrite left.
-- With `--from <region>`, a Region literal of that Region is a `fix`, so `rewrite` replaces it without another option.
-- `propose` and `flag` changes stay in the new template. The summary and the report's `required_changes` list them for the agent skill, which asks before each proposal.
+- It applies only the `fix` tier. A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`; a value that is only the Region becomes `Ref: AWS::Region`, and the Region in `Fn::GetAZs` becomes an empty string, which means the Region of the stack. Comments, key order, indentation and layout outside the edited values stay.
+- With `--from <region>`, a Region literal of that Region is a `fix`, so `--fix` replaces it without another option.
+- `propose` and `flag` changes stay. The report's `required_changes` lists them for the agent skill, which asks before each proposal.
+- CDK and Terraform inputs are generated, so their fixes go into the source; the agent skill does that. `--fix` leaves them alone.
+- With `--diff`, the JSON report goes to `--out` only; the diff applies with `git apply`.
+- Without version control, use `--fix-to <dir>`: it writes every CloudFormation and AWS SAM template, edited or as it is, under a new or empty directory by its path under the scanned path, leaves the originals unchanged, and reports on the copies. A later scan of a directory that contains `<dir>` finds the copies too.
 
-What it skips, with the reason in the summary and in the report's `skipped` list:
+```bash
+esc-preflight scan template.yaml --from eu-central-1 --fix-to esc/
+```
 
-| Skipped | Why |
+A template that cannot be read or written is listed in its input's `not_fixed` and makes the run exit 1; the other templates are still fixed. Standard input is never edited.
+
+What it does not edit, with the reason in the input's `not_fixed` list:
+
+| Not edited | Why |
 |---|---|
 | A change without a replacement | The owner decides the replacement |
 | A block scalar or a value over several lines | A splice would change the layout around it |
 | A value that is not at its path in the file | It is generated or merged, for example by `Fn::ForEach` |
 | A value in a short-form function that takes it as it is, such as `!Length`, or text around the Region in `Fn::GetAZs` | `Fn::Sub` cannot stand there |
 | An edit that would leave the template unreadable | The other edits are still made |
+| A template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions` | The macro changes the template after the edit |
+| A path that is a link | Fix the file it points to |
 
-The scan ignores the `Description` of a resource and of the AWS SAM `Globals`, which is free text, so `rewrite` never edits one.
+A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split` is marked `owner_decides`: these take a name, an attribute or a literal string, so no edit in the template works, and a person decides. The scan ignores the `Description` of a resource and of the AWS SAM `Globals`, which is free text.
 
-A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split`, is not skipped but flagged: these take a name, an attribute or a literal string, so no edit in the template works. It is listed under "Left for you" and in the report's `flagged` list, counts in `needs_decision`, and the agent skill records it for the owner. A literal in the `CodeUri` of an AWS SAM function is a flag in the scan already, since AWS SAM cannot read an intrinsic function there, so it appears in `required_changes`.
+The edits add no resource type, property or service, so the scan of the edited files reads the data fetched for the originals.
 
-Why `rewrite` flags these instead of editing them: a Region, partition or `amazonaws.com` string in such a place is an identifier or a separator. Changing it would break a reference or the list the delimiter builds. The skill never edits for a flag, so a person decides.
+## Accepting Gaps
 
-`rewrite` rejects input that is not one template file: a directory, `cdk.out`, a Terraform plan and standard input, and a template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions`, because a macro changes the template after the edit.
+Some gaps stay on purpose, such as a service you replace later. `--accept <file>` reads finding ids from a text file. A plain list of ids is read whole. A Markdown file, such as the gap register `PREFLIGHT-GAPS.md` of the agent skill, counts only the ids in sections whose heading starts with "Accepted", so open decisions elsewhere in it are not accepted. A `#` line makes a file Markdown, so keep comments out of a plain list:
 
-The JSON report follows [`schema/rewrite.schema.json`](../schema/rewrite.schema.json). It goes to `--report <file>`, or to stdout when stdout is redirected. `applied`, `skipped` and `flagged` hold one entry per decision, with its resources and places: the `path`, the text found, and the replacement or the reason. `outcome` and `required_changes` come from the scan of the new version, so `--fail-on` exits 2 on what the new version still has. The two scans read the public sources once.
+```bash
+esc-preflight scan --accept PREFLIGHT-GAPS.md --fail-on blocker
+```
+
+Accepted targets stay in the report with `accepted: true` and no longer count for `outcome`, the input's `verdict` and `--fail-on`. A finding id covers one target Region, so an accepted gap for one Region is not accepted for another. Disputed findings have no id, so `--fail-on disputed` still sees them. Ids in the file that the scan no longer has, such as fixed gaps, are listed in an `accepted-not-found` warning.
+
+## Saved Data
+
+Every run fetches the current public data by default. `--data-out <file>` saves every public response the run fetched, with its URL and time; `--data <file>` runs again from that file, without network access and with the same data:
+
+```bash
+esc-preflight scan infra/ services/ --data-out esc-data.json
+esc-preflight scan infra/ services/ --data esc-data.json --fail-on blocker
+```
+
+A snapshot answers the scan that wrote it again: the same inputs, target and options. The report names the snapshot in `sources.data_snapshot`, and `sources.fetched_at` is when it was written. Scan a whole wave of inputs in one run to give them one snapshot. A run that needs data the snapshot does not hold, or another target, stops with an error. Live mode still reads the account. `plan` and `compare` take both options too.
+
+## SARIF
+
+`--format sarif` writes the report as SARIF 2.1.0 for code-scanning tools such as GitHub and GitLab code scanning:
+
+```bash
+esc-preflight scan --format sarif --out esc-preflight.sarif
+```
+
+There is one rule per cause type and one result per target of a required change, at its file and line where the input has them. Blocking causes are errors, other `fix` and `propose` changes warnings, other flags notes. The finding id is the fingerprint, and accepted findings are suppressed. Inputs that need input or could not be read are results of their own.
 
 The CLI never calls a model. The agent skill is the only place a model runs.
 
@@ -91,7 +144,7 @@ The summary lists the data to fill, what to handle at the switch, what a scan bl
 
 For a move into AWS GovCloud (US), the plan also names the services whose GovCloud guide page lists data that can leave the GovCloud Regions, so export-controlled data stays out of those fields.
 
-`plan` changes nothing and takes the scan options except `--fail-on` and `--all`.
+`plan` changes nothing and takes one input and the scan options except `--fail-on`, `--all`, `--fix`, `--diff`, `--fix-to`, `--accept` and `--format`.
 
 ## Compare
 
@@ -110,3 +163,4 @@ ESC publishes no CloudFormation schemas, so for ESC, properties are compared onl
 - [AWS European Sovereign Cloud User Guide](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China User Guide](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US) User Guide](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html): the documented service differences
 - [AWS Capabilities by Region](https://builder.aws.com/build/capabilities): the public availability data
 - [Development](DEVELOPMENT.md): rules, data and tests
+- [Mass migrations with AWS Transform](aws-transform.md): the transformation definitions for continuous modernization

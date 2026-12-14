@@ -171,6 +171,9 @@ pub enum WarningCode {
     PropertiesUnchecked,
     /// Live mode could not run some account checks.
     AccountChecksSkipped,
+    /// The `--accept` file names finding ids this scan does not have, such as gaps
+    /// that were fixed.
+    AcceptedNotFound,
 }
 
 /// A run-level condition. `code` is stable and `message` is prose for people;

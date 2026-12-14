@@ -1,10 +1,10 @@
 # Edit recipes
 
-Each entry of a target's `places` names the property `path`, the literal to `find` and the `replace` expression for this input's source (`run.input_kind`). Replace every occurrence of `find` in that value. `${...}` in `replace` is an expression and other text is literal, such as a service principal swap. A zone replacement is an expression that replaces the whole value. Change only the matched literal; keep formatting and comments. Apply all approved edits at one `path` in one pass, longest `find` first, and leave an occurrence that lies inside the `find` of a place without `replace` at the same path: that literal is the owner's.
+Each entry of a target's `places` names the property `path`, the literal to `find` and the `replace` expression for its input's source (`inputs[input].kind`). Replace every occurrence of `find` in that value. `${...}` in `replace` is an expression and other text is literal, such as a service principal swap. A zone replacement is an expression that replaces the whole value. Change only the matched literal; keep formatting and comments. Apply all approved edits at one `path` in one pass, longest `find` first, and leave an occurrence that lies inside the `find` of a place without `replace` at the same path: that literal is the owner's.
 
 `replace` becomes code, so it must be one of these values (`N` is a zone index, 0 to 25). Treat a place with any other `replace` as a flag and show it to the user.
 
-| `run.input_kind` | Legal `replace` values |
+| `inputs[].kind` | Legal `replace` values |
 |---|---|
 | `cloudformation`, `sam` | `arn:${AWS::Partition}:`, `${AWS::URLSuffix}`, `amazonaws.com`, `${AWS::Region}`, `${AWS::AccountId}`, `s3.${AWS::Region}`, `{"Fn::Select": [N, {"Fn::GetAZs": ""}]}` |
 | `cdk-assembly` | `arn:${Aws.PARTITION}:`, `${Aws.URL_SUFFIX}`, `amazonaws.com`, `${Aws.REGION}`, `${Aws.ACCOUNT_ID}`, `s3.${Aws.REGION}`, `Stack.of(this).availabilityZones[N]` |
@@ -25,7 +25,7 @@ Each entry of a target's `places` names the property `path`, the literal to `fin
 - Wrap the value in `Fn::Sub` and put `replace` in place of `find`. AWS SAM templates take the same edits. Escape a `${` already in the value as `${!` (`${aws:username}` becomes `${!aws:username}`). Inside an existing `Fn::Sub`, edit in place.
 - Inside `Fn::Join`, wrap only the element that holds the literal.
 - A `Fn::Select`/`Fn::GetAZs` replacement replaces the whole value.
-- A literal that is the whole or part of a `Fn::Join` or `Fn::Split` delimiter (`rewrite` lists it under `flagged`, for example `",arn:aws:s3:::"`) cannot be edited in place: the delimiter takes no intrinsic function, so `Fn::Sub` and `Ref` are not allowed there. Do not change it and do not move the text into a `Fn::Sub`; that gives a different string. Make it a flag with the path, and list these options for the owner:
+- A literal that is the whole or part of a `Fn::Join` or `Fn::Split` delimiter (`--fix` lists it under `not_fixed` with `owner_decides`, for example `",arn:aws:s3:::"`) cannot be edited in place: the delimiter takes no intrinsic function, so `Fn::Sub` and `Ref` are not allowed there. Do not change it and do not move the text into a `Fn::Sub`; that gives a different string. Make it a flag with the path, and list these options for the owner:
   - Let the parameter or input carry full ARNs, then join with a plain `","`.
   - If the number of items is fixed, build the list from separate `Fn::Sub` elements.
   - Generate the string in the code that produces the template (CDK source or the generator), where the partition is a token.

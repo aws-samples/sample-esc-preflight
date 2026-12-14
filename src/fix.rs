@@ -1,39 +1,31 @@
-//! `rewrite`: write a new version of a CloudFormation or AWS SAM template with the
-//! scan's `fix` edits applied. The input is never modified.
+//! `scan --fix`: the scan's `fix` edits applied to a CloudFormation or AWS SAM
+//! template.
 //!
 //! Only `fix` changes are applied: the edits the report names with `path`, `find` and
 //! `replace`. The edit is a text splice on the span of the string value, so comments,
 //! key order and the formatting of the rest of the file stay as they are. Nothing here
-//! calls a model or the network; the rescan of the output is the caller's job.
+//! calls a model or the network; the rescan of the new text is the caller's job.
 
 use std::collections::BTreeMap;
 
 use saphyr::{LoadableYamlNode, MarkedYaml, Scalar, YamlData};
 
 use crate::error::{Result, ScanError};
-use crate::remediation::{Cause, Edit, RequiredChange, Tier};
-use crate::report::Report;
+use crate::remediation::{Edit, RequiredChange, Tier};
 
 /// An edit that was made.
 #[derive(Debug)]
 pub struct Applied {
     pub logical_id: String,
-    pub cdk_path: Option<String>,
     pub path: String,
-    pub cause: Cause,
-    pub change: String,
     pub before: String,
-    pub after: String,
 }
 
 /// An edit that was not made, and why.
 #[derive(Debug)]
 pub struct Skipped {
     pub logical_id: String,
-    pub cdk_path: Option<String>,
     pub path: String,
-    pub cause: Cause,
-    pub change: String,
     pub find: String,
     pub reason: String,
     /// The value cannot be edited in the template at all, so the owner decides: it
@@ -49,30 +41,6 @@ pub struct Rewritten {
     pub skipped: Vec<Skipped>,
 }
 
-/// A whole `rewrite` run: the scan of the input, the edits, and the scan of the output.
-pub struct Rewrite {
-    /// The input as the user named it.
-    pub input: String,
-    /// Where the new template went.
-    pub out: String,
-    /// The scan of the input.
-    pub report: Report,
-    /// The scan of the new template.
-    pub after: Report,
-    pub applied: Vec<Applied>,
-    pub skipped: Vec<Skipped>,
-}
-
-impl Rewrite {
-    /// What the new template still needs: the `propose` and `flag` changes of its scan.
-    pub fn left(&self) -> impl Iterator<Item = &RequiredChange> {
-        self.after
-            .required_changes
-            .iter()
-            .filter(|c| c.tier != Tier::Fix)
-    }
-}
-
 /// One edit with the change it came from and the text that replaces `find`.
 struct Planned<'a> {
     change: &'a RequiredChange,
@@ -86,10 +54,7 @@ impl Planned<'_> {
     fn skipped(&self, reason: &str) -> Skipped {
         Skipped {
             logical_id: self.change.logical_id.clone(),
-            cdk_path: self.change.cdk_path.clone(),
             path: self.edit.path.clone(),
-            cause: self.change.cause.clone(),
-            change: self.change.change.clone(),
             find: self.edit.find.clone(),
             reason: reason.into(),
             flag: false,
@@ -106,12 +71,8 @@ impl Planned<'_> {
     fn applied(&self) -> Applied {
         Applied {
             logical_id: self.change.logical_id.clone(),
-            cdk_path: self.change.cdk_path.clone(),
             path: self.edit.path.clone(),
-            cause: self.change.cause.clone(),
-            change: self.change.change.clone(),
             before: self.edit.find.clone(),
-            after: self.with.into(),
         }
     }
 }
@@ -255,7 +216,29 @@ pub fn apply(original: &str, changes: &[RequiredChange]) -> Result<Rewritten> {
         out.text = original.to_string();
         return Ok(out);
     }
-    write_parsing(text, splices, &mut out);
+    // The splices go into the text as written; the indented copy only located them.
+    if text.len() != original.len() {
+        match offsets_in(original, text) {
+            Some(map) => {
+                for s in &mut splices {
+                    s.start = map[s.start];
+                    s.end = map[s.end];
+                }
+            }
+            None => {
+                out.skipped
+                    .extend(splices.into_iter().flat_map(|s| s.applied).map(|a| {
+                        unapplied(
+                            a,
+                            "the value cannot be edited without changing the indentation",
+                        )
+                    }));
+                out.text = original.to_string();
+                return Ok(out);
+            }
+        }
+    }
+    write_parsing(original, splices, &mut out);
     Ok(out)
 }
 
@@ -271,20 +254,90 @@ fn write_parsing(text: &str, splices: Vec<Splice>, out: &mut Rewritten) {
     let (kept, dropped): (Vec<_>, Vec<_>) = splices
         .into_iter()
         .partition(|s| crate::reader::parse_text(&write_splices(text, [s])).is_ok());
-    for a in dropped.iter().flat_map(|s| &s.applied) {
-        out.skipped.push(Skipped {
-            logical_id: a.logical_id.clone(),
-            cdk_path: a.cdk_path.clone(),
-            path: a.path.clone(),
-            cause: a.cause.clone(),
-            change: a.change.clone(),
-            find: a.before.clone(),
-            reason: "the edited value does not parse".into(),
-            flag: false,
-        });
+    for a in dropped.into_iter().flat_map(|s| s.applied) {
+        out.skipped
+            .push(unapplied(a, "the edited value does not parse"));
     }
     out.text = write_splices(text, kept.iter());
     out.applied = kept.into_iter().flat_map(|s| s.applied).collect();
+}
+
+/// An edit that was planned but not written.
+fn unapplied(a: Applied, reason: &str) -> Skipped {
+    Skipped {
+        logical_id: a.logical_id,
+        path: a.path,
+        find: a.before,
+        reason: reason.into(),
+        flag: false,
+    }
+}
+
+/// For each byte offset of `indented`, the offset in `original`, when `indented` is
+/// `original` with only blanks added.
+fn offsets_in(original: &str, indented: &str) -> Option<Vec<usize>> {
+    let o = original.as_bytes();
+    let mut map = Vec::with_capacity(indented.len() + 1);
+    let mut j = 0;
+    for &b in indented.as_bytes() {
+        map.push(j);
+        if j < o.len() && o[j] == b {
+            j += 1;
+        } else if b != b' ' {
+            return None;
+        }
+    }
+    map.push(j);
+    (j == o.len()).then_some(map)
+}
+
+/// A unified diff of `old` and `new`, which have the same lines but for values edited
+/// in place, with three lines of context.
+pub fn diff(path: &str, old: &str, new: &str) -> String {
+    let (a, b): (Vec<&str>, Vec<&str>) = (
+        old.split_inclusive('\n').collect(),
+        new.split_inclusive('\n').collect(),
+    );
+    if a.len() != b.len() || a == b {
+        return String::new();
+    }
+    let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+    // Git's `a/` and `b/` prefixes for a relative path, so `git apply` takes it; an
+    // absolute path as it is, for `patch -p0`.
+    let rel = path.trim_start_matches("./");
+    let mut out = if rel.starts_with('/') {
+        format!("--- {rel}\n+++ {rel}\n")
+    } else {
+        format!("--- a/{rel}\n+++ b/{rel}\n")
+    };
+    let mut i = 0;
+    while i < changed.len() {
+        let start = changed[i].saturating_sub(3);
+        let mut last = changed[i];
+        while i + 1 < changed.len() && changed[i + 1] <= last + 7 {
+            i += 1;
+            last = changed[i];
+        }
+        let end = (last + 4).min(a.len());
+        let n = end - start;
+        out.push_str(&format!("@@ -{},{n} +{},{n} @@\n", start + 1, start + 1));
+        for k in start..end {
+            let line = |s: &str| {
+                let mut l = s.to_string();
+                if !l.ends_with('\n') {
+                    l.push_str("\n\\ No newline at end of file\n");
+                }
+                l
+            };
+            if a[k] == b[k] {
+                out.push_str(&format!(" {}", line(a[k])));
+            } else {
+                out.push_str(&format!("-{}+{}", line(a[k]), line(b[k])));
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
 /// A change to the text: the span `start..end` becomes `text`.
@@ -426,7 +479,7 @@ const REGION: &str = "${AWS::Region}";
 
 /// `Properties.A.B[0]` of a resource, `Value.X` of an output, `Globals.Function.X` of
 /// a SAM Globals section, as a path from the root.
-fn full_path(logical_id: &str, path: &str) -> Option<String> {
+pub(crate) fn full_path(logical_id: &str, path: &str) -> Option<String> {
     if let Some(name) = logical_id.strip_prefix("Outputs/") {
         path.starts_with("Value")
             .then(|| format!("Outputs.{name}.{path}"))
@@ -476,17 +529,17 @@ fn why_not_sub(path: &str) -> Option<(&'static str, bool)> {
     }
 }
 
-struct Located<'a> {
-    node: &'a MarkedYaml<'a>,
+pub(crate) struct Located<'a> {
+    pub(crate) node: &'a MarkedYaml<'a>,
     /// Character range to replace: the node, or the tag and the node of `!Sub "x"`.
-    span: (usize, usize),
+    pub(crate) span: (usize, usize),
     /// The short-form tag in front of the value, such as `!Sub`.
     tag: Option<String>,
     /// The string is the template of an `Fn::Sub` already.
     in_sub: bool,
 }
 
-fn locate<'a>(root: &'a MarkedYaml<'a>, path: &str) -> Option<Located<'a>> {
+pub(crate) fn locate<'a>(root: &'a MarkedYaml<'a>, path: &str) -> Option<Located<'a>> {
     walk(root, path, false, None)
 }
 
@@ -556,7 +609,7 @@ fn walk<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remediation::{CauseType, Replacement, brief};
+    use crate::remediation::{Cause, CauseType, Replacement, brief};
 
     fn change(id: &str, path: &str, find: &str, cf: &str) -> RequiredChange {
         let mut c = RequiredChange::new(
@@ -1014,12 +1067,8 @@ Resources:
         assert!(crate::reader::parse_text(&write_splices(text, [&good(at("A:"), "9")])).is_ok());
         let applied = |path: &str| Applied {
             logical_id: "R".into(),
-            cdk_path: None,
             path: path.into(),
-            cause: Cause::new(CauseType::Hazard, []),
-            change: String::new(),
             before: String::new(),
-            after: String::new(),
         };
         let mut out = Rewritten {
             text: String::new(),
@@ -1044,5 +1093,17 @@ Resources:
             "{}",
             out.text
         );
+    }
+
+    #[test]
+    fn a_diff_names_a_relative_path_as_git_does_and_an_absolute_one_as_it_is() {
+        let d = diff("./t/a.yaml", "k: 1\nv: x\n", "k: 1\nv: y\n");
+        assert_eq!(
+            d,
+            "--- a/t/a.yaml\n+++ b/t/a.yaml\n@@ -1,2 +1,2 @@\n k: 1\n-v: x\n+v: y\n"
+        );
+        assert!(diff("/t/a.yaml", "x", "y").starts_with("--- /t/a.yaml\n+++ /t/a.yaml\n"));
+        assert!(diff("/t/a.yaml", "x", "y").ends_with("+y\n\\ No newline at end of file\n"));
+        assert_eq!(diff("a", "x\n", "x\n"), "");
     }
 }

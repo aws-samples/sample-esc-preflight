@@ -1,9 +1,8 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "run": {
     "tool_version": "test",
     "mode": "public",
-    "input_kind": "cloudformation",
     "target_region": "eusc-de-east-1"
   },
   "sources": {
@@ -45,8 +44,40 @@
     "hazard": true,
     "disputed": true
   },
+  "inputs": [
+    {
+      "path": "template.yaml",
+      "kind": "cloudformation",
+      "status": "scanned",
+      "verdict": "blocked",
+      "fixes": 2,
+      "proposals": 1,
+      "flags": 2,
+      "available": {
+        "AWS::CodeBuild::Project": [
+          "Build"
+        ],
+        "AWS::EC2::Subnet": [
+          "Subnet"
+        ],
+        "AWS::IAM::Role": [
+          "FnRole"
+        ],
+        "AWS::Lambda::Function": [
+          "Fn"
+        ],
+        "AWS::S3::Bucket": [
+          "Bucket"
+        ],
+        "Custom::S3AutoDeleteObjects": [
+          "AutoDelete"
+        ]
+      }
+    }
+  ],
   "findings": [
     {
+      "input": 0,
       "logical_id": "Assistant",
       "resource_type": "AWS::QBusiness::Application",
       "service": "qbusiness",
@@ -58,6 +89,7 @@
       "decided_by": "public"
     },
     {
+      "input": 0,
       "logical_id": "Cdn",
       "resource_type": "AWS::CloudFront::Distribution",
       "service": "cloudfront",
@@ -74,26 +106,6 @@
       "decided_by": "public"
     }
   ],
-  "available": {
-    "AWS::CodeBuild::Project": [
-      "Build"
-    ],
-    "AWS::EC2::Subnet": [
-      "Subnet"
-    ],
-    "AWS::IAM::Role": [
-      "FnRole"
-    ],
-    "AWS::Lambda::Function": [
-      "Fn"
-    ],
-    "AWS::S3::Bucket": [
-      "Bucket"
-    ],
-    "Custom::S3AutoDeleteObjects": [
-      "AutoDelete"
-    ]
-  },
   "documented_differences": [
     {
       "page": "ec2",
@@ -158,6 +170,8 @@
       "change": "Not available in the target region. Remove the resource from the deployment there or replace it with a service the region offers.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-10c64726",
           "logical_id": "Assistant",
           "resource_type": "AWS::QBusiness::Application",
           "roadmap": {
@@ -180,6 +194,8 @@
       "change": "Build the host name from the partition's DNS suffix instead of the literal.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-2e2dc5dc",
           "logical_id": "Fn",
           "places": [
             {
@@ -205,6 +221,8 @@
       "precondition": "The value means the Region the stack deploys to. The input does not say which Region it was written for.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-30f8fc66",
           "logical_id": "Fn",
           "places": [
             {
@@ -230,6 +248,8 @@
       "change": "Build the ARN from the partition instead of the literal.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-c9ef3467",
           "logical_id": "FnRole",
           "places": [
             {
@@ -254,6 +274,8 @@
       "change": "Choose the zone in the target. Run in live mode to compare with the target's zones.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-01adc0b9",
           "logical_id": "Subnet",
           "places": [
             {
@@ -267,6 +289,7 @@
   ],
   "warnings": [
     {
+      "input": 0,
       "code": "properties-unchecked",
       "message": "eusc-de-east-1 publishes no CloudFormation schema bundle, so resource properties were not checked against it. Run in live mode to check them with cloudformation:DescribeType.",
       "items": [

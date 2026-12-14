@@ -142,6 +142,13 @@ pub struct Template {
     pub assembly: bool,
     /// The template declares the AWS SAM transform.
     pub sam: bool,
+    /// The file each stack was read from, keyed by the stack's id prefix (`""` for a
+    /// single template, `<stack>` or `<stack>/<nested>` in a CDK assembly), so a
+    /// finding can name the file and line.
+    pub sources: BTreeMap<String, String>,
+    /// Terraform: each module call's `source`, keyed by module address
+    /// (`module.a`, `module.a.module.b`).
+    pub module_sources: BTreeMap<String, String>,
 }
 
 impl Template {

@@ -20,7 +20,12 @@ const ALLOWED_HOSTS: &[&str] = &[
 ];
 
 /// Hosts of documentation links written into the report, never fetched.
-const LINK_ONLY_HOSTS: &[&str] = &["aws.amazon.com"];
+const LINK_ONLY_HOSTS: &[&str] = &[
+    "aws.amazon.com",
+    // The SARIF report names its schema and the project page.
+    "json.schemastore.org",
+    "github.com",
+];
 
 /// Hosts that appear only inside `#[cfg(test)]` fixtures and test inputs.
 const TEST_ONLY_HOSTS: &[&str] = &[
@@ -28,7 +33,7 @@ const TEST_ONLY_HOSTS: &[&str] = &[
     "docs.aws.eu.evil.test",
     "sqs.eu-central-1.amazonaws.com",
     "sqs.eusc-de-east-1.amazonaws.eu",
-    // The ignored rewrite test downloads a public AWS Solutions template.
+    // The ignored fix test downloads a public AWS Solutions template.
     "solutions-reference.s3.amazonaws.com",
     "schema.cloudformation.eu-west-1.amazonaws.com",
     "schema.cloudformation.cn-north-1.amazonaws.com.cn",
