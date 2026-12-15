@@ -1,9 +1,10 @@
 //! The bundled rules database, `data/rules.json`: one rule set for every command.
 //!
 //! A rule ties an AWS-documented deviation or deterministic target state to resource
-//! types and, optionally, property values. Its source is a difference on the ESC User
-//! Guide, checked against the live guide on every run, or a quoted sentence on another
-//! AWS page, checked by the network test. Availability itself never comes from rules.
+//! types and, optionally, property values. Its source is a difference on the user guide
+//! of its partition (ESC, AWS China or AWS GovCloud (US)), checked against the live guide
+//! on every run for a target there, or a quoted sentence on another AWS page, checked by
+//! the network test. Availability itself never comes from rules.
 
 use std::sync::OnceLock;
 

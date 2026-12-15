@@ -44,12 +44,51 @@ pub struct Input {
     pub status: Status,
 }
 
+/// The command, run in a Terraform configuration's directory, that produces its plan's
+/// JSON outside the project, since the plan holds sensitive values unencrypted, and
+/// prints the file to scan. The file is `<name>.json`; the scan names it after the
+/// configuration's path under the scanned directory, so its finding ids stay the same
+/// in every run and apart from other configurations'.
+pub fn tf_plan(name: &str) -> String {
+    format!(
+        "d=$(mktemp -d) && terraform init && terraform plan -out \"$d/tfplan\" && terraform show -json \"$d/tfplan\" > \"$d/{name}.json\" && echo \"$d/{name}.json\""
+    )
+}
+
+/// The plan file name for a configuration at `rel` under its scanned directory: the
+/// path with `-` for `/`, or `root` for the directory itself.
+fn plan_name(rel: &Path) -> String {
+    let parts: Vec<String> = rel
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if parts.is_empty() {
+        "root".into()
+    } else {
+        parts.join("-")
+    }
+}
+
 /// The inputs under `paths`, in path order. A path that is a file is one input.
+#[cfg(test)]
 pub fn discover(paths: &[String], target_region: &str) -> Vec<Input> {
+    discover_with(paths, target_region, None)
+}
+
+/// As `discover`, with stdin already read for `-` when `stdin` is given.
+pub fn discover_with(
+    paths: &[String],
+    target_region: &str,
+    mut stdin: Option<String>,
+) -> Vec<Input> {
     let mut w = Walk {
         target: target_region,
         out: Vec::new(),
         tf_dirs: Vec::new(),
+        root: PathBuf::new(),
         local_modules: BTreeSet::new(),
         seen: BTreeSet::new(),
         entries: 0,
@@ -57,13 +96,19 @@ pub fn discover(paths: &[String], target_region: &str) -> Vec<Input> {
     };
     for p in paths {
         if p == "-" {
-            let input = reader::read_stdin().and_then(|t| reader::parse_text(&t));
+            let input = match stdin.take() {
+                Some(t) => reader::parse_text(&t),
+                None => reader::read_stdin().and_then(|t| reader::parse_text(&t)),
+            };
             w.push(Path::new("-"), input.map(Box::new));
             continue;
         }
         let path = Path::new(p);
         match std::fs::metadata(path) {
-            Ok(m) if m.is_dir() => w.dir(path, 0),
+            Ok(m) if m.is_dir() => {
+                w.root = path.to_path_buf();
+                w.dir(path, 0)
+            }
             Ok(_) => {
                 w.file(path, true);
             }
@@ -93,7 +138,9 @@ struct Walk<'a> {
     target: &'a str,
     out: Vec<Input>,
     /// Directories with Terraform configuration, and whether a plan was found there.
-    tf_dirs: Vec<(PathBuf, bool)>,
+    tf_dirs: Vec<(PathBuf, bool, PathBuf)>,
+    /// The scanned directory the walk is in.
+    root: PathBuf,
     /// Directories other configuration calls as a local module.
     local_modules: BTreeSet<PathBuf>,
     /// Canonical paths already taken, so a path named twice is one input.
@@ -180,7 +227,8 @@ impl Walk<'_> {
             }
         }
         if tf {
-            self.tf_dirs.push((dir.to_path_buf(), plan));
+            self.tf_dirs
+                .push((dir.to_path_buf(), plan, self.root.clone()));
         }
         for d in subdirs {
             self.dir(&d, depth + 1);
@@ -246,7 +294,7 @@ impl Walk<'_> {
     /// A Terraform directory no other configuration calls is a root module; without a
     /// plan found in it, it needs one.
     fn terraform_roots(&mut self) {
-        for (dir, planned) in std::mem::take(&mut self.tf_dirs) {
+        for (dir, planned, root) in std::mem::take(&mut self.tf_dirs) {
             let key = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
             if planned || self.local_modules.contains(&key) {
                 continue;
@@ -255,10 +303,9 @@ impl Walk<'_> {
                 path: dir.display().to_string(),
                 kind: Some(InputKind::TerraformPlan),
                 status: Status::NeedsInput {
-                    // The plan holds sensitive values unencrypted, so it goes outside the
-                    // project; the command prints the file to add to the scan.
                     command: format!(
-                        "d=$(mktemp -d) && terraform init && terraform plan -out \"$d/tfplan\" && terraform show -json \"$d/tfplan\" > \"$d/plan.json\" && echo \"$d/plan.json\"   # provider Region {}",
+                        "{}   # provider Region {}",
+                        tf_plan(&plan_name(dir.strip_prefix(&root).unwrap_or(&dir))),
                         self.target
                     ),
                 },
@@ -296,6 +343,13 @@ fn local_source() -> &'static Regex {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_plan_is_named_after_its_configuration_path() {
+        assert_eq!(plan_name(Path::new("")), "root");
+        assert_eq!(plan_name(Path::new("svc/a/terraform")), "svc-a-terraform");
+        assert!(tf_plan("infra").contains("\"$d/infra.json\""));
+    }
+
     use super::*;
 
     struct Tree(PathBuf);

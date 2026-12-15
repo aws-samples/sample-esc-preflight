@@ -5,7 +5,7 @@
 //! output has the same `run` and `sources` blocks, groups repeated decisions, and
 //! leaves out keys that are null or empty lists.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -851,9 +851,10 @@ pub fn finding_ids(text: &str) -> std::collections::BTreeSet<String> {
 
 /// The paths finding ids hash, one per input: its path under the most specific of
 /// `roots` it is in (its file name for a root that is the file), so an id does not
-/// depend on where the scan runs or what the checkout is called. With several roots the
-/// path starts with the root's directory under the directory all roots are in, so two
-/// roots with the same layout stay apart.
+/// depend on where the scan runs, what the checkout is called or which other paths, not
+/// containing the input, the scan names. Only where two inputs under different roots
+/// would hash the same path does each start with its root's directory under the
+/// directory those roots share.
 pub fn id_paths<'a>(inputs: impl IntoIterator<Item = &'a str>, roots: &[String]) -> Vec<String> {
     use std::path::{Path, PathBuf};
     let canon = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
@@ -870,61 +871,78 @@ pub fn id_paths<'a>(inputs: impl IntoIterator<Item = &'a str>, roots: &[String])
             (c, dir)
         })
         .collect();
-    // Several roots are named by their directories under the directory they are all in,
-    // which is nothing for files side by side; one root names nothing.
-    let common = roots.iter().map(|(_, d)| d.clone()).reduce(|a, b| {
-        a.ancestors()
-            .find(|x| b.starts_with(x))
-            .map(Path::to_path_buf)
-            .unwrap_or_default()
-    });
-    let names: Vec<Option<String>> = roots
-        .iter()
-        .map(|(_, d)| {
-            if roots.len() == 1 {
-                return None;
-            }
-            common
-                .as_ref()
-                .and_then(|c| d.strip_prefix(c).ok())
-                .filter(|r| !r.as_os_str().is_empty())
-                .map(|r| r.to_string_lossy().replace('\\', "/"))
-        })
-        .collect();
-    inputs
+    // Each input's path under its root, and the root.
+    let rel: Vec<(String, Option<usize>)> = inputs
         .into_iter()
         .map(|input| {
             if input == "-" {
-                return "-".to_string();
+                return ("-".to_string(), None);
             }
             let p = canon(input);
-            let best = roots
-                .iter()
-                .zip(&names)
-                .filter(|((c, _), _)| p.starts_with(c))
-                .max_by_key(|((c, _), _)| c.components().count());
             let file = || {
                 p.file_name()
                     .map_or_else(|| input.to_string(), |n| n.to_string_lossy().into_owned())
             };
+            let best = roots
+                .iter()
+                .enumerate()
+                .filter(|(_, (c, _))| p.starts_with(c))
+                .max_by_key(|(_, (c, _))| c.components().count());
             match best {
-                Some(((c, d), n)) => {
-                    let rel = if c == &p {
-                        PathBuf::from(file())
+                Some((i, (c, d))) => {
+                    let r = if c == &p {
+                        file()
                     } else {
                         p.strip_prefix(d)
-                            .map(Path::to_path_buf)
-                            .unwrap_or_else(|_| PathBuf::from(file()))
+                            .map(|r| r.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| file())
                     };
-                    let rel = rel.to_string_lossy().replace('\\', "/");
-                    match n {
-                        Some(n) => format!("{n}/{rel}"),
-                        None => rel,
-                    }
+                    (r.replace('\\', "/"), Some(i))
                 }
-                None => file(),
+                None => (file(), None),
             }
         })
+        .collect();
+    // The roots of each path that more than one root's inputs hash.
+    let mut by_path: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
+    for (r, i) in &rel {
+        if let Some(i) = i {
+            by_path.entry(r.as_str()).or_default().insert(*i);
+        }
+    }
+    let names: BTreeMap<&str, BTreeMap<usize, String>> = by_path
+        .into_iter()
+        .filter(|(_, rs)| rs.len() > 1)
+        .map(|(path, rs)| {
+            let dirs: Vec<&PathBuf> = rs.iter().map(|i| &roots[*i].1).collect();
+            let common = dirs
+                .iter()
+                .map(|d| d.to_path_buf())
+                .reduce(|a, b| {
+                    a.ancestors()
+                        .find(|x| b.starts_with(x))
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default()
+                })
+                .unwrap_or_default();
+            let named = rs
+                .iter()
+                .filter_map(|i| {
+                    let n = roots[*i].1.strip_prefix(&common).ok()?;
+                    (!n.as_os_str().is_empty())
+                        .then(|| (*i, n.to_string_lossy().replace('\\', "/")))
+                })
+                .collect();
+            (path, named)
+        })
+        .collect();
+    rel.iter()
+        .map(
+            |(r, i)| match i.and_then(|i| names.get(r.as_str())?.get(&i)) {
+                Some(n) => format!("{n}/{r}"),
+                None => r.clone(),
+            },
+        )
         .collect()
 }
 
@@ -1931,6 +1949,17 @@ mod tests {
                 &["repo/a/t.yaml", "repo/a/u.yaml"]
             ),
             ["t.yaml", "u.yaml"]
+        );
+        // Another root, such as a plan written to a temporary directory, leaves the ids
+        // of the inputs under the first root as they are.
+        std::fs::create_dir_all(base.join("tmp/x1")).unwrap();
+        std::fs::write(base.join("tmp/x1/plan.json"), "").unwrap();
+        assert_eq!(
+            ids(
+                &["repo/a/t.yaml", "tmp/x1/plan.json"],
+                &["repo", "tmp/x1/plan.json"]
+            ),
+            ["a/t.yaml", "plan.json"]
         );
         assert_eq!(id_paths(["-"], &["-".to_string()]), ["-"]);
         let _ = std::fs::remove_dir_all(&base);

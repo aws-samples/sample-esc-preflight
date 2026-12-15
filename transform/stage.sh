@@ -12,6 +12,7 @@ for td in esc-readiness-analysis esc-readiness-remediation; do
   cp "$here/scripts/esc_campaign.py" "$out/$td/scripts/"
 done
 mkdir -p "$out/esc-readiness-remediation/references"
-cp "$here/../skills/esc-preflight/SKILL.md" "$out/esc-readiness-remediation/references/esc-preflight-skill.md"
+# The agent skill sits next to its references here, so its links lose their folder.
+sed 's|](references/|](|g' "$here/../skills/esc-preflight/SKILL.md" > "$out/esc-readiness-remediation/references/esc-preflight-skill.md"
 cp "$here/../skills/esc-preflight/references/"*.md "$out/esc-readiness-remediation/references/"
 echo "$out"

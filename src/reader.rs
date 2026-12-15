@@ -100,7 +100,7 @@ fn read_dir(dir: &Path, target_region: &str) -> Result<Template> {
     if out.join("manifest.json").is_file() {
         return cdk::read_assembly(&out);
     }
-    let synth = format!("AWS_REGION={target_region} cdk synth");
+    let synth = format!("AWS_REGION={target_region} npx cdk synth");
     if dir.join("cdk.json").is_file() {
         return Err(ScanError::Input(format!(
             "{shown} is a CDK app without a cloud assembly. Run `{synth}` first."
@@ -137,7 +137,8 @@ fn read_dir(dir: &Path, target_region: &str) -> Result<Template> {
             .any(|f| f.extension().is_some_and(|x| x == "tf")) =>
         {
             Err(ScanError::Input(format!(
-                "{shown} holds Terraform configuration but no plan. Run `terraform plan -out tfplan && terraform show -json tfplan > plan.json` with the provider set to {target_region}, then scan plan.json."
+                "{shown} holds Terraform configuration but no plan. In {shown}, run `{}` with the provider set to {target_region}, then pass the file it prints.",
+                crate::discover::tf_plan("plan")
             )))
         }
         0 => Err(ScanError::Input(format!(
@@ -1102,7 +1103,7 @@ Resources:
         let e = read(cdk.to_str().unwrap(), "eusc-de-east-1").unwrap_err();
         assert!(
             e.to_string()
-                .contains("AWS_REGION=eusc-de-east-1 cdk synth"),
+                .contains("AWS_REGION=eusc-de-east-1 npx cdk synth"),
             "{e}"
         );
         let tf = scratch("tf", &[("main.tf", "")]);

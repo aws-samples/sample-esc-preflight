@@ -36,5 +36,5 @@ Inputs <inputs[].path, with environments> · esc-preflight <run.tool_version> ·
 <blockers you found, with file and line>
 
 ## Not checked
-<sensitive Terraform values, custom resource code, environment literals of the input's own Region>
+<inputs that could not be produced, one list item each, written as - `<path>`: <reason>; sensitive Terraform values, custom resource code, environment literals of the input's own Region>
 ```

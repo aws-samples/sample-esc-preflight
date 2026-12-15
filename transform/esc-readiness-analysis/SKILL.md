@@ -19,7 +19,7 @@ The repository contains at least one of: a `cdk.json` (AWS CDK app), a `.tf` fil
 ## How to analyze
 
 1. Check that `esc-preflight --version` works. If it does not, report one finding with severity high, category `input`, title "esc-preflight is not installed", and stop.
-2. Run, from the repository root, `python3 <this definition>/scripts/esc_campaign.py analyze .`. It works on a copy of the repository, synthesizes CDK apps, plans Terraform configurations, scans every input in one run and prints a JSON list of findings. It can take several minutes.
+2. Run, from the repository root, `python3 <this definition>/scripts/esc_campaign.py analyze .`. It works on a copy of the repository: it scans once to find the CDK apps and Terraform configurations that need producing, synthesizes and plans them (a Terraform plan falls back to the `from` Region when the plan for the target fails), scans every input again and prints a JSON list of findings. Findings accepted in `PREFLIGHT-GAPS.md` are left out. It can take several minutes.
 3. Report every entry of that list as one finding, with its `file`, `line` (when present), `severity`, `category`, `title`, `description` and `recommendation` as given, and its `id` in the description. Do not add, drop, merge, reword or re-rank entries, and do not judge them yourself.
 
 ## What to report
@@ -36,4 +36,4 @@ Given by the list: high is a decision for the owner (the scanner's tier `flag`),
 
 ## Exit criteria
 
-The command ran, every entry of its list is reported as one finding, and no file in the repository changed. If the list is empty, report that the repository's infrastructure code is ready for the target as it is.
+The command ran, every entry of its list is reported as one finding, and no file in the repository changed. If the list is empty, report that the scanner found nothing left to change for the target, and that accepted gaps in `PREFLIGHT-GAPS.md` remain the owner's decisions.

@@ -23,7 +23,8 @@ pub const DEFAULT_REGION: &str = "eusc-de-east-1";
 #[command(
     name = "esc-preflight",
     version,
-    about = "Preflight check for the AWS European Sovereign Cloud: reports what in CloudFormation templates, CDK apps or Terraform plans breaks there, why, and fixes what is safe to fix."
+    about = "Checks CloudFormation, AWS SAM, CDK and Terraform code for the AWS European Sovereign Cloud (ESC) or another Region or partition: what breaks there, why, and the fixes that are safe to apply.",
+    after_help = MAIN_HELP
 )]
 struct Cli {
     #[command(subcommand)]
@@ -45,15 +46,96 @@ enum Command {
 
 #[derive(Debug, clap::Args)]
 struct PlanArgs {
-    #[command(flatten)]
-    scan: ScanArgs,
+    /// The input: a template (JSON or YAML), a CDK `cdk.out` directory, `terraform show
+    /// -json` output, or a directory: its `cdk.out`, else the one template or plan at its
+    /// top level. `-` reads stdin. Default: stdin when it is not a terminal and not
+    /// empty, else the current directory.
+    path: Option<String>,
+    /// Also check the target account (read-only), with the default credential chain.
+    #[arg(long)]
+    live: bool,
+    /// AWS profile for live mode. Implies --live.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Role to assume for live mode, on top of the profile or default credentials.
+    /// Implies --live.
+    #[arg(long)]
+    role_arn: Option<String>,
+    /// Write the JSON plan here. Without it, the plan goes to stdout when stdout is
+    /// redirected or piped.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Indent the JSON plan for reading; it is compact by default.
+    #[arg(long)]
+    pretty: bool,
+    /// The Region to move to.
+    #[arg(long, default_value = DEFAULT_REGION)]
+    to: String,
+    /// The Region the workload runs in today, for the partition limits of the move. For a
+    /// template that does not say which Region it was written for, a literal of this
+    /// Region means the deployment's own Region, so its fix is the deployment Region.
+    #[arg(long)]
+    from: Option<String>,
+    /// Account the input moves to (12 digits), for a move to another account.
+    #[arg(long, value_parser = account_id)]
+    account: Option<String>,
+    /// Save every public response this run fetches to this file, for --data.
+    #[arg(long, value_name = "FILE", conflicts_with = "data")]
+    data_out: Option<PathBuf>,
+    /// Read the public data from a file --data-out wrote, instead of the network.
+    #[arg(long, value_name = "FILE")]
+    data: Option<PathBuf>,
+    /// Per-request timeout in seconds, 1 to 3600.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    timeout: u64,
+    /// Do not print the summary or the progress line to stderr.
+    #[arg(long, short)]
+    quiet: bool,
 }
+
+impl PlanArgs {
+    /// The scan the plan runs on.
+    fn scan(&self) -> ScanArgs {
+        ScanArgs {
+            paths: self.path.iter().cloned().collect(),
+            live: self.live,
+            profile: self.profile.clone(),
+            role_arn: self.role_arn.clone(),
+            out: self.out.clone(),
+            all: false,
+            fix: false,
+            diff: false,
+            fix_to: None,
+            accept: None,
+            format: Format::Json,
+            data_out: self.data_out.clone(),
+            data: self.data.clone(),
+            pretty: self.pretty,
+            fail_on: Vec::new(),
+            to: self.to.clone(),
+            from: self.from.clone(),
+            account: self.account.clone(),
+            timeout: self.timeout,
+            quiet: self.quiet,
+        }
+    }
+}
+
+const MAIN_HELP: &str = "\
+Examples:
+  esc-preflight scan                                  what breaks in ESC, and why
+  esc-preflight scan --from eu-central-1 --diff       the safe fixes, as a diff
+  esc-preflight scan . --fail-on blocker              exit 2 if the target lacks something
+  esc-preflight compare --from eu-central-1           what eu-central-1 offers and ESC does not
+
+Run `esc-preflight <command> --help` for its options.
+Documentation: https://github.com/aws-samples/sample-esc-preflight#documentation";
 
 const PLAN_HELP: &str = "\
 The plan runs the scan, then reads the bundled mechanism rules for a move with IaC:
 which resources redeploy, which data stores to fill before or after deploying, which
-a scan finding blocks, and which need a decision. The plan executes nothing. --out
-takes the plan JSON; the scan options apply to the scan it runs.
+a scan finding blocks, and which need a decision. The plan executes nothing. --out,
+--pretty and --quiet are for the plan; the other options apply to the scan it runs.
 
 Examples:
   esc-preflight plan --from eu-central-1
@@ -77,15 +159,16 @@ struct CompareArgs {
     /// chain.
     #[arg(long)]
     live: bool,
-    /// AWS profile for the --to Region: its registry and resource schemas replace the
-    /// public data. Implies --live.
+    /// AWS profile for the --to Region: its CloudFormation registry replaces the public
+    /// data. Implies --live.
     #[arg(long)]
     profile: Option<String>,
     /// Role to assume in the --to Region, on top of the profile or default credentials.
+    /// Implies --live.
     #[arg(long)]
     role_arn: Option<String>,
     /// Also read the --to Region's resource schemas from the account to compare
-    /// properties. Needs --profile or --role-arn; takes several minutes.
+    /// properties. Needs --live, --profile or --role-arn; takes several minutes.
     #[arg(long)]
     properties: bool,
     /// Write the JSON report here. Without it, the report goes to stdout when stdout is
@@ -99,13 +182,13 @@ struct CompareArgs {
     /// mode still reads the account.
     #[arg(long, value_name = "FILE")]
     data: Option<PathBuf>,
-    /// Per-request timeout in seconds.
-    #[arg(long, default_value_t = 60)]
+    /// Per-request timeout in seconds, 1 to 3600.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
     timeout: u64,
     /// Indent the JSON report for reading; it is compact by default.
     #[arg(long)]
     pretty: bool,
-    /// Do not print the summary to stderr.
+    /// Do not print the summary or the progress line to stderr.
     #[arg(long, short)]
     quiet: bool,
 }
@@ -119,7 +202,7 @@ minutes.
 
 Examples:
   esc-preflight compare --from eu-central-1
-  esc-preflight compare --from eu-central-1 --to eusc-de-east-1 --profile esc --properties --out c.json
+  esc-preflight compare --from eu-central-1 --to eusc-de-east-1 --profile <profile> --properties --out c.json
 
 Exit codes:
   0  report produced
@@ -130,8 +213,8 @@ Exit codes:
 #[derive(Debug, clap::Args)]
 struct ScanArgs {
     /// Templates (JSON or YAML), CDK `cdk.out` directories, `terraform show -json`
-    /// output, or directories searched for them; `-` reads stdin. Default: the current
-    /// directory, or piped stdin.
+    /// output, or directories searched for them; `-` reads stdin. Default: stdin when it
+    /// is not a terminal and not empty, else the current directory.
     paths: Vec<String>,
     /// Also check the target account (read-only), with the default credential chain.
     #[arg(long)]
@@ -151,23 +234,24 @@ struct ScanArgs {
     /// every difference the partition's user guide documents for the services in the input.
     #[arg(long)]
     all: bool,
-    /// Edit CloudFormation and AWS SAM templates in place with the `fix` changes, then
-    /// report on the edited templates. Fixes of CDK and Terraform inputs go into their
-    /// source.
+    /// Edit CloudFormation and AWS SAM template files in place with the `fix` changes,
+    /// then report on the edited templates. CDK and Terraform inputs and stdin are not
+    /// edited; the agent skill applies their fixes in the source.
     #[arg(long)]
     fix: bool,
     /// As --fix, but print the edits as a unified diff to stdout and write nothing; the
     /// JSON report then goes to --out only.
     #[arg(long, conflicts_with = "fix")]
     diff: bool,
-    /// As --fix, but write the CloudFormation and AWS SAM templates, edited or as they
-    /// are, under this new or empty directory, by their path under the scanned path,
-    /// and leave the originals unchanged. For files without version control.
+    /// As --fix, but write the CloudFormation and AWS SAM template files, edited or as
+    /// they are, under this new or empty directory, by their path under the scanned
+    /// path, and leave the originals unchanged. For files without version control.
     #[arg(long, value_name = "DIR", conflicts_with_all = ["fix", "diff"])]
     fix_to: Option<PathBuf>,
-    /// Accept the findings whose ids (`PF-` and 8 hex digits) this file names, such as a
-    /// gap register: they stay in the report, marked accepted, and do not count for
-    /// --fail-on.
+    /// Accept the findings whose ids (`PF-` and 8 lowercase hex digits) this file names:
+    /// in Markdown, the ids under a heading that starts with "Accepted"; in a file
+    /// without headings, every id. They stay in the report, marked accepted, and do not
+    /// count for --fail-on. Disputed findings have no id.
     #[arg(long, value_name = "FILE")]
     accept: Option<PathBuf>,
     /// The report format: JSON (schema 3), or SARIF 2.1.0 for code-scanning tools.
@@ -183,46 +267,47 @@ struct ScanArgs {
     /// Indent the JSON report for reading; it is compact by default.
     #[arg(long)]
     pretty: bool,
-    /// Exit 2 when a finding of this kind exists.
-    #[arg(long, value_enum)]
-    fail_on: Option<FailOn>,
+    /// Exit 2 when a finding of one of these kinds exists that is not accepted, for
+    /// example `blocker,hazard`.
+    #[arg(long, value_enum, value_delimiter = ',')]
+    fail_on: Vec<FailOn>,
     /// The Region to move to.
     #[arg(long, default_value = DEFAULT_REGION)]
     to: String,
     /// The Region the workload runs in today. For a template that does not say which
     /// Region it was written for, a literal of this Region means the deployment's own
-    /// Region; `plan` also applies the partition limits of the move. In `plan`, it is
-    /// the source even when a CDK assembly or Terraform plan names another Region,
-    /// whose literals keep the Region it names.
+    /// Region, so its fix is the deployment Region.
     #[arg(long)]
     from: Option<String>,
-    /// Account the input moves to, for a move to another account. Literals of other
-    /// accounts then break.
+    /// Account the input moves to (12 digits), for a move to another account. Literals of
+    /// other accounts then break.
     #[arg(long, value_parser = account_id)]
     account: Option<String>,
-    /// Per-request timeout in seconds.
-    #[arg(long, default_value_t = 60)]
+    /// Per-request timeout in seconds, 1 to 3600.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
     timeout: u64,
-    /// Do not print the summary to stderr.
+    /// Do not print the summary, the progress line or input errors to stderr.
     #[arg(long, short)]
     quiet: bool,
 }
 
 const SCAN_HELP: &str = "\
-The summary goes to stderr; the JSON report to --out, or to stdout when it is redirected.
+The summary goes to stderr; the JSON report to --out, or to stdout when stdout is
+redirected or piped.
 
 Examples:
   esc-preflight scan
-  esc-preflight scan --profile esc
+  esc-preflight scan --profile <profile>
   esc-preflight scan template.yaml --out report.json
   esc-preflight scan infra/ --diff
-  esc-preflight scan infra/ --fix --fail-on blocker
-  terraform show -json tfplan | esc-preflight scan --fail-on blocker
+  esc-preflight scan . --fail-on blocker -q --out report.json
+  terraform show -json tfplan | esc-preflight scan - --fail-on blocker
 
 Exit codes:
   0  report produced
-  1  invalid input or arguments
-  2  a --fail-on finding exists
+  1  invalid arguments, nothing scanned, an input that could not be read or fixed,
+     or, with --fail-on, an input that still needs producing
+  2  a --fail-on finding exists (wins over 1)
   3  a data source failed
   4  live-mode authentication failed";
 
@@ -234,12 +319,13 @@ enum Format {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum FailOn {
-    /// Not available, a value or property the region does not offer, a documented
-    /// deviation, or a failed account check.
+    /// A resource type, service, operation, value or property the target does not
+    /// offer, a deviation its user guide documents, or a failed account check.
     Blocker,
-    /// Any hardcoded value, environment literal or documented dependency.
+    /// A hardcoded value, whether it breaks in the target or only ties the code to one
+    /// Region, an environment literal or a documented dependency.
     Hazard,
-    /// Any disputed or cannot-assess finding, or a guide conflict.
+    /// A disputed or cannot-assess finding, or a guide conflict.
     Disputed,
 }
 
@@ -419,12 +505,12 @@ fn run_scan(args: &ScanArgs) -> Result<i32> {
     let failed = inputs.iter().any(|i| {
         matches!(i.scanned, output::Scanned::Error { .. })
             || i.fixed.as_ref().is_some_and(|f| f.failed)
-            || (args.fail_on.is_some() && matches!(i.scanned, output::Scanned::NeedsInput { .. }))
+            || (!args.fail_on.is_empty() && matches!(i.scanned, output::Scanned::NeedsInput { .. }))
     }) || !inputs
         .iter()
         .any(|i| matches!(i.scanned, output::Scanned::Report { .. }));
-    Ok(match args.fail_on {
-        Some(f) if fails(scan.outcome, f) => 2,
+    Ok(match () {
+        _ if args.fail_on.iter().any(|f| fails(scan.outcome, *f)) => 2,
         _ if failed => 1,
         _ => 0,
     })
@@ -614,13 +700,9 @@ fn assess_with(
     args: &ScanArgs,
     fetch: Fetch<'_>,
 ) -> Result<(Report, Template, extractor::PartitionFacts)> {
-    if args.paths.len() > 1 {
-        return Err(ScanError::Input("plan takes one input".into()));
-    }
     let path = args.paths.first().map(String::as_str);
-    let label = input_label(path);
-    tui::phase(format!("reading {label}"));
-    let template = read_input(path, &args.to)?;
+    tui::phase(format!("reading {}", input_label(path)));
+    let (template, label) = read_input(path, &args.to)?;
     let fetched = fetch(args, &template)?;
     let (report, facts) = evaluate(
         args,
@@ -641,13 +723,24 @@ const SEP: char = '\u{1f}';
 /// Every input under the scan's paths, fetched for once and assessed each.
 fn assess_inputs(args: &ScanArgs, fetch: Fetch<'_>) -> Result<Vec<output::InputScan>> {
     use crate::discover::Status;
+    // Stdin that is not a terminal but empty, as in most CI jobs, means the current
+    // directory, as for `plan`.
+    let mut piped = None;
     let paths = match args.paths.as_slice() {
-        [] if !std::io::stdin().is_terminal() => vec!["-".to_string()],
+        [] if !std::io::stdin().is_terminal() => {
+            let text = reader::read_stdin()?;
+            if text.trim().is_empty() {
+                vec![".".to_string()]
+            } else {
+                piped = Some(text);
+                vec!["-".to_string()]
+            }
+        }
         [] => vec![".".to_string()],
         p => p.to_vec(),
     };
     tui::phase(format!("finding inputs in {}", paths.join(", ")));
-    let found = crate::discover::discover(&paths, &args.to);
+    let found = crate::discover::discover_with(&paths, &args.to, piped);
     if found.is_empty() {
         return Err(ScanError::Input(format!(
             "no CloudFormation template, CDK cloud assembly or Terraform plan in {}",
@@ -1230,19 +1323,19 @@ fn stacks(t: &Template) -> usize {
         .len()
 }
 
-/// The input named, piped stdin, or the current directory.
-fn read_input(path: Option<&str>, region: &str) -> Result<Template> {
+/// The input named, piped stdin, or the current directory, and its label.
+fn read_input(path: Option<&str>, region: &str) -> Result<(Template, String)> {
     match path {
-        Some(p) => reader::read(p, region),
+        Some(p) => Ok((reader::read(p, region)?, p.to_string())),
         None if !std::io::stdin().is_terminal() => {
             let text = reader::read_stdin()?;
             if text.trim().is_empty() {
-                reader::read(".", region)
+                Ok((reader::read(".", region)?, ".".into()))
             } else {
-                reader::parse_text(&text)
+                Ok((reader::parse_text(&text)?, "stdin".into()))
             }
         }
-        None => reader::read(".", region),
+        None => Ok((reader::read(".", region)?, ".".into())),
     }
 }
 
@@ -1280,51 +1373,25 @@ fn account_id(s: &str) -> std::result::Result<String, String> {
         .ok_or_else(|| "an account id has 12 digits".into())
 }
 
-/// Options `plan` rejects before reading any input.
-fn check_plan_args(args: &PlanArgs) -> Result<()> {
-    let s = &args.scan;
-    if s.fail_on.is_some()
-        || s.all
-        || s.fix
-        || s.diff
-        || s.fix_to.is_some()
-        || s.accept.is_some()
-        || s.format != Format::Json
-    {
-        return Err(ScanError::Input(
-            "--fail-on, --all, --fix, --diff, --fix-to, --accept and --format apply to scan, not to plan"
-                .into(),
-        ));
-    }
-    Ok(())
-}
-
-fn run_plan(args: &PlanArgs) -> Result<i32> {
-    check_plan_args(args)?;
-    check_regions(args.scan.from.as_deref(), &args.scan.to)?;
-    data_start(
-        args.scan.data.as_deref(),
-        args.scan.data_out.as_deref(),
-        &[&args.scan.to],
-    )?;
+fn run_plan(plan_args: &PlanArgs) -> Result<i32> {
+    let scan = plan_args.scan();
+    check_regions(scan.from.as_deref(), &scan.to)?;
+    data_start(scan.data.as_deref(), scan.data_out.as_deref(), &[&scan.to])?;
     let started = Instant::now();
-    tui::start(
-        &format!("Planning the move to {}", args.scan.to),
-        !args.scan.quiet,
-    );
-    let assessed = assess(&args.scan).map(|(report, template, facts)| {
+    tui::start(&format!("Planning the move to {}", scan.to), !scan.quiet);
+    let assessed = assess(&scan).map(|(report, template, facts)| {
         tui::phase("ordering the resources into waves");
-        let p = crate::plan::build(&report, &template, &facts, args.scan.from.as_deref());
+        let p = crate::plan::build(&report, &template, &facts, scan.from.as_deref());
         (p, report)
     });
     tui::stop();
     let (p, report) = assessed?;
-    data_end(args.scan.data_out.as_deref(), &[&args.scan.to])?;
+    data_end(scan.data_out.as_deref(), &[&scan.to])?;
     let json = write_json(
-        args.scan.out.as_deref(),
-        &output::to_json(&output::plan(&p, &report), args.scan.pretty),
+        scan.out.as_deref(),
+        &output::to_json(&output::plan(&p, &report), scan.pretty),
     )?;
-    if !args.scan.quiet {
+    if !scan.quiet {
         let run = tui::Run {
             elapsed: Some(started.elapsed()),
             json,
@@ -1776,6 +1843,14 @@ mod tests {
         };
         assert!(fails(o, FailOn::Hazard));
         assert!(!fails(o, FailOn::Blocker) && !fails(o, FailOn::Disputed));
+        let Command::Scan(a) =
+            Cli::try_parse_from(["esc-preflight", "scan", "--fail-on", "blocker,hazard"])
+                .unwrap()
+                .command
+        else {
+            panic!("scan");
+        };
+        assert_eq!(a.fail_on, [FailOn::Blocker, FailOn::Hazard]);
     }
 
     #[test]
@@ -1820,16 +1895,11 @@ mod tests {
         assert!(compare(&c).unwrap_err().to_string().contains("--profile"));
     }
 
-    /// Rejected before any input is read or any host contacted.
+    /// Rejected when the arguments are parsed or the Regions checked, before any input
+    /// is read or any host contacted.
     #[test]
-    fn plan_rejects_scan_only_options_and_a_same_region_move() {
-        let check = |args: &[&str]| {
-            let Command::Plan(p) = Cli::try_parse_from(args).unwrap().command else {
-                panic!("plan");
-            };
-            check_plan_args(&p).map_err(|e| e.to_string())
-        };
-        let scan_only = "apply to scan, not to plan";
+    fn plan_rejects_scan_only_options_a_second_input_and_a_same_region_move() {
+        // Scan-only options are not plan options, so plan's help does not list them.
         for args in [
             &["esc-preflight", "plan", "--fail-on", "blocker"][..],
             &["esc-preflight", "plan", "--all"],
@@ -1837,9 +1907,10 @@ mod tests {
             &["esc-preflight", "plan", "--diff"],
             &["esc-preflight", "plan", "--fix-to", "out"],
             &["esc-preflight", "plan", "--accept", "gaps.md"],
-            &["esc-preflight", "plan", "--format", "sarif"],
+            &["esc-preflight", "plan", "--format", "json"],
+            &["esc-preflight", "plan", "a.yaml", "b.yaml"],
         ] {
-            assert!(check(args).unwrap_err().contains(scan_only), "{args:?}");
+            assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
         }
         let same = [
             "esc-preflight",
@@ -1853,12 +1924,66 @@ mod tests {
             panic!("plan");
         };
         assert!(
-            check_regions(p.scan.from.as_deref(), &p.scan.to)
+            check_regions(p.from.as_deref(), &p.to)
                 .unwrap_err()
                 .to_string()
                 .contains("the same Region")
         );
-        assert!(check(&["esc-preflight", "plan", "--from", "eu-central-1"]).is_ok());
+        assert!(Cli::try_parse_from(["esc-preflight", "plan", "--from", "eu-central-1"]).is_ok());
+    }
+
+    /// Every option of every command has a row in that command's option tables in the
+    /// CLI reference, and every row names an option the command has.
+    #[test]
+    fn every_option_is_in_the_cli_reference() {
+        use clap::CommandFactory;
+        let path = format!("{}/docs/reference.md", env!("CARGO_MANIFEST_DIR"));
+        let reference = std::fs::read_to_string(&path).unwrap();
+        let flag = regex_lite::Regex::new(r"(?:^|[\s`,/])(--?[a-z][a-z0-9-]*)").unwrap();
+        // The options the first cell of each table row of a command's section names.
+        let documented = |name: &str| -> BTreeSet<String> {
+            let start = reference
+                .find(&format!("\n## {name}\n"))
+                .unwrap_or_else(|| panic!("no section {name} in docs/reference.md"));
+            let rest = &reference[start + 1..];
+            let end = rest[3..].find("\n## ").map_or(rest.len(), |i| i + 3);
+            rest[..end]
+                .lines()
+                .filter_map(|l| l.strip_prefix("| `"))
+                .flat_map(|l| {
+                    let cell = format!("`{}", l.split(" | ").next().unwrap_or(""));
+                    flag.captures_iter(&cell)
+                        .map(|c| c[1].to_string())
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let mut wrong = Vec::new();
+        for cmd in Cli::command().get_subcommands() {
+            let name = cmd.get_name();
+            if name == "help" {
+                continue;
+            }
+            let docs = documented(name);
+            let mut has = BTreeSet::new();
+            for arg in cmd.get_arguments() {
+                let flags = arg
+                    .get_long()
+                    .map(|l| format!("--{l}"))
+                    .into_iter()
+                    .chain(arg.get_short().map(|c| format!("-{c}")));
+                for f in flags.filter(|f| f != "--help" && f != "-h") {
+                    if !docs.contains(&f) {
+                        wrong.push(format!("{name} {f}: no row"));
+                    }
+                    has.insert(f);
+                }
+            }
+            for f in docs.difference(&has) {
+                wrong.push(format!("{name} {f}: not an option"));
+            }
+        }
+        assert!(wrong.is_empty(), "docs/reference.md: {wrong:?}");
     }
 
     #[test]
