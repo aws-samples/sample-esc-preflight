@@ -1,9 +1,8 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "run": {
     "tool_version": "test",
     "mode": "public",
-    "input_kind": "cloudformation",
     "target_region": "eusc-de-east-1"
   },
   "sources": {
@@ -45,8 +44,25 @@
     "hazard": false,
     "disputed": true
   },
+  "inputs": [
+    {
+      "path": "template.yaml",
+      "kind": "cloudformation",
+      "status": "scanned",
+      "verdict": "ready",
+      "fixes": 0,
+      "proposals": 0,
+      "flags": 0,
+      "available": {
+        "Custom::DescribeUserPoolClient": [
+          "DescribeClient"
+        ]
+      }
+    }
+  ],
   "findings": [
     {
+      "input": 0,
       "logical_id": "CreateInvalidation",
       "resource_type": "Custom::AWS",
       "service": "cloudfront",
@@ -63,6 +79,7 @@
       "decided_by": "public"
     },
     {
+      "input": 0,
       "logical_id": "PortalRegistration",
       "resource_type": "Custom::PortalRegistration",
       "verdict": "cannot-assess",
@@ -70,11 +87,6 @@
       "decided_by": "scanner"
     }
   ],
-  "available": {
-    "Custom::DescribeUserPoolClient": [
-      "DescribeClient"
-    ]
-  },
   "documented_differences": [
     {
       "page": "cognito",

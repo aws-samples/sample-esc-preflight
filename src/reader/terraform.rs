@@ -67,7 +67,23 @@ pub fn from_value(doc: &Value) -> Result<Template> {
     t.out_of_scope.sort();
     references(&doc["configuration"]["root_module"], &mut t);
     policy_documents(doc, &mut t);
+    module_sources(
+        &doc["configuration"]["root_module"],
+        "",
+        &mut t.module_sources,
+    );
     Ok(t)
+}
+
+/// Each module call's `source` as written, by module address.
+fn module_sources(module: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+    for (name, call) in module["module_calls"].as_object().into_iter().flatten() {
+        let address = format!("{prefix}module.{name}");
+        if let Some(s) = call["source"].as_str() {
+            out.insert(address.clone(), s.to_string());
+        }
+        module_sources(&call["module"], &format!("{address}."), out);
+    }
 }
 
 /// A policy argument set from an `aws_iam_policy_document` data source is unknown in

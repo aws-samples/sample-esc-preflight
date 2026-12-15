@@ -105,39 +105,6 @@
         }
       ]
     },
-    "InputEnvironment": {
-      "properties": {
-        "account": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "literal_places": {
-          "description": "Property values written for this environment by synthesis or planning.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "region": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "zones_used": {
-          "description": "Distinct zones of the environment the input uses.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "literal_places"
-      ],
-      "type": "object"
-    },
     "InputKind": {
       "description": "What produced the input; decides which replacement expression applies.",
       "oneOf": [
@@ -507,13 +474,6 @@
             "null"
           ]
         },
-        "input_environments": {
-          "description": "Where the input was synthesized (CDK) or planned (Terraform). Scan.",
-          "items": {
-            "$ref": "#/$defs/InputEnvironment"
-          },
-          "type": "array"
-        },
         "input_kind": {
           "anyOf": [
             {
@@ -523,7 +483,7 @@
               "type": "null"
             }
           ],
-          "description": "What produced the input; picks the `replace` expression. Scan and plan."
+          "description": "What produced the input; picks the `replace` expression. Plan; a scan names it\nper input (`inputs[].kind`)."
         },
         "mode": {
           "$ref": "#/$defs/Mode"
@@ -625,6 +585,13 @@
             }
           ],
           "description": "The schemas whose properties were compared. Compare; null when properties were\nnot compared."
+        },
+        "data_snapshot": {
+          "description": "The `--data` snapshot that answered the run instead of the network; `fetched_at`\nis then when the snapshot was written.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "fetched_at": {
           "description": "When the public data was fetched; `live.fetched_at` is when the account was read.",
@@ -749,7 +716,7 @@
       "$ref": "#/$defs/Run"
     },
     "schema_version": {
-      "const": 2,
+      "const": 3,
       "format": "uint32",
       "minimum": 0,
       "type": "integer"

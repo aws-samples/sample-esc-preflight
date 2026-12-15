@@ -127,6 +127,11 @@
           "description": "The documented difference, as the guide or the AWS page states it.",
           "type": "string"
         },
+        "input": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "logical_id": {
           "type": "string"
         },
@@ -141,6 +146,7 @@
         }
       },
       "required": [
+        "input",
         "logical_id",
         "resource_type",
         "rule",
@@ -518,6 +524,184 @@
         }
       ]
     },
+    "InputOut": {
+      "description": "One input found under the scanned paths.",
+      "properties": {
+        "available": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "With `--all`: the available resources, logical ids by resource type.",
+          "type": "object"
+        },
+        "command": {
+          "description": "For `needs_input`: the command that produces the input, run in `path`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "environments": {
+          "description": "Where the input was synthesized (CDK) or planned (Terraform).",
+          "items": {
+            "$ref": "#/$defs/InputEnvironment"
+          },
+          "type": "array"
+        },
+        "error": {
+          "description": "For `error`: why the input could not be read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fixed": {
+          "description": "With `--fix` or `--diff`, for a CloudFormation or AWS SAM template: the values\nedited. The rest of the entry, and the findings, are of the edited template.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fixes": {
+          "description": "Required changes by tier, as `summary` counts them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flags": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InputKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What produced it; for `needs_input`, the kind its input will be. Picks the\n`replace` expressions of its targets."
+        },
+        "not_fixed": {
+          "description": "With `--fix` or `--diff`: `fix` edits that were not made, and why. They stay\nin `required_changes`.",
+          "items": {
+            "$ref": "#/$defs/NotFixed"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "As found: under a scanned path, or the path itself.",
+          "type": "string"
+        },
+        "proposals": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/InputStatus"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InputVerdict"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For `scanned`."
+        },
+        "written": {
+          "description": "With `--fix-to`: the copy of the template, edited or as it was.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "fixes",
+        "proposals",
+        "flags"
+      ],
+      "type": "object"
+    },
+    "InputStatus": {
+      "oneOf": [
+        {
+          "enum": [
+            "scanned",
+            "error"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "needs_input",
+          "description": "A CDK app or Terraform configuration without a synthesized or planned input.",
+          "type": "string"
+        }
+      ]
+    },
+    "InputVerdict": {
+      "oneOf": [
+        {
+          "enum": [
+            "blocked"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ready",
+          "description": "No required change.",
+          "type": "string"
+        },
+        {
+          "const": "ready_after_changes",
+          "description": "Required changes, none of which blocks.",
+          "type": "string"
+        }
+      ]
+    },
+    "InputWarning": {
+      "description": "A warning, and the input it is about; absent when it is about every input.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/WarningCode"
+        },
+        "input": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
     "Kind": {
       "oneOf": [
         {
@@ -583,6 +767,42 @@
       ],
       "type": "object"
     },
+    "Location": {
+      "description": "A template file and line, or for Terraform the module the resource is in.",
+      "properties": {
+        "file": {
+          "description": "The template, as read: the scanned file, or a stack template of a cloud assembly.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "description": "The 1-based line of the resource's key in `file`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "module": {
+          "description": "Terraform: the module address (`module.a.module.b`); absent for the root module.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "module_source": {
+          "description": "Terraform: the module's `source` as written, such as a local path or a git URL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Mitigation": {
       "description": "A mitigation as the report carries it.",
       "properties": {
@@ -623,11 +843,50 @@
       ],
       "type": "string"
     },
-    "OutOfScope": {
+    "NotFixed": {
+      "description": "A `fix` edit `--fix` did not make.",
+      "properties": {
+        "find": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logical_id": {
+          "description": "The logical id, `Outputs/<name>`, `Globals/<section>`, or `*` for the template.",
+          "type": "string"
+        },
+        "owner_decides": {
+          "description": "The value cannot be edited in the template at all, so the owner decides.",
+          "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_id",
+        "reason",
+        "owner_decides"
+      ],
+      "type": "object"
+    },
+    "OutOfScopeOut": {
       "description": "A Terraform resource of a provider other than aws or awscc.",
       "properties": {
         "address": {
           "type": "string"
+        },
+        "input": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         },
         "provider": {
           "type": "string"
@@ -637,6 +896,7 @@
         }
       },
       "required": [
+        "input",
         "address",
         "resource_type",
         "provider"
@@ -676,12 +936,21 @@
             "null"
           ]
         },
+        "line": {
+          "description": "The 1-based line of the value in the target's `location.file`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "path": {
           "description": "Property path: `Properties.` first for CloudFormation, `values.` (the plan\nattribute path) for Terraform.",
           "type": "string"
         },
         "replace": {
-          "description": "The expression for the input's kind (see `run.input_kind`); absent where the\nowner decides or chooses among `candidates`.",
+          "description": "The expression for the input's kind (`inputs[].kind`, or `run.input_kind`); absent where the\nowner decides or chooses among `candidates`.",
           "type": [
             "string",
             "null"
@@ -829,13 +1098,6 @@
             "null"
           ]
         },
-        "input_environments": {
-          "description": "Where the input was synthesized (CDK) or planned (Terraform). Scan.",
-          "items": {
-            "$ref": "#/$defs/InputEnvironment"
-          },
-          "type": "array"
-        },
         "input_kind": {
           "anyOf": [
             {
@@ -845,7 +1107,7 @@
               "type": "null"
             }
           ],
-          "description": "What produced the input; picks the `replace` expression. Scan and plan."
+          "description": "What produced the input; picks the `replace` expression. Plan; a scan names it\nper input (`inputs[].kind`)."
         },
         "mode": {
           "$ref": "#/$defs/Mode"
@@ -908,6 +1170,11 @@
           ],
           "description": "What each source said, where live mode ran or a source disagrees with `verdict`."
         },
+        "input": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "logical_id": {
           "type": "string"
         },
@@ -942,6 +1209,7 @@
         }
       },
       "required": [
+        "input",
         "logical_id",
         "resource_type",
         "verdict",
@@ -1145,6 +1413,13 @@
             }
           ],
           "description": "The schemas whose properties were compared. Compare; null when properties were\nnot compared."
+        },
+        "data_snapshot": {
+          "description": "The `--data` snapshot that answered the run instead of the network; `fetched_at`\nis then when the snapshot was written.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "fetched_at": {
           "description": "When the public data was fetched; `live.fetched_at` is when the account was read.",
@@ -1385,11 +1660,42 @@
     "Target": {
       "description": "A resource a change applies to, and where in it.",
       "properties": {
+        "accepted": {
+          "description": "Scan: `--accept` names `id`, so the change does not count for `--fail-on`.",
+          "type": "boolean"
+        },
         "cdk_path": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "id": {
+          "description": "Scan: a stable id of this decision for this resource, the same in every run\nwhile the input path, the resource and the cause stay. `--accept` reads it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "input": {
+          "description": "Scan: the index of the input in `inputs`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "location": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Location"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the resource is in the input, so a finding can point at it."
         },
         "logical_id": {
           "description": "The logical id, Terraform address, `Outputs/<name>`, `Globals/<section>`,\n`Parameters/<name>`, or `*` for the whole input.",
@@ -1495,28 +1801,6 @@
         }
       ]
     },
-    "Warning": {
-      "description": "A run-level condition. `code` is stable and `message` is prose for people;\n`items` names what the condition is about (types, values, rule ids, Regions).",
-      "properties": {
-        "code": {
-          "$ref": "#/$defs/WarningCode"
-        },
-        "items": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "message": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "message"
-      ],
-      "type": "object"
-    },
     "WarningCode": {
       "oneOf": [
         {
@@ -1558,6 +1842,11 @@
           "const": "account-checks-skipped",
           "description": "Live mode could not run some account checks.",
           "type": "string"
+        },
+        {
+          "const": "accepted-not-found",
+          "description": "The `--accept` file names finding ids this scan does not have, such as gaps\nthat were fixed.",
+          "type": "string"
         }
       ]
     }
@@ -1573,17 +1862,7 @@
           "type": "null"
         }
       ],
-      "description": "Live mode's checks of the target account."
-    },
-    "available": {
-      "additionalProperties": {
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "description": "With `--all`: the available resources, logical ids by resource type.",
-      "type": "object"
+      "description": "Live mode's checks of the target account, for all inputs together."
     },
     "caveats": {
       "description": "Features that work with a documented difference, and guide restrictions the\npublic data contradicts (`conflict`).",
@@ -1606,15 +1885,23 @@
       },
       "type": "array"
     },
+    "inputs": {
+      "description": "What was found under the scanned paths, in path order; other entries refer to\nan input by its index here.",
+      "items": {
+        "$ref": "#/$defs/InputOut"
+      },
+      "type": "array"
+    },
     "out_of_scope": {
       "description": "Terraform resources of providers other than aws and awscc.",
       "items": {
-        "$ref": "#/$defs/OutOfScope"
+        "$ref": "#/$defs/OutOfScopeOut"
       },
       "type": "array"
     },
     "outcome": {
-      "$ref": "#/$defs/Outcome"
+      "$ref": "#/$defs/Outcome",
+      "description": "What `--fail-on` reads: across every input, without the changes `--accept`\naccepts."
     },
     "required_changes": {
       "description": "The actions, grouped: one entry per decision, with the resources it applies to.",
@@ -1627,20 +1914,29 @@
       "$ref": "#/$defs/Run"
     },
     "schema_version": {
-      "const": 2,
+      "const": 3,
       "format": "uint32",
       "minimum": 0,
       "type": "integer"
     },
     "sources": {
-      "$ref": "#/$defs/Sources"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Sources"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Null when no input was scanned, so nothing was fetched."
     },
     "summary": {
-      "$ref": "#/$defs/Summary"
+      "$ref": "#/$defs/Summary",
+      "description": "Across every input."
     },
     "warnings": {
       "items": {
-        "$ref": "#/$defs/Warning"
+        "$ref": "#/$defs/InputWarning"
       },
       "type": "array"
     }
@@ -1648,9 +1944,9 @@
   "required": [
     "schema_version",
     "run",
-    "sources",
     "summary",
-    "outcome"
+    "outcome",
+    "inputs"
   ],
   "title": "Scan",
   "type": "object"

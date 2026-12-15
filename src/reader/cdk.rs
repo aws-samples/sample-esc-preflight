@@ -119,6 +119,9 @@ impl Walk {
         let doc: Value = serde_json::from_str(&text)
             .map_err(|e| ScanError::Input(format!("{}: {e}", path.display())))?;
         let parsed = super::from_value(&doc, env.clone())?;
+        self.t
+            .sources
+            .insert(id.to_string(), path.display().to_string());
         self.t.macros.extend(parsed.macros);
         self.t.macros.sort();
         self.t.macros.dedup();

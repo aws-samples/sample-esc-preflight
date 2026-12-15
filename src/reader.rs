@@ -15,7 +15,9 @@ use saphyr::{LoadableYamlNode, Scalar, Yaml};
 use serde_json::{Map, Number, Value};
 
 use crate::error::{Result, ScanError};
-use crate::model::{DeployEnv, GLOBALS_TYPE, OUTPUT_TYPE, Origin, Resource, Template};
+use crate::model::{
+    DeployEnv, GLOBALS_TYPE, OUTPUT_TYPE, Origin, Resource, SourceFormat, Template,
+};
 
 /// Reads a file, a directory, or stdin (`-`). A directory is a cloud assembly, a CDK
 /// project with `cdk.out`, or a directory with exactly one template or Terraform plan.
@@ -33,7 +35,25 @@ pub fn read(path: &str, target_region: &str) -> Result<Template> {
     let err = |e: &dyn std::fmt::Display| ScanError::Input(format!("{path}: {e}"));
     let file = std::fs::File::open(p).map_err(|e| err(&e))?;
     let text = bounded(file, MAX_INPUT_BYTES).map_err(|e| err(&e))?;
-    parse_with_env(&text, cdk::env_of(p))
+    let mut t = parse_with_env(&text, cdk::env_of(p))?;
+    if t.format != SourceFormat::TerraformPlan {
+        t.sources.insert(String::new(), path.to_string());
+    }
+    Ok(t)
+}
+
+/// The text of a template or plan file, read as an input that findings name as `path`.
+pub(crate) fn parse_file(path: &Path, text: &str) -> Result<Template> {
+    let mut t = parse_with_env(text, cdk::env_of(path))?;
+    if t.format != SourceFormat::TerraformPlan {
+        t.sources.insert(String::new(), path.display().to_string());
+    }
+    Ok(t)
+}
+
+/// A CDK cloud assembly directory.
+pub(crate) fn read_assembly(dir: &Path) -> Result<Template> {
+    cdk::read_assembly(dir)
 }
 
 pub fn read_stdin() -> Result<String> {
@@ -107,7 +127,11 @@ fn read_dir(dir: &Path, target_region: &str) -> Result<Template> {
         }
     }
     match found.len() {
-        1 => Ok(found.pop().expect("one").1),
+        1 => {
+            let (f, mut t) = found.pop().expect("one");
+            t.sources.insert(String::new(), f.display().to_string());
+            Ok(t)
+        }
         0 if entries
             .iter()
             .any(|f| f.extension().is_some_and(|x| x == "tf")) =>

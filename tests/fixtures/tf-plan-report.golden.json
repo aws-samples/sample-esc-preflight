@@ -1,16 +1,9 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "run": {
     "tool_version": "test",
     "mode": "public",
-    "input_kind": "terraform-plan",
-    "target_region": "eusc-de-east-1",
-    "input_environments": [
-      {
-        "region": "eusc-de-east-1",
-        "literal_places": 0
-      }
-    ]
+    "target_region": "eusc-de-east-1"
   },
   "sources": {
     "fetched_at": "1970-01-01T00:00:00Z",
@@ -55,8 +48,55 @@
     "hazard": true,
     "disputed": false
   },
+  "inputs": [
+    {
+      "path": "template.yaml",
+      "kind": "terraform-plan",
+      "status": "scanned",
+      "verdict": "blocked",
+      "fixes": 2,
+      "proposals": 2,
+      "flags": 1,
+      "environments": [
+        {
+          "region": "eusc-de-east-1",
+          "literal_places": 0
+        }
+      ],
+      "available": {
+        "aws_cloudwatch_log_group": [
+          "aws_cloudwatch_log_group.this"
+        ],
+        "aws_cloudwatch_metric_alarm": [
+          "aws_cloudwatch_metric_alarm.this"
+        ],
+        "aws_codebuild_project": [
+          "aws_codebuild_project.this"
+        ],
+        "aws_cognito_identity_pool": [
+          "aws_cognito_identity_pool.this"
+        ],
+        "aws_dynamodb_table": [
+          "aws_dynamodb_table.this"
+        ],
+        "aws_lb": [
+          "aws_lb.this"
+        ],
+        "aws_s3_bucket": [
+          "aws_s3_bucket.this"
+        ],
+        "aws_security_group": [
+          "module.net.aws_security_group.this"
+        ],
+        "aws_vpc": [
+          "module.net.aws_vpc.this"
+        ]
+      }
+    }
+  ],
   "findings": [
     {
+      "input": 0,
       "logical_id": "aws_db_instance.this",
       "resource_type": "aws_db_instance",
       "service": "rds",
@@ -78,6 +118,7 @@
       ]
     },
     {
+      "input": 0,
       "logical_id": "aws_iam_policy.bedrock",
       "resource_type": "aws_iam_policy",
       "service": "iam",
@@ -92,6 +133,7 @@
       ]
     },
     {
+      "input": 0,
       "logical_id": "aws_instance.this",
       "resource_type": "aws_instance",
       "service": "ec2",
@@ -108,6 +150,7 @@
       ]
     },
     {
+      "input": 0,
       "logical_id": "module.net.aws_subnet.private[0]",
       "resource_type": "aws_subnet",
       "service": "ec2",
@@ -122,6 +165,7 @@
       ]
     },
     {
+      "input": 0,
       "logical_id": "module.net.aws_subnet.private[1]",
       "resource_type": "aws_subnet",
       "service": "ec2",
@@ -136,6 +180,7 @@
       ]
     },
     {
+      "input": 0,
       "logical_id": "module.net.aws_subnet.private[2]",
       "resource_type": "aws_subnet",
       "service": "ec2",
@@ -150,35 +195,6 @@
       ]
     }
   ],
-  "available": {
-    "aws_cloudwatch_log_group": [
-      "aws_cloudwatch_log_group.this"
-    ],
-    "aws_cloudwatch_metric_alarm": [
-      "aws_cloudwatch_metric_alarm.this"
-    ],
-    "aws_codebuild_project": [
-      "aws_codebuild_project.this"
-    ],
-    "aws_cognito_identity_pool": [
-      "aws_cognito_identity_pool.this"
-    ],
-    "aws_dynamodb_table": [
-      "aws_dynamodb_table.this"
-    ],
-    "aws_lb": [
-      "aws_lb.this"
-    ],
-    "aws_s3_bucket": [
-      "aws_s3_bucket.this"
-    ],
-    "aws_security_group": [
-      "module.net.aws_security_group.this"
-    ],
-    "aws_vpc": [
-      "module.net.aws_vpc.this"
-    ]
-  },
   "documented_differences": [
     {
       "page": "cognito",
@@ -277,6 +293,8 @@
       ],
       "targets": [
         {
+          "input": 0,
+          "id": "PF-20a345fd",
           "logical_id": "aws_db_instance.this",
           "resource_type": "aws_db_instance",
           "reason": "RDS engine version `postgres 16.4` at engine_version is not offered in eusc-de-east-1",
@@ -302,6 +320,8 @@
       "change": "Build the ARN from the partition instead of the literal.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-e2b43963",
           "logical_id": "aws_codebuild_project.this",
           "places": [
             {
@@ -327,6 +347,8 @@
       "precondition": "The value is the account the stack deploys to, not another account such as a central logging or an AWS-owned account.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-a97c6555",
           "logical_id": "aws_codebuild_project.this",
           "places": [
             {
@@ -352,6 +374,8 @@
       "change": "Build the ARN from the partition instead of the literal.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-ee4fd5cf",
           "logical_id": "aws_iam_policy.bedrock",
           "places": [
             {
@@ -376,6 +400,8 @@
       "change": "The literal names a resource in one Region and account. Pass it as a parameter or look it up in the target: for an AMI, an SSM public parameter (`{{resolve:ssm:/aws/service/...}}` in CloudFormation, `data \"aws_ssm_parameter\"` in Terraform). For a CDK lookup, synthesize again for the target.",
       "targets": [
         {
+          "input": 0,
+          "id": "PF-73edc9f0",
           "logical_id": "aws_instance.this",
           "places": [
             {
@@ -389,6 +415,7 @@
   ],
   "out_of_scope": [
     {
+      "input": 0,
       "address": "random_id.suffix",
       "resource_type": "random_id",
       "provider": "registry.terraform.io/hashicorp/random"
@@ -396,6 +423,7 @@
   ],
   "warnings": [
     {
+      "input": 0,
       "code": "stale-rules",
       "message": "These rules match the input, but the ESC User Guide no longer contains the sentence they quote, so they were skipped: rds-default-backup-window, rds-default-maintenance-window. Check the guide: the restriction may have been lifted or reworded.",
       "items": [

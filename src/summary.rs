@@ -11,8 +11,8 @@ use crate::tui::{Frame, Run, Style, elapsed, fit, pad};
 
 mod moves;
 pub use moves::{compare_summary, plan_summary};
-mod rewrite;
-pub use rewrite::rewrite_summary;
+mod inputs;
+pub use inputs::{accept_line, fix_line, inputs_summary};
 
 /// Required changes shown before the rest is left to the JSON report.
 pub(crate) const MAX_CHANGE_LINES: usize = 8;
@@ -59,7 +59,7 @@ pub fn text_summary(r: &Report, st: Style, run: &Run) -> String {
     f.boxed(vec![
         format!(
             "{}  {}",
-            pen.bold(&clean(&p.input)),
+            pen.bold(&clean(if p.input == "-" { "stdin" } else { &p.input })),
             pen.dim(&what.join(dot))
         ),
         format!(
@@ -487,7 +487,7 @@ fn notes(f: &mut Frame, r: &Report) -> bool {
         region.push_str(&format!(" --to {target}"));
     }
     let rescan = match p.input.as_str() {
-        "" | "." | "stdin" => format!("esc-preflight scan{region} --profile <name>"),
+        "" | "." | "-" | "stdin" => format!("esc-preflight scan{region} --profile <name>"),
         i => format!("esc-preflight scan {}{region} --profile <name>", clean(i)),
     };
     let live_hint =
@@ -545,8 +545,8 @@ fn notes(f: &mut Frame, r: &Report) -> bool {
                         .map(|s| clean(s.reason.trim_end_matches('.')))
                 }),
             )),
-            // Shown with the caveats under "To verify".
-            WarningCode::GuideConflict => {}
+            // Shown with the caveats under "To verify"; the scan says what it accepted.
+            WarningCode::GuideConflict | WarningCode::AcceptedNotFound => {}
             WarningCode::PublicDataRegionUnlisted => other.push((
                 format!("No public availability data covers {target}; live mode decided alone."),
                 None,

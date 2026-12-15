@@ -9693,6 +9693,135 @@
       ]
     },
     {
+      "id": "apigateway-edge-default",
+      "kind": "deviation",
+      "scope": {
+        "partitions": [
+          "aws-eusc"
+        ]
+      },
+      "source": {
+        "guide": {
+          "page": "apigateway",
+          "text": "Edge-optimized API endpoints and edge-optimized custom domain names are not available"
+        }
+      },
+      "types": [
+        "AWS::ApiGateway::RestApi",
+        "aws_api_gateway_rest_api"
+      ],
+      "when": [
+        {
+          "all": [
+            {
+              "path": "EndpointConfiguration.Types",
+              "absent": true
+            },
+            {
+              "path": "Parameters.endpointConfigurationTypes",
+              "absent": true
+            },
+            {
+              "path": "Body"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "path": "EndpointConfiguration.Types",
+              "absent": true
+            },
+            {
+              "path": "Parameters.endpointConfigurationTypes",
+              "absent": true
+            },
+            {
+              "path": "BodyS3Location"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "path": "endpoint_configuration.types",
+              "absent": true
+            },
+            {
+              "path": "name"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "apigateway-edge-default-name",
+      "kind": "deviation",
+      "scope": {
+        "partitions": [
+          "aws-eusc"
+        ]
+      },
+      "source": {
+        "guide": {
+          "page": "apigateway",
+          "text": "Edge-optimized API endpoints and edge-optimized custom domain names are not available"
+        }
+      },
+      "types": [
+        "AWS::ApiGateway::RestApi"
+      ],
+      "when": [
+        {
+          "all": [
+            {
+              "path": "EndpointConfiguration.Types",
+              "absent": true
+            },
+            {
+              "path": "Parameters.endpointConfigurationTypes",
+              "absent": true
+            },
+            {
+              "path": "Name"
+            }
+          ]
+        }
+      ],
+      "severity": "caveat"
+    },
+    {
+      "id": "apigateway-edge-endpoint",
+      "kind": "deviation",
+      "scope": {
+        "partitions": [
+          "aws-eusc"
+        ]
+      },
+      "source": {
+        "guide": {
+          "page": "apigateway",
+          "text": "Edge-optimized API endpoints and edge-optimized custom domain names are not available"
+        }
+      },
+      "types": [
+        "AWS::ApiGateway::RestApi",
+        "AWS::ApiGateway::DomainName",
+        "aws_api_gateway_rest_api",
+        "aws_api_gateway_domain_name"
+      ],
+      "when": [
+        {
+          "path": "EndpointConfiguration.Types",
+          "equals": "EDGE"
+        },
+        {
+          "path": "endpoint_configuration.types",
+          "equals": "EDGE"
+        }
+      ]
+    },
+    {
       "id": "cn-apigateway-http-cloud-map",
       "kind": "deviation",
       "scope": {
@@ -14543,26 +14672,6 @@
         }
       ],
       "severity": "caveat"
-    },
-    {
-      "id": "cn-ssm-quick-setup",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-cn"
-        ]
-      },
-      "source": {
-        "guide": {
-          "page": "systems-manager",
-          "text": "The Quick Setup capability is not available",
-          "partition": "aws-cn"
-        }
-      },
-      "types": [
-        "AWS::SSMQuickSetup::ConfigurationManager",
-        "aws_ssmquicksetup_configuration_manager"
-      ]
     },
     {
       "id": "cn-ssm-schedule-offset",
