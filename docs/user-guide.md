@@ -1,28 +1,67 @@
 # esc-preflight User Guide
 
-This guide explains how to scan many inputs at once, act on the report, apply the safe changes with `--fix`, accept the gaps you decided on, run from saved data, and prepare a move with `plan` and `compare`. The [README](../README.md) covers installation and the basic commands.
+esc-preflight reads your infrastructure as code (IaC), checks it against what the target Region offers, by default the AWS European Sovereign Cloud (ESC), and tells you what breaks there, why, and what to change. This guide walks through the tasks: scan a repository, read the report, fix templates, accept the gaps you decided on, gate continuous integration (CI), check your target account, plan a move, compare Regions and troubleshoot. The [CLI reference](reference.md) lists every option.
 
-## Scanning Many Inputs
+![How esc-preflight works](how-it-works.png)
 
-`scan` takes any number of paths and searches directories for CloudFormation and AWS SAM templates, CDK `cdk.out` directories and `terraform show -json` output. It skips hidden folders such as `.git` and `.terraform`, and `node_modules`, `build`, `dist`, `target`, `vendor` and `__pycache__`; a template inside a found `cdk.out` is not a second input:
+## Scan a Repository
+
+Run `scan` in your project, or name the files and directories to check:
 
 ```bash
+esc-preflight scan
 esc-preflight scan infra/ services/ --out report.json
 ```
 
-The public data is fetched once for all inputs, and each input is checked on its own. The report lists every input under `inputs`, with its status and verdict:
+`scan` finds AWS CloudFormation and AWS Serverless Application Model (AWS SAM) templates, AWS Cloud Development Kit (AWS CDK) `cdk.out` directories and `terraform show -json` output. It downloads the public availability data once, then checks each input separately. The [CLI reference](reference.md#scan) lists the directories it skips and the limits of the search.
 
-| Status | Meaning |
+esc-preflight does not read CDK or Terraform source. It reads the CloudFormation templates that `cdk synth` writes and the JSON of a Terraform plan. Produce them for the target Region first:
+
+| Source | Produce the input |
 |---|---|
-| `scanned` | Checked; `verdict` is `ready`, `ready_after_changes` or `blocked` |
-| `needs_input` | A CDK app or Terraform configuration without a synthesized or planned input; `command` produces it, run in `path`. The scan never runs it. The Terraform command writes the plan to a temporary directory outside the project, because a plan holds sensitive values unencrypted, and prints the file to add to the scan paths. With `--fail-on`, an input that needs producing exits 1 |
-| `error` | The input could not be read; `error` says why. The other inputs are still scanned, and the run exits 1 at the end. A search that stops at its bounds (5,000 inputs or 200,000 directory entries) adds an `error` entry too |
+| CDK app | `AWS_REGION=eusc-de-east-1 npx cdk synth`, then scan `cdk.out` |
+| Terraform | In the configuration's directory: `d=$(mktemp -d) && terraform init && terraform plan -out "$d/tfplan" && terraform show -json "$d/tfplan" > "$d/<name>.json" && echo "$d/<name>.json"`, with the provider set to the target Region, then scan the printed file. `terraform show -json "$d/tfplan" \| esc-preflight scan -` works too |
 
-Findings and required changes name their input by its index in `inputs`. Each target of a required change has an `id`, `PF-` and 8 hex digits, which stays the same across runs while the target Region, the input path under the scanned path, the resource, the cause and the property paths stay, also when you scan from another directory or another checkout. With several scanned paths, the input path starts with the scanned directory under the directory they are all in. With one input, the summary has the detailed layout; with several, it has one line per input that needs something.
+A plan holds sensitive values unencrypted, so keep it outside the project and delete it afterwards. The command the scan prints fills in `<name>` with the configuration's path under the scanned directory, `-` for `/` and `root` for the directory itself, so the finding ids of each configuration stay the same in every run. For a CDK app or Terraform configuration that has no input yet, the scan prints the command that produces it and runs nothing.
 
-## Reading the Scan Report
+For a target other than ESC, add `--to <region>`. For a template that does not say which Region it was written for, add `--from <region>` with the Region it runs in today: hardcoded values of that Region are then fixed to use the Region the stack deploys in.
 
-Every finding that needs action becomes a required change. Its tier says who decides:
+## Read the Report
+
+The summary on stderr is for people. The JSON report, written to `--out <file>` or to stdout when stdout is redirected, is for scripts and agents. A scan of a template with an AWS AppSync API and an AWS Lambda function looks like this:
+
+```text
+| x Not ready for eusc-de-east-1   2 blockers - 1 fix ready - 1 to review                          |
+...
++- Required changes                                                     2 flag - 1 propose - 1 fix |
+|   x flag     AWS AppSync not expanding -> remove or replace AWS AppSync                          |
+|              `- Api  AWS::AppSync::GraphQLApi                                                    |
+|                known mitigation: Run the GraphQL API on AWS Lambda behind Amazon API Gateway     |
+|   x flag     lambda xray               -> remove or replace the feature                          |
+|              `- Fn  AWS::Lambda::Function                                                        |
+|   * propose  hardcoded `111122223333`  -> `${AWS::AccountId}`                                    |
+|              `- Fn                                                                               |
+|   * fix      hardcoded `arn:aws:`      -> `arn:${AWS::Partition}:`                               |
+|              `- Fn                                                                               |
+```
+
+The report holds one verdict per resource in `findings`, and what to change in `required_changes`. Each required change has a tier, and its `targets` are the resources it applies to:
+
+```json
+{
+  "tier": "fix",
+  "cause": { "type": "hazard", "ids": ["arn-partition"] },
+  "impact": "breaks",
+  "change": "Build the ARN from the partition instead of the literal.",
+  "targets": [{
+    "input": 0, "id": "PF-c5afbe20", "logical_id": "Fn",
+    "places": [{ "path": "Properties.Role", "find": "arn:aws:", "replace": "arn:${AWS::Partition}:", "line": 13 }],
+    "location": { "file": "template.yaml", "line": 8 }
+  }]
+}
+```
+
+The tier says who decides:
 
 | Tier | Meaning | Example |
 |---|---|---|
@@ -30,55 +69,26 @@ Every finding that needs action becomes a required change. Its tier says who dec
 | `propose` | Apply after review; the change states its precondition and consequence | the deployment account instead of a literal account ID |
 | `flag` | Your decision | an unavailable service, a documented deviation, a dependency |
 
-Each change names the resources and properties it applies to, the replacement in the language of your input, and the source that decided it, such as the user guide of the target's partition or live mode. For an unavailable service, the report can name a known mitigation, such as another AWS service, with the AWS page that describes it.
+Each change names the resources and properties it applies to, the file and line, the replacement in the language of your input, and the source of its rule: the target partition's user guide, the public data or live mode. For an unavailable service, the report can name a known mitigation with the AWS page that describes it. Each target has a finding id, `PF-` and 8 hex digits, which stays the same across runs that find the input at the same path under the same scanned path.
 
-Hardcoded values either break in the target, because they name another Region, partition or account, or only tie the input to one Region. Pass `--from <region>` for a template that does not state its Region: literals of that Region then become fixes.
-
-Some findings only need attention:
+Some findings only need attention and block nothing:
 
 - **Disputed**: the type exists in the target, but the service is only planned there. Test before relying on it.
 - **Caveat**: the feature works with a documented difference. Read the quoted sentence.
 - **Guide conflict**: the partition's user guide and the availability data disagree. Ask your AWS team to confirm.
 
-None of these blocks deployment. In CI, `--fail-on` takes one category: `blocker` fails the build on what cannot deploy, `hazard` on hardcoded values and dependencies, and `disputed` on disputed findings, guide conflicts and resources the scan cannot assess. The JSON report follows the schemas in [`schema/`](../schema); for automation, read its codes and counts, not its text.
+## Fix Templates
 
-## Live Mode
-
-Public sources are not always current, and they can disagree. Live mode reads your account in the target Region with read-only calls and overrides them:
+`--fix` applies the `fix` changes to CloudFormation and AWS SAM templates in place and reports on the edited files. `--diff` shows the same edits as a diff and writes nothing. Commit first, so you can undo the edits with git and review them as a diff.
 
 ```bash
-esc-preflight scan --profile <profile>
+esc-preflight scan --from eu-central-1 --diff
+esc-preflight scan --from eu-central-1 --fix
 ```
 
-Live mode also checks Availability Zones, Bedrock models, RDS instance classes and resource properties, and it runs account checks: whether the Region is enabled, whether the input fits the account's quotas, whether service control policies deny the Region or a service, and whether the public SSM parameters the input resolves exist.
+A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`. A value that is only the Region becomes `Ref: AWS::Region`, and the Region in `Fn::GetAZs` becomes an empty string, which means the Region of the stack. Comments, key order and layout stay as they are. Without version control, `--fix-to <dir>` writes the templates with the edits into a new or empty directory and leaves the originals unchanged.
 
-The role needs [`iam/esc-preflight-readonly.json`](../iam/esc-preflight-readonly.json) plus read access to the services in your input. Service control policies can only be read from the management account or a delegated administrator; a check the role cannot read is skipped with a warning.
-
-## Fixing Templates
-
-`--fix` applies the `fix` changes to CloudFormation and AWS SAM templates in place, then reports on the edited files; `--diff` prints the same edits as a unified diff to stdout and writes nothing. Commit or stash first: git is the undo, and the diff or the pull request is the review.
-
-```bash
-esc-preflight scan infra/ --from eu-central-1 --diff
-esc-preflight scan infra/ --from eu-central-1 --fix
-```
-
-What it does:
-
-- It applies only the `fix` tier. A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`; a value that is only the Region becomes `Ref: AWS::Region`, and the Region in `Fn::GetAZs` becomes an empty string, which means the Region of the stack. Comments, key order, indentation and layout outside the edited values stay.
-- With `--from <region>`, a Region literal of that Region is a `fix`, so `--fix` replaces it without another option.
-- `propose` and `flag` changes stay. The report's `required_changes` lists them for the agent skill, which asks before each proposal.
-- CDK and Terraform inputs are generated, so their fixes go into the source; the agent skill does that. `--fix` leaves them alone.
-- With `--diff`, the JSON report goes to `--out` only; the diff applies with `git apply`.
-- Without version control, use `--fix-to <dir>`: it writes every CloudFormation and AWS SAM template, edited or as it is, under a new or empty directory by its path under the scanned path, leaves the originals unchanged, and reports on the copies. A later scan of a directory that contains `<dir>` finds the copies too.
-
-```bash
-esc-preflight scan template.yaml --from eu-central-1 --fix-to esc/
-```
-
-A template that cannot be read or written is listed in its input's `not_fixed` and makes the run exit 1; the other templates are still fixed. Standard input is never edited.
-
-What it does not edit, with the reason in the input's `not_fixed` list:
+`--fix` does not edit CDK or Terraform source, and it does not apply `propose` and `flag` changes. You apply those, or the [agent skill](#use-the-agent-skill) does. Edits the CLI cannot make are listed in the input's `not_fixed`, with the reason:
 
 | Not edited | Why |
 |---|---|
@@ -86,81 +96,119 @@ What it does not edit, with the reason in the input's `not_fixed` list:
 | A block scalar or a value over several lines | A splice would change the layout around it |
 | A value that is not at its path in the file | It is generated or merged, for example by `Fn::ForEach` |
 | A value in a short-form function that takes it as it is, such as `!Length`, or text around the Region in `Fn::GetAZs` | `Fn::Sub` cannot stand there |
-| An edit that would leave the template unreadable | The other edits are still made |
 | A template with a macro `Transform` other than AWS SAM and `AWS::LanguageExtensions` | The macro changes the template after the edit |
-| A path that is a link | Fix the file it points to |
+| A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, a `Fn::Join` or `Fn::Split` delimiter, or an AWS SAM `CodeUri` (`owner_decides`) | These take a name or a literal string, so no edit works; a person decides |
+| A path that is a symbolic link | Fix the file it points to |
+| An edit that would leave the template unreadable | The other edits are still made |
+| Standard input | Scan the file instead |
 
-A value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, or in the delimiter of `Fn::Join` or `Fn::Split` is marked `owner_decides`: these take a name, an attribute or a literal string, so no edit in the template works, and a person decides. The scan ignores the `Description` of a resource and of the AWS SAM `Globals`, which is free text.
+## Accept Gaps
 
-The edits add no resource type, property or service, so the scan of the edited files reads the data fetched for the originals.
-
-## Accepting Gaps
-
-Some gaps stay on purpose, such as a service you replace later. `--accept <file>` reads finding ids from a text file. A plain list of ids is read whole. A Markdown file, such as the gap register `PREFLIGHT-GAPS.md` of the agent skill, counts only the ids in sections whose heading starts with "Accepted", so open decisions elsewhere in it are not accepted. A `#` line makes a file Markdown, so keep comments out of a plain list:
-
-```bash
-esc-preflight scan --accept PREFLIGHT-GAPS.md --fail-on blocker
-```
-
-Accepted targets stay in the report with `accepted: true` and no longer count for `outcome`, the input's `verdict` and `--fail-on`. A finding id covers one target Region, so an accepted gap for one Region is not accepted for another. Disputed findings have no id, so `--fail-on disputed` still sees them. Ids in the file that the scan no longer has, such as fixed gaps, are listed in an `accepted-not-found` warning.
-
-## Saved Data
-
-Every run fetches the current public data by default. `--data-out <file>` saves every public response the run fetched, with its URL and time; `--data <file>` runs again from that file, without network access and with the same data:
+Some gaps stay on purpose, such as a service you replace later. Record them in `PREFLIGHT-GAPS.md`, the gap register the agent skill writes, and move the entries you accept under a heading that starts with "Accepted". `--accept` reads the finding ids from there:
 
 ```bash
-esc-preflight scan infra/ services/ --data-out esc-data.json
-esc-preflight scan infra/ services/ --data esc-data.json --fail-on blocker
+esc-preflight scan . --accept PREFLIGHT-GAPS.md --fail-on blocker
 ```
 
-A snapshot answers the scan that wrote it again: the same inputs, target and options. The report names the snapshot in `sources.data_snapshot`, and `sources.fetched_at` is when it was written. Scan a whole wave of inputs in one run to give them one snapshot. A run that needs data the snapshot does not hold, or another target, stops with an error. Live mode still reads the account. `plan` and `compare` take both options too.
+Accepted findings stay in the report, marked `accepted`, and no longer count for the verdict or `--fail-on`. Ids under other headings, such as open decisions, are not accepted. A plain text file with one id per line works too, as long as no line starts with `# `. Disputed findings have no id, so they cannot be accepted. Ids the scan no longer finds, such as fixed gaps, are listed in a warning so you can remove them.
 
-## SARIF
+## Gate CI and Code Scanning
 
-`--format sarif` writes the report as SARIF 2.1.0 for code-scanning tools such as GitHub and GitLab code scanning:
+`--fail-on` exits 2 when a finding of the kinds you name exists that is not accepted:
+
+- `blocker`: the target does not offer a resource type, service, value or property the code uses, or its user guide documents a deviation.
+- `hazard`: a hardcoded value, including those that break in the target, such as `arn:aws:` in ESC, and environment literals and dependencies.
+- `disputed`: findings to verify.
+
+`--fail-on blocker,hazard` fails while a blocker, a hardcoded value, an environment literal or a dependency is neither fixed nor accepted.
+
+In CI, stdout is usually captured, so name the path and write the report to a file:
 
 ```bash
-esc-preflight scan --format sarif --out esc-preflight.sarif
+esc-preflight scan . --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard -q --out esc-report.json
+esc-preflight scan . --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard --format sarif --out esc-preflight.sarif
 ```
 
-There is one rule per cause type and one result per target of a required change, at its file and line where the input has them. Blocking causes are errors, other `fix` and `propose` changes warnings, other flags notes. The finding id is the fingerprint, and accepted findings are suppressed. Inputs that need input or could not be read are results of their own.
+The second command writes Static Analysis Results Interchange Format (SARIF), which GitHub and GitLab code scanning show at each finding's file and line. Produce the CDK and Terraform inputs in the job before the scan, with the commands in [Scan a Repository](#scan-a-repository), and pass the produced files: with `--fail-on`, an input that still needs producing fails the run with exit 1.
 
-The CLI never calls a model. The agent skill is the only place a model runs.
+## Run Offline or Repeat a Run
 
-## Plan
+To get the same results in every run, or to run without network access, save the public data once with `--data-out <file>` and pass it to later runs with `--data <file>`. A saved file answers the same inputs, target and options again, and stops with an error for a request it does not hold.
 
-`plan` runs the scan, then says how each resource reaches the target. It follows a move done with IaC:
+## Check Your Target Account
 
-1. Deploy the stacks in the target. Data stores that restore from a copy, such as a DynamoDB table imported from an S3 export within a partition, deploy from it.
-2. Fill the data stores the stacks created, such as a bucket through S3 Replication.
-3. Switch traffic: drain the source queues, and re-encrypt data under the new KMS keys.
-4. Retire the source.
+Public sources are not always current, and they can disagree. With a read-only profile for an account in the target, live mode reads the target itself, and its answers replace the public data:
+
+```bash
+esc-preflight scan --profile <profile>
+```
+
+It also checks Availability Zones, Amazon Bedrock models, Amazon RDS instance classes and resource properties, and the account: whether the Region is enabled, whether the input fits the quotas, whether service control policies (SCPs) deny the Region or a service, and whether the public AWS Systems Manager parameters the input resolves exist. The [CLI reference](reference.md#live-mode-permissions) lists the permissions.
+
+## Plan a Move
+
+`plan` runs the scan, then says how each resource reaches the target with IaC: deploy the stacks, fill the data stores they created, switch traffic, retire the source.
 
 ```bash
 esc-preflight plan template.yaml --from eu-central-1 --out plan.json
 ```
 
-The summary lists the data to fill, what to handle at the switch, what a scan blocker stops, and what needs a decision, then the steps in order. A resource with no known way is not impossible to move; no documented mechanism covers it yet. Each mechanism rests on a quoted sentence of the AWS documentation, linked in the JSON.
+The summary lists the data to fill, what to handle at the switch, what a scan blocker stops and what needs a decision. Each mechanism rests on a quoted sentence of the AWS documentation. A resource marked "no known way" may still be movable; no documented mechanism covers it yet. For a move into AWS GovCloud (US), the plan also names the services whose data can leave the GovCloud Regions. `plan` takes one input and changes nothing.
 
-For a move into AWS GovCloud (US), the plan also names the services whose GovCloud guide page lists data that can leave the GovCloud Regions, so export-controlled data stays out of those fields.
-
-`plan` changes nothing and takes one input and the scan options except `--fail-on`, `--all`, `--fix`, `--diff`, `--fix-to`, `--accept` and `--format`.
-
-## Compare
+## Compare Regions
 
 `compare` lists what one Region offers and another does not, with the roadmap state in the target. It needs no IaC, so use it to choose a Region or to check a service before you write code:
 
 ```bash
-esc-preflight compare --from eu-central-1 --to eusc-de-east-1
+esc-preflight compare --from eu-central-1
 ```
 
-It covers products and features, CloudFormation resource types, config values such as instance types and engine versions, and resource properties. Products and types that are not expanding to the target, or not available there, are marked red: neither is on its roadmap, so they need an alternative.
+It covers products, CloudFormation resource types, config values such as instance types and engine versions, and resource properties. ESC publishes no CloudFormation schemas, so for ESC, properties are compared only with `--profile <profile> --properties`, which reads them from your account and takes several minutes.
 
-ESC publishes no CloudFormation schemas, so for ESC, properties are compared only with `--properties` and an account, such as `--profile <profile> --properties`. This reads the schemas from your account and takes several minutes.
+## Use the Agent Skill
+
+The [agent skill](../skills/esc-preflight/SKILL.md) lets a coding agent take your IaC to the target: it scans, applies the fixes in your source, also in CDK and Terraform, asks before each proposal, records the decisions left to you in `PREFLIGHT-GAPS.md` and scans again. It never deploys or commits. Copy `skills/esc-preflight/` into your project or home directory, under `.claude/skills/`, `.kiro/skills/` or `.agents/skills/`, depending on your agent.
+
+The skill can also use the [AWS Knowledge Model Context Protocol (MCP) server](https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server) to research flags, for example where a substitute service is available. It needs no AWS account:
+
+```json
+{ "mcpServers": { "aws-knowledge-mcp-server": { "url": "https://knowledge-mcp.global.api.aws", "type": "http" } } }
+```
+
+The server's answers go into the gap register; the scanner's report alone decides what the agent edits.
+
+## Troubleshoot
+
+| Symptom | Cause and what to do |
+|---|---|
+| Exit 3, "data source failure" | A host is blocked or slow. Allow the hosts in [Network Access](reference.md#network-access), set `HTTPS_PROXY` if you use a proxy, or raise `--timeout` |
+| Exit 4 | Live mode could not authenticate: the profile does not exist, or its credentials expired. Check with `aws sts get-caller-identity --profile <profile>` |
+| An input has `status` `needs_input` | A CDK app or Terraform configuration has no input yet. Run the `command` the report gives, then scan the produced input |
+| Exit 1 with `--data` | The saved data does not hold a request this run makes. Save it again with `--data-out` for these inputs and options |
+| A warning that live checks were skipped | The role cannot read something, such as service control policies outside the management account. The warning names each skipped check |
+
+## Limits
+
+- Only what the input declares is checked, not settings made outside it.
+- The `Description` of a resource and of the AWS SAM `Globals` is free text and is not checked.
+- Custom resources backed by your own code, and nested stacks in a single template, are not assessed. Scanning `cdk.out` or the processed template covers more.
+- Terraform `aws_*` resources are checked per service, not per type, and their properties are not checked. The `awscc` provider and live mode give type-level answers.
+- AWS SAM resources are checked as their base type; resources AWS SAM generates from event sources are not.
+- In live mode, a service whose host name does not resolve is "not offered" only in ESC; elsewhere the result is `unverified`.
+- Live quota checks cover VPCs, internet gateways, Elastic IPs and Lambda reserved concurrency.
+- `plan` covers the most frequent resource types; others need a decision.
+- AWS China publishes no product, roadmap or config value data, so those checks need live mode there.
+
+These limits are also good places to contribute; see the [developer guide](developer-guide.md).
 
 ## See Also
 
-- [AWS European Sovereign Cloud User Guide](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China User Guide](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US) User Guide](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html): the documented service differences
-- [AWS Capabilities by Region](https://builder.aws.com/build/capabilities): the public availability data
-- [Development](DEVELOPMENT.md): rules, data and tests
-- [Mass migrations with AWS Transform](aws-transform.md): the transformation definitions for continuous modernization
+- [CLI reference](reference.md): every command, option and exit code
+- [Analyze and remediate repositories with AWS Transform](aws-transform.md): the transformation definitions
+- [Developer guide](developer-guide.md): build, test and add rules
+- AWS resources that cover what esc-preflight does not:
+  - [Capability Insights for AWS](https://docs.aws.amazon.com/solutions/capability-insights-for-aws/): a Regional availability dashboard you deploy in your own account
+  - [Service Quotas Replicator for AWS](https://github.com/aws-samples/sample-service-quotas-replicator-for-aws): compares service quotas between accounts and Regions
+  - [CloudFormation IaC generator](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/generate-IaC.html): generates templates for resources not in IaC yet, which esc-preflight can then scan
+  - [Considerations for migrating workloads between AWS Regions](https://aws.amazon.com/blogs/mt/considerations-for-migrating-workloads-between-aws-regions/): what to plan beyond the IaC
+- The documented service differences: the [ESC](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US)](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html) user guides

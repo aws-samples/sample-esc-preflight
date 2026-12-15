@@ -606,7 +606,7 @@ fn warnings(
     {
         // Only a CDK cloud assembly states an environment for CloudFormation input.
         let cmd = (prov.source_format == SourceFormat::Cloudformation)
-            .then(|| format!("AWS_REGION={target} cdk synth"));
+            .then(|| format!("AWS_REGION={target} npx cdk synth"));
         let how = cmd
             .as_ref()
             .map(|c| format!(" {CDK_HINT} {c}"))
@@ -1243,7 +1243,7 @@ pub(crate) mod tests {
     #[test]
     fn region_warning_carries_the_synth_command() {
         let (r, _) = fixture_reports().pop().unwrap();
-        let cmd = "AWS_REGION=eusc-de-east-1 cdk synth";
+        let cmd = "AWS_REGION=eusc-de-east-1 npx cdk synth";
         assert!(
             r.warnings
                 .iter()

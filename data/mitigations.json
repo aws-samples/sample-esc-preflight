@@ -97,6 +97,20 @@
         "quote": "Amazon EKS managed node groups automate the provisioning and lifecycle management of nodes (Amazon EC2 instances) for Amazon EKS Kubernetes clusters."
       },
       "validation": "documented"
+    },
+    {
+      "id": "codepipeline-s3-source",
+      "types": ["AWS::CodeStarConnections::*", "aws_codestarconnections_*", "awscc_codestarconnections_*", "AWS::CodeConnections::*", "aws_codeconnections_*", "awscc_codeconnections_*"],
+      "rules": ["codepipeline-source-actions"],
+      "partitions": [],
+      "kind": "substitute",
+      "summary": "Use an Amazon S3 source action: a step in your current CI uploads the source as one ZIP file to a versioned bucket, which starts the pipeline",
+      "tradeoffs": "The Git repository, its history and pull requests stay where they are, outside the target, and that CI needs write access to the bucket. The pipeline sees object versions, not commits or branches, so commit IDs and authors do not reach later stages. A pipeline created with infrastructure as code needs its own Amazon EventBridge rule on the bucket to start on upload; the console creates one.",
+      "source": {
+        "url": "https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-S3.html",
+        "quote": "Before you connect the pipeline, create an Amazon S3 source bucket, enable versioning, and upload your source files as a single ZIP file."
+      },
+      "validation": "field-proven"
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "_comment": "One rule set for every command. A rule needs an AWS-documented deviation or a deterministic target state. Kinds: deviation, dependency, literal, exemption, quota, mechanism; see docs/DEVELOPMENT.md. `source.guide` quotes a difference on the ESC User Guide, checked against the live guide on every run for ESC targets; `source.doc` quotes a sentence on another AWS page, checked by the ignored network test. Availability itself never comes from rules.",
+  "_comment": "One rule set for every command. A rule needs an AWS-documented deviation or a deterministic target state. Kinds: deviation, dependency, literal, exemption, quota, mechanism; see docs/developer-guide.md. `source.guide` quotes a difference on the user guide of its partition (ESC, AWS China or AWS GovCloud (US)), checked against the live guide on every run for a target in that partition; `source.doc` quotes a sentence on another AWS page, checked by the ignored network test. Availability itself never comes from rules.",
   "rules": [
     {
       "id": "lambda-function-urls",

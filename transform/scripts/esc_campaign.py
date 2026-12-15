@@ -6,19 +6,23 @@ definitions in this folder.
   esc_campaign.py fix     <repo>    apply the `fix` changes to CloudFormation and SAM templates
   esc_campaign.py check   <repo>    exit 1 while a change is neither applied nor in PREFLIGHT-GAPS.md
 
+Findings accepted in PREFLIGHT-GAPS.md (ids under a heading that starts with
+"Accepted") are left out, as `esc-preflight scan --accept` leaves them out of a gate.
+
 esc-preflight finds the inputs. This script only produces the inputs it reports as
 `needs_input` (CDK apps are synthesized, Terraform configurations planned) and maps
 the report to findings. Options come from the environment or from a JSON file named
 by ESC_CAMPAIGN_CONFIG, keyed by repository directory name, with keys: target, from,
-profile (read-only, in the target), fromProfile (for a Terraform plan in the source
+profile (read-only, in the target; also AWS_PROFILE for the Terraform plan), fromProfile (for a Terraform plan in the source
 Region when the plan for the target fails), prepare (shell command run in the
 repository copy before inputs are produced), cdkContext (object; a value starting
-with `./` is a path in the copy), terraformVars (object). `analyze` and `check` work
-on a copy, so the repository itself is not changed.
+with `./` is a path in the copy), terraformVars (object; `region` is set to the planned Region where the root
+module declares a `region` variable). `analyze` and `check` work on a copy, so the repository itself is not changed.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -88,14 +92,18 @@ def produce(where: Path, kind: str, c: dict, copy: Path) -> tuple:
         env.setdefault("CDK_DEFAULT_ACCOUNT", "111111111111")
         rc, log = run(cmd, where, env)
         return (out / "cdk.out", None) if rc == 0 else (None, "cdk synth failed: " + last_line(log))
-    rc, log = run(["terraform", "init", "-input=false", "-backend=false"], where)
+    rc, log = run(["terraform", "init", "-input=false", "-backend=false", "-no-color"], where)
     if rc:
         return None, "terraform init failed: " + last_line(log)
     err = ""
     # Plan for the target, else for the source Region, which the scan then reports.
     for region in [target] + ([c["from"]] if c.get("from") else []):
-        cmd = ["terraform", "plan", "-input=false", "-lock=false", "-refresh=false", "-out", str(out / "tfplan")]
-        for k, v in dict(c.get("terraformVars", {}), region=region).items():
+        cmd = ["terraform", "plan", "-input=false", "-lock=false", "-refresh=false", "-no-color",
+               "-out", str(out / "tfplan")]
+        tf_vars = dict(c.get("terraformVars", {}))
+        if declares_region(where):
+            tf_vars["region"] = region
+        for k, v in tf_vars.items():
             cmd += ["-var", f"{k}={v}"]
         penv = dict(env, AWS_REGION=region)
         profile = c.get("profile") if region == target else c.get("fromProfile")
@@ -109,6 +117,21 @@ def produce(where: Path, kind: str, c: dict, copy: Path) -> tuple:
                 return out / "plan.json", None
         err = last_line(log)
     return None, "terraform plan failed: " + err
+
+
+def declares_region(where: Path) -> bool:
+    """Whether the Terraform root module in `where` declares a `region` variable."""
+    pattern = re.compile(r'^\s*variable\s+"?region"?\s*\{', re.M)
+    if any(pattern.search(f.read_text(errors="replace")) for f in where.glob("*.tf")):
+        return True
+    for f in where.glob("*.tf.json"):
+        try:
+            v = json.loads(f.read_text()).get("variable", {})
+        except (ValueError, AttributeError):
+            continue
+        if "region" in (v if isinstance(v, dict) else {k for d in v for k in d}):
+            return True
+    return False
 
 
 def report(repo: Path, *extra) -> tuple:
@@ -135,7 +158,14 @@ def report(repo: Path, *extra) -> tuple:
                 failed.append((i["path"], err))
             else:
                 origin[os.path.normpath(os.path.relpath(got, copy))] = os.path.normpath(i["path"])
-        d = scan(["."], c, tmp / "report.json", copy, *extra)
+        accept = ["--accept", GAPS] if (copy / GAPS).is_file() else []
+        data = tmp / "data.json"
+        d = scan(["."], c, tmp / "report.json", copy, *accept, "--data-out", str(data), *extra)
+        # The values only their owner can decide, which `--diff` lists without writing.
+        dry = scan(["."], c, tmp / "diff.json", copy, "--diff", "--data", str(data))
+        d["owner_decides"] = [[n, nf.get("logical_id"), nf.get("path")]
+                              for n, i in enumerate(dry.get("inputs", []))
+                              for nf in i.get("not_fixed", []) if nf.get("owner_decides")]
         return d, origin, failed
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -160,9 +190,13 @@ def where(d: dict, t: dict, origin: dict) -> tuple:
 
 
 def findings(d: dict, origin: dict, failed: list) -> list:
+    """The open findings: inputs that could not be produced or read, and every target of
+    a required change that is not accepted, with the scanner's full text."""
     out = [{"file": p, "line": None, "severity": "high", "category": "input",
             "title": "input could not be produced", "description": e,
-            "recommendation": "Produce the input by hand and scan it."} for p, e in failed]
+            "recommendation": "Produce the input by hand and scan it, or list the path under "
+                              "\"Not checked\" in " + GAPS + "."} for p, e in failed]
+    owner = {tuple(o) for o in d.get("owner_decides", [])}
     for i in d.get("inputs", []):
         if i["status"] == "error":
             out.append({"file": i["path"], "line": None, "severity": "high", "category": "input",
@@ -170,43 +204,84 @@ def findings(d: dict, origin: dict, failed: list) -> list:
                         "recommendation": "Fix the file so it parses, or exclude it."})
     for g in d.get("required_changes", []):
         for t in g.get("targets", []):
+            if t.get("accepted"):
+                continue
             places = t.get("places", [])
-            replace = next((p["replace"] for p in places if p.get("replace")), None)
             what = t.get("resource_type") or t.get("cdk_path") or t["logical_id"]
             desc = [t["logical_id"] + (f" ({t['cdk_path']})" if t.get("cdk_path") else "")]
             desc += [p["path"] + (f": `{p['find']}`" if p.get("find") else "") for p in places]
             if t.get("reason"):
                 desc.append(t["reason"])
+            decides = any((t.get("input"), t["logical_id"], p["path"]) in owner for p in places)
+            replace = [{"path": p["path"], "find": p.get("find"), "replace": p["replace"]}
+                       for p in places if p.get("replace")]
+            if decides:
+                rec = "Do not edit: the owner decides this value. Record it in " + GAPS + "."
+            elif replace and len(replace) == len(places):
+                rec = "; ".join(f"{r['path']}: replace with `{r['replace']}`" for r in replace)
+            else:
+                rec = g["change"]
             file, line = where(d, t, origin)
-            out.append({
+            f = {
                 "id": t.get("id"),
                 "file": file,
                 "line": line,
                 "severity": SEVERITY.get(g["tier"], "low"),
                 "category": g["cause"]["type"],
                 "tier": g["tier"],
-                "title": g["change"].split(". ")[0][:120] + f" ({what})",
+                "title": f"{g['change'].split('. ')[0].rstrip('.')} ({what})",
+                "change": g["change"],
                 "description": "; ".join(desc),
-                "recommendation": f"Replace with `{replace}`." if replace else g["change"],
-            })
+                "recommendation": rec,
+                "replacements": replace,
+                "owner_decides": decides,
+            }
+            for k in ("precondition", "consequence", "doc", "candidates"):
+                if g.get(k):
+                    f[k] = g[k]
+            if g.get("mitigations"):
+                f["mitigations"] = [m.get("summary") for m in g["mitigations"]]
+            out.append(f)
     return out
 
 
+def not_checked(gaps: str) -> set:
+    """The paths the gap register's "Not checked" section lists, one per list item, as
+    the item's text before its first colon."""
+    m = re.search(r"^(#+)\s+Not checked.*$", gaps, re.M | re.I)
+    if not m:
+        return set()
+    rest = gaps[m.end():]
+    end = re.search(rf"^#{{1,{len(m.group(1))}}}\s", rest, re.M)
+    paths = set()
+    for line in (rest[:end.start()] if end else rest).splitlines():
+        item = re.match(r"\s*[-*]\s+(.+)", line)
+        if item:
+            paths.add(os.path.normpath(item.group(1).split(":")[0].strip().strip("`")))
+    return paths
+
+
 def check(repo: Path) -> int:
-    """Fails while a change is neither applied nor recorded by its id in PREFLIGHT-GAPS.md."""
+    """Fails while a change is neither applied, accepted nor recorded by its id in
+    PREFLIGHT-GAPS.md, or an input that could not be produced is not listed under
+    "Not checked" there."""
     gaps = (repo / GAPS).read_text() if (repo / GAPS).exists() else ""
     d, origin, failed = report(repo)
-    left = [f"{p}: {e}" for p, e in failed]
+    unchecked = not_checked(gaps)
+    left = [f"{p}: {e}" for p, e in failed if os.path.normpath(p) not in unchecked]
     for f in findings(d, origin, []):
         if not f.get("id") or f["id"] not in gaps:
             left.append(f"{f['file']}: {f.get('tier', f['category'])} {f.get('id') or ''} {f['title']}")
-    for l in left:
-        print(l)
+    for line in left:
+        print(line)
     print("ESC readiness check: " + ("passed" if not left else f"{len(left)} open"))
     return 1 if left else 0
 
 
 def main() -> int:
+    if len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return 0
     if len(sys.argv) != 3 or sys.argv[1] not in ("analyze", "fix", "check"):
         print(__doc__, file=sys.stderr)
         return 2

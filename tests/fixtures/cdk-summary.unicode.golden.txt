@@ -24,7 +24,7 @@
 │                                                                                                  │
 ├─ Notes                                                                                           │
 │   ! The input was produced for eu-central-1, not eusc-de-east-1.                                 │
-│     └ For a CDK app without a hardcoded env: AWS_REGION=eusc-de-east-1 cdk synth                 │
+│     └ For a CDK app without a hardcoded env: AWS_REGION=eusc-de-east-1 npx cdk synth             │
 │                                                                                                  │
 │ JSON report not written  add --out report.json, or pipe stdout (| jq, > file)                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

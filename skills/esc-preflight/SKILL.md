@@ -2,9 +2,9 @@
 name: esc-preflight
 description: Prepare CDK, CloudFormation or Terraform code for another AWS Region or partition, such as the AWS European Sovereign Cloud (ESC), AWS GovCloud (US) or another Region of the global partition. Runs the esc-preflight scanner, applies the changes it marks as safe, asks before the ones it proposes, and records the rest for the owner. Use when the user wants to check, migrate, port or make infrastructure code ready for a target Region or partition, or remove hardcoded Regions, zones, partitions or account IDs.
 license: MIT-0
-compatibility: Needs the esc-preflight CLI 0.4.0 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.0) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
+compatibility: Needs the esc-preflight CLI 0.4.1 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.1) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # esc-preflight
@@ -23,25 +23,25 @@ The `esc-preflight` CLI decides what changes; you apply its decisions in the sou
 
 ## 1. Target and input
 
-Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.4.0, give the user the install command from `compatibility` above and stop.
+Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.4.1, give the user the install command from `compatibility` above and stop.
 
-Scan the project root first; the CLI finds every template, `cdk.out` and plan JSON in it, and lists each CDK app or Terraform configuration without one as an input with `status` `needs_input` and the `command` that produces it. Produce those inputs for the target as below, then scan again with the produced inputs added as paths, and ignore a `needs_input` entry whose input you passed. Synth and plan run the project's code: run them only for code the user trusts, otherwise ask the user to produce the input. Create a temporary directory outside the repository (`mktemp -d`, called `<tmp>` below) for `tfplan`, `plan.json` and the reports, and delete it on every exit, each stop included; never write them into the project.
+Scan the project root first; the CLI finds every template, `cdk.out` and plan JSON in it, and lists each CDK app or Terraform configuration without one as an input with `status` `needs_input` and the `command` that produces it. Produce those inputs for the target as below, then scan again with the produced inputs added as paths, and ignore a `needs_input` entry whose input you passed. Synth and plan run the project's code: run them only for code the user trusts, otherwise ask the user to produce the input. Create a temporary directory outside the repository (`mktemp -d`, called `<tmp>` below) for plan files and the reports, and delete it on every exit, each stop included; never write them into the project.
 
 | Source | Produce | Input |
 |---|---|---|
 | CDK | `AWS_REGION=<target> npx cdk synth` | `cdk.out` |
 | CloudFormation | nothing | the template |
-| Terraform | `terraform plan -out <tmp>/tfplan && terraform show -json <tmp>/tfplan > <tmp>/plan.json`, with the target Region and credentials if the user has them; otherwise the existing Region, and say so in the report | `<tmp>/plan.json` |
+| Terraform | In the configuration's directory: `terraform init && terraform plan -out <tmp>/<name>.tfplan && terraform show -json <tmp>/<name>.tfplan > <tmp>/<name>.json`, with the provider set to the target Region and credentials if the user has them; otherwise the existing Region, and say so in the report. `<name>` is the configuration's path under the project root with `-` for `/`, or `root` for the root, as in the command the CLI prints, so the finding ids stay the same in every run | `<tmp>/<name>.json` |
 
 ```
-esc-preflight scan <project> [<tmp>/plan.json] --to <target> -q --out <tmp>/preflight-report.json
+esc-preflight scan <project> [<tmp>/<name>.json ...] --to <target> -q --out <tmp>/preflight-report.json
 ```
 
 The report covers every input: `inputs` lists them, and every finding and target names its input by `input`, the index in `inputs`. An input with `status` `error` could not be read (`error` says why) and makes the run exit 1; show it to the user and work the others.
 
 Ask once whether the user has an AWS profile for an account in the target; with one, add `--profile <name>` (live mode, the final word on types, instance types, versions, properties and zones, and it checks the account's quotas, SCPs and public SSM parameters). Never ask for credentials. Ask whether the input moves to another account; if the user gives its ID, add `--account <id>`.
 
-Exit 1: invalid input or Region, or an input with `status` `error`. If the message names live mode, the Region needs `--profile`. Exit 3 (data source failed) or 4 (live authentication failed): stop and report. Stop if `schema_version` is not 3. The JSON leaves out keys whose value is null or an empty list; read a missing list as empty.
+Exit 1: invalid arguments, input or Region, nothing scanned, an input with `status` `error` or one the CLI could not fix, a missing `--accept` file, or, with `--fail-on`, an input that still has `status` `needs_input`. If the message names live mode, the Region needs `--profile`. Exit 2 (a `--fail-on` finding) wins over 1. Exit 3 (data source failed) or 4 (live authentication failed): stop and report. Stop if `schema_version` is not 3. The JSON leaves out keys whose value is null or an empty list; read a missing list as empty.
 
 ## 2. Read the report
 
@@ -60,7 +60,7 @@ Handle `warnings` by `code` before editing:
 
 A warning with `input` is about that input only.
 
-Then work `required_changes`, the `environment` entries first. Each entry is one decision; its `targets` are the resources it applies to, each with its `input`, its finding `id`, and a `location` (file and line, or for Terraform the module and its `source`) where the input has one; each target's `places` say where: the property `path`, the literal to `find`, and the `replace` expression for this input. A place without `replace` is for the owner, or for the user's pick among `candidates`; `within` is the whole value the literal sits in, to find it in source.
+Then work `required_changes`, the `environment` entries first. Each entry is one decision; its `targets` are the resources it applies to, each with its `input`, its finding `id`, and a `location` (`file` and `line`, or for Terraform the `module` and its `module_source`) where the input has one; each target's `places` say where: the property `path`, the literal to `find`, and the `replace` expression for this input. A place without `replace` is for the owner, or for the user's pick among `candidates`; `within` is the whole value the literal sits in, to find it in source.
 
 - `cause.type` `environment` (target `logical_id` `*`): values written by synth or plan for the input's own environment (`inputs[].environments`). Once the user agrees, set the CDK stack `env` or Terraform provider to the target, or make the stack environment-agnostic, then scan again.
 - `cause.type` `hazard`: hardcoded literals. `impact` `breaks` means the value names another Region, partition, account or resource; `portability` means it is right for the target but hardcoded. Treat both by tier. A `resource-id` (an `ami-`, `subnet-` or similar ID) is always a flag: the owner looks the resource up in the target or passes it as a parameter.
@@ -98,11 +98,11 @@ Write every flag, declined proposal, Verify item and blocker you found that the 
 
 ## 6. Verify and report
 
-Produce the input again and scan with the same flags. Retry a `fix` that remains once; if it still remains, show the entry and the code you changed, and stop. `outcome.blocker` stays true while owner decisions remain, so it is not a success test; `outcome.hazard` false means no hardcoded literal is left.
+Produce the input again and scan with the same flags. Retry a `fix` that remains once; if it still remains, show the entry and the code you changed, and stop. `outcome.blocker` and `outcome.hazard` stay true while the owner's decisions on them remain, so neither is a success test; `outcome.hazard` false means no hardcoded literal is left.
 
 Report: target, mode (`run.mode`), `summary` and `outcome` before and after, files changed, fixes and proposals by `impact`, proposals declined, and the register path. Delete `<tmp>`; if the user wants the report, copy it first to where they say. Keep the register. An empty `required_changes` list does not prove the input deploys; the register remains the owner's work.
 
-For CI, suggest `esc-preflight scan . --to <target> --accept PREFLIGHT-GAPS.md --fail-on blocker -q`, with `--format sarif --out esc-preflight.sarif` for a code-scanning upload; `--fail-on hazard` also fails on `portability` literals and dependencies. Change no pipeline unless asked.
+For CI, suggest producing the inputs as in step 1, with the same file names, then `esc-preflight scan . [<tmp>/<name>.json ...] --to <target> --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard -q --out <tmp>/preflight-report.json`, or `--format sarif --out esc-preflight.sarif` for a code-scanning upload. Leave out `--accept` while there is no register. `blocker` fails on what the target does not offer; `hazard` fails on hardcoded literals, including those that break in the target, environment literals and dependencies. With `--fail-on`, an input that is not produced fails the run with exit 1. Change no pipeline unless asked.
 
 If the user plans to move a running workload, offer `esc-preflight plan <input> --from <source> --to <target> --out <tmp>/preflight-plan.json`, with the Region the workload runs in today as `--from`: what redeploys with the IaC, which data stores to fill before or after deploying and how, what to handle while traffic switches, what is blocked, and what needs a decision. It changes nothing; summarize it in the report and edit nothing because of it.
 

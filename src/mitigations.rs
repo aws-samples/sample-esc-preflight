@@ -134,6 +134,25 @@ mod tests {
             ["cloudfront-from-the-global-partition"]
         );
         assert!(find(Some("AWS::S3::Bucket"), &[], "aws").is_empty());
+        // The S3 source replaces the CodeConnections source action and connection, not
+        // CodeCommit, which ESC offers.
+        assert_eq!(
+            ids(find(
+                None,
+                &["codepipeline-source-actions".into()],
+                "aws-eusc"
+            )),
+            ["codepipeline-s3-source"]
+        );
+        assert_eq!(
+            ids(find(
+                Some("AWS::CodeStarConnections::Connection"),
+                &[],
+                "aws-eusc"
+            )),
+            ["codepipeline-s3-source"]
+        );
+        assert!(find(Some("AWS::CodeCommit::Repository"), &[], "aws-eusc").is_empty());
     }
 
     #[test]

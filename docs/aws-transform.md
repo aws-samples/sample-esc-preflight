@@ -1,20 +1,31 @@
-# Mass Migrations with AWS Transform
+# Analyze and Remediate Repositories with AWS Transform
 
-esc-preflight ships two [AWS Transform custom](https://docs.aws.amazon.com/transform/latest/userguide/custom.html) transformation definitions in [`transform/`](../transform), so a migration of many repositories runs through [AWS Transform continuous modernization](https://docs.aws.amazon.com/transform/latest/userguide/ct-working-with.html): esc-preflight decides every finding and fix, and the AWS Transform agent only relays findings and handles what needs judgement.
+A move to a new Region or partition usually spans the landing zone and every workload on it, each in its own repository. esc-preflight ships two [AWS Transform custom](https://docs.aws.amazon.com/transform/latest/userguide/custom.html) transformation definitions in [`transform/`](../transform), so [AWS Transform continuous modernization](https://docs.aws.amazon.com/transform/latest/userguide/ct-working-with.html) can analyze and remediate your repositories in waves, one group of repositories at a time. esc-preflight decides every finding and fix; the AWS Transform agent relays the findings and applies the changes in AWS Cloud Development Kit (AWS CDK) and Terraform source.
 
 | Definition | What it does |
 |---|---|
-| `esc-readiness-analysis` | Scans every input of a repository and reports each required change as a finding, with its file, line, severity and finding id. Changes no file |
-| `esc-readiness-remediation` | Applies the `fix` changes (`esc-preflight scan --fix` for templates, the agent for CDK and Terraform source), applies proposals that carry a replacement in CDK and Terraform source, and records every decision left to the owner by its finding id in `PREFLIGHT-GAPS.md` |
+| `esc-readiness-analysis` | Scans every input of a repository and reports each open finding with its file, line, severity and finding id. Changes no file |
+| `esc-readiness-remediation` | Applies the `fix` changes (`esc-preflight scan --fix` for templates, the agent for CDK and Terraform source), applies the `propose` changes that carry a replacement and need no decision, and records every decision left to the owner by its finding id in `PREFLIGHT-GAPS.md` |
+
+## How It Works
+
+1. **Analyze.** For each repository, the analysis works on a copy. It scans once to find the CDK apps and Terraform configurations that need producing, synthesizes and plans them for the target, and scans again with them. Findings accepted in `PREFLIGHT-GAPS.md` are left out.
+2. **Remediate.** Each repository gets the fixes, the applied proposals and a `PREFLIGHT-GAPS.md` with the open decisions, as a pull request, or as a branch for a local source.
+3. **Decide.** A flag, such as an unavailable service, needs a person. On the pull request, the owner changes the code, or accepts the gap by moving its entry under the `## Accepted` heading of `PREFLIGHT-GAPS.md`.
+4. **Gate.** The continuous integration (CI) job of every later pull request produces the CDK and Terraform inputs where the analysis does, `cdk.out` in the app's directory and `plan.json` next to the configuration, so the paths and with them the finding ids match those of the analysis. The job's checkout is temporary, and the plan, which holds sensitive values, is never committed. The job then runs `esc-preflight scan . --to <target> --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard`. It fails with exit 2 while a blocker or a hardcoded value is neither fixed nor accepted, and with exit 1 while an input is not produced. See [Gate CI and Code Scanning](user-guide.md#gate-ci-and-code-scanning).
+
+Run the next wave once the foundations it depends on, such as the landing zone, are ready.
 
 ## Prerequisites
 
-- The [AWS Transform CLI](https://docs.aws.amazon.com/transform/latest/userguide/custom-get-started.html) (`atx`) with access to AWS Transform in a Region of the global partition, and a continuous modernization source with your repositories.
-- On the machine that runs the transformations: esc-preflight, Python 3, and the tools that produce your inputs (Node.js and the AWS CDK for CDK apps, Terraform for Terraform configurations). The definitions synthesize and plan in a copy of the repository, never in the repository itself.
+- The [AWS Transform CLI](https://docs.aws.amazon.com/transform/latest/userguide/ct-developer-tools.html) (`atx`), which needs Node.js 22 or later, with access to AWS Transform in a Region of the global partition, and a continuous modernization source with your repositories.
+- On the machine that runs the transformations: esc-preflight, Python 3, Git, and the tools that produce your inputs (the AWS CDK and its Node.js dependencies for CDK apps, Terraform for Terraform configurations).
+
+`atx ct analysis run` and `atx ct remediation create --local` run on your own machine. A remote run, with `atx ct remote analysis` or on AWS Transform-managed infrastructure, needs esc-preflight and these tools in the image that runs it; otherwise every repository reports the finding "esc-preflight is not installed".
 
 ## Publish the Definitions
 
-`transform/stage.sh` builds each definition with the shared script and, for remediation, the [agent skill](../skills/esc-preflight/SKILL.md) as its reference:
+`transform/stage.sh` builds each definition with its shared script and, for remediation, the [agent skill](../skills/esc-preflight/SKILL.md) as its reference:
 
 ```bash
 sh transform/stage.sh
@@ -24,46 +35,46 @@ atx custom def publish -n esc-readiness-remediation --sd transform/build/esc-rea
   --description "Applies esc-preflight fixes and records owner decisions in PREFLIGHT-GAPS.md"
 ```
 
-## Run a Campaign
+## Run a Wave
 
-1. **Analyze** a wave of repositories:
+Analyze the repositories of a wave, each named `<source>::<repo>`, the continuous modernization source and the repository:
 
-   ```bash
-   atx ct analysis run --type custom --transformation-name esc-readiness-analysis --repo <source>::<repo>,<source>::<repo> --wait
-   ```
+```bash
+atx ct analysis run --type custom --transformation-name esc-readiness-analysis \
+  --repo <source>::<repo>,<source>::<repo> --wait
+```
 
-   Each finding names its esc-preflight finding id, so a gap keeps the same id across runs.
+Then remediate them:
 
-2. **Decide.** Flags such as an unavailable service need a person. The owner applies the decision in the repository, or accepts the gap by moving its entry to the `## Accepted` section of `PREFLIGHT-GAPS.md`.
+```bash
+atx ct remediation create --transformation-name esc-readiness-remediation \
+  --repo <source>::<repo>,<source>::<repo> --local
+```
 
-3. **Remediate** the wave; each repository gets a pull request for review:
-
-   ```bash
-   atx ct remediation create --transformation-name esc-readiness-remediation --repo <source>::<repo>,<source>::<repo> --local
-   ```
-
-4. **Gate** each pull request in CI with `esc-preflight scan . --to <target> --accept PREFLIGHT-GAPS.md --fail-on blocker`.
+After the owners decide on the pull requests, analyze again to confirm what is left.
 
 ## Configuration
 
-The script reads its options from the environment of the machine that runs it and from a JSON file that `ESC_CAMPAIGN_CONFIG` names, keyed by repository directory name; the file's entry for a repository overrides the environment:
+The transformations read their options from the environment of the machine that runs them, and from a JSON file that `ESC_CAMPAIGN_CONFIG` names, with one entry per repository, named by its directory. The file's entry for a repository overrides the environment.
 
 | Key | Environment | Meaning |
 |---|---|---|
 | `target` | `ESC_TARGET` | The Region to move to; default `eusc-de-east-1` |
-| `from` | `ESC_FROM` | The Region the workloads run in today |
-| `profile` | `ESC_PROFILE` | A read-only profile in the target, for live mode |
-| `fromProfile` | | A profile for a Terraform plan in the source Region when a plan for the target fails |
+| `from` | `ESC_FROM` | The Region the workloads run in today; a Terraform plan falls back to it when the plan for the target fails |
+| `profile` | `ESC_PROFILE` | A read-only profile in the target, for live mode and as `AWS_PROFILE` for the Terraform plan |
+| `fromProfile` | | A profile for the Terraform plan in the `from` Region |
 | `prepare` | | A shell command run in the repository copy before inputs are produced |
-| `cdkContext`, `terraformVars` | | Context values for `cdk synth` and variables for `terraform plan` |
+| `cdkContext` | | Context values for `cdk synth`; a value that starts with `./` becomes that path in the copy |
+| `terraformVars` | | Variables for `terraform plan`; `region` is set to the planned Region where the root module declares it |
 
 ## Limits
 
-- Remediation was validated with `--local` runs. Runs on AWS-managed compute need esc-preflight installed there.
-- `--fix` edits CloudFormation and AWS SAM templates; the agent edits CDK and Terraform source by the agent skill's rules.
-- A Terraform configuration that needs credentials or variables to plan is reported as an input that could not be produced.
+- Remediation is validated with `--local` runs.
+- A Terraform configuration that needs credentials or variables it does not get to plan is reported as an input that could not be produced. Remediation lists it under "Not checked" in `PREFLIGHT-GAPS.md`.
+- Findings that need a person stay open until the owner changes the code or accepts the gap.
 
 ## See Also
 
-- [User guide](user-guide.md): many inputs, finding ids, `--fix`, `--accept`, saved data and SARIF
+- [User guide](user-guide.md): finding ids, `--fix`, `--accept` and the CI gate
+- [CLI reference](reference.md): every option
 - [Agent skill](../skills/esc-preflight/SKILL.md): the rules the remediation follows
