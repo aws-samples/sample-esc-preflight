@@ -605,9 +605,9 @@ mod tests {
         assert_eq!(
             short_id(
                 "X",
-                Some("S/DataspaceConnector/Connector-example/EdcDdb/Table/Resource")
+                Some("S/Service/Worker-a/Store/Table/Resource")
             ),
-            "Connector-example/EdcDdb/Table"
+            "Worker-a/Store/Table"
         );
         assert_eq!(short_id("Fn", None), "Fn");
         assert_eq!(short_id("Globals/Function", None), "Globals/Function");
