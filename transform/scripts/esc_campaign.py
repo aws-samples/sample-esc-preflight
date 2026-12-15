@@ -295,6 +295,9 @@ def main() -> int:
             d = scan(["."], c, Path(tmp) / "fix.json", repo, "--fix")
         n = sum(i.get("fixed", 0) for i in d.get("inputs", []))
         print(f"{n} values fixed in {sum(1 for i in d['inputs'] if i.get('fixed'))} templates")
+        run = d.get("run", {})
+        print(f"esc-preflight {run.get('tool_version', '?')} · mode {run.get('mode', '?')} · "
+              f"target {run.get('target_region', c['target'])}")
         return 0
     return check(repo)
 
