@@ -126,9 +126,9 @@ pub fn text_summary(r: &Report, st: Style, run: &Run) -> String {
         f.blank();
     }
     let hint =
-        (s.fixes + s.proposals > 0).then_some("apply the fixes with the esc-preflight agent skill");
+        (s.fixes + s.proposals > 0).then_some("apply the fixes with the Preflight CLI agent skill");
     f.fitted("", &crate::tui::json_line(&pen, run, hint));
-    f.render(&format!("esc-preflight {}", clean(&p.tool_version)))
+    f.render(&format!("preflight-cli {}", clean(&p.tool_version)))
 }
 
 pub(crate) fn input_kind_label(k: InputKind) -> &'static str {
@@ -487,8 +487,8 @@ fn notes(f: &mut Frame, r: &Report) -> bool {
         region.push_str(&format!(" --to {target}"));
     }
     let rescan = match p.input.as_str() {
-        "" | "." | "-" | "stdin" => format!("esc-preflight scan{region} --profile <name>"),
-        i => format!("esc-preflight scan {}{region} --profile <name>", clean(i)),
+        "" | "." | "-" | "stdin" => format!("preflight-cli scan{region} --profile <name>"),
+        i => format!("preflight-cli scan {}{region} --profile <name>", clean(i)),
     };
     let live_hint =
         || (p.live.is_none()).then(|| format!("live mode checks them: {}", pen.acc(&rescan)));
@@ -509,7 +509,7 @@ fn notes(f: &mut Frame, r: &Report) -> bool {
             )),
             WarningCode::PropertiesUnchecked if p.schema_denied => unchecked.push((
                 "Resource properties: the role may not call cloudformation:DescribeType.".into(),
-                Some("add it from iam/esc-preflight-readonly.json".into()),
+                Some("add it from iam/preflight-cli-readonly.json".into()),
             )),
             WarningCode::PropertiesUnchecked => unchecked.push((
                 format!("Resource properties: {target} publishes no CloudFormation schema bundle."),

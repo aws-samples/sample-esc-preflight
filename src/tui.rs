@@ -559,8 +559,8 @@ mod tests {
     #[test]
     fn a_note_prints_no_escape_from_the_server() {
         assert_eq!(
-            note_text("esc-preflight: HTTP 500 \u{1b}]0;x\u{7}\u{202e}; retrying"),
-            "esc-preflight: HTTP 500 ?]0;x??; retrying"
+            note_text("preflight-cli: HTTP 500 \u{1b}]0;x\u{7}\u{202e}; retrying"),
+            "preflight-cli: HTTP 500 ?]0;x??; retrying"
         );
     }
 
@@ -579,7 +579,7 @@ mod tests {
         f.section("Availability", "1 of 2 available");
         f.line("x".repeat(200));
         f.para("! ", &"word ".repeat(60));
-        let text = f.render("esc-preflight test");
+        let text = f.render("preflight-cli test");
         for l in text.lines() {
             assert_eq!(width(l), MAX_WIDTH, "{l}");
         }
@@ -603,10 +603,7 @@ mod tests {
             "ConfigRepo"
         );
         assert_eq!(
-            short_id(
-                "X",
-                Some("S/Service/Worker-a/Store/Table/Resource")
-            ),
+            short_id("X", Some("S/Service/Worker-a/Store/Table/Resource")),
             "Worker-a/Store/Table"
         );
         assert_eq!(short_id("Fn", None), "Fn");

@@ -76,7 +76,7 @@ pub fn fetch(client: &Client, facts: &PartitionFacts, needs: Option<&Needs>) -> 
             let known = known.and_then(|k| {
                 k.map_err(|e| {
                     crate::tui::note(&format!(
-                        "esc-preflight: {e}; resource types {region} does not register are reported as unknown"
+                        "preflight-cli: {e}; resource types {region} does not register are reported as unknown"
                     ));
                 })
                 .ok()

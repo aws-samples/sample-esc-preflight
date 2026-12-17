@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`esc-preflight` is a Rust CLI that checks CloudFormation and AWS SAM templates, CDK cloud assemblies and Terraform plans for the AWS European Sovereign Cloud or any other target Region (`scan`), fixes templates (`scan --fix`), plans the move (`plan`) and compares two Regions (`compare`).
+`preflight-cli` is a Rust CLI that checks CloudFormation and AWS SAM templates, CDK cloud assemblies and Terraform plans for the AWS European Sovereign Cloud or any other target Region (`scan`), fixes templates (`scan --fix`), plans the move (`plan`) and compares two Regions (`compare`).
 
 Docs: `README.md` (highlights and getting started; keep it short), `docs/user-guide.md` (tasks), `docs/reference.md` (every command and option), `docs/aws-transform.md` (AWS Transform transformation definitions) and `docs/developer-guide.md` (code map, design rules, data, rules, tests, releases). Read the developer guide before changing code, and follow its design rules.
 

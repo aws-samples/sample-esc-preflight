@@ -1291,11 +1291,11 @@ mod tests {
     }
 
     /// Against a real ESC account outside an organization. Run with
-    /// `ESC_PREFLIGHT_PROFILE=<profile> cargo test -- --ignored live_esc`.
+    /// `PREFLIGHT_CLI_PROFILE=<profile> cargo test -- --ignored live_esc`.
     #[test]
     #[ignore = "network and credentials"]
     fn live_esc_account() {
-        let profile = std::env::var("ESC_PREFLIGHT_PROFILE").unwrap();
+        let profile = std::env::var("PREFLIGHT_CLI_PROFILE").unwrap();
         let caller = crate::provider::aws_call::Caller::new(
             "eusc-de-east-1",
             "amazonaws.eu",
@@ -1309,7 +1309,7 @@ mod tests {
             "F":{"Type":"AWS::Lambda::Function","Properties":{"ReservedConcurrentExecutions":5000}},
             "I":{"Type":"AWS::EC2::Instance","Properties":{
               "ImageId":"{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-6.1-x86_64}}",
-              "KeyName":"{{resolve:ssm:/aws/service/esc-preflight/does-not-exist}}"}}}}"#,
+              "KeyName":"{{resolve:ssm:/aws/service/preflight-cli/does-not-exist}}"}}}}"#,
         )
         .unwrap();
         let a = run(

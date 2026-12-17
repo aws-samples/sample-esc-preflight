@@ -1,21 +1,21 @@
 # CLI Reference
 
-Every command, option and exit code of esc-preflight, the report formats, and what a run reads and needs. esc-preflight checks infrastructure as code (IaC): AWS CloudFormation and AWS Serverless Application Model (AWS SAM) templates, AWS Cloud Development Kit (AWS CDK) cloud assemblies and Terraform plans. For how to use them together, see the [user guide](user-guide.md). `esc-preflight <command> --help` prints the options with examples.
+Every command, option and exit code of Preflight CLI, the report formats, and what a run reads and needs. Preflight CLI checks infrastructure as code (IaC): AWS CloudFormation and AWS Serverless Application Model (AWS SAM) templates, AWS Cloud Development Kit (AWS CDK) cloud assemblies and Terraform plans. For how to use them together, see the [user guide](user-guide.md). `preflight-cli <command> --help` prints the options with examples.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `esc-preflight scan [PATHS]...` | Checks templates, CDK cloud assemblies and Terraform plans for the target, and fixes templates with `--fix` |
-| `esc-preflight plan [PATH]` | Runs the scan on one input, then says how each resource reaches the target, in waves |
-| `esc-preflight compare --from <FROM>` | Lists what one Region offers and another does not; needs no IaC |
-| `esc-preflight --version` | Prints the version |
+| `preflight-cli scan [PATHS]...` | Checks templates, CDK cloud assemblies and Terraform plans for the target, and fixes templates with `--fix` |
+| `preflight-cli plan [PATH]` | Runs the scan on one input, then says how each resource reaches the target, in waves |
+| `preflight-cli compare --from <FROM>` | Lists what one Region offers and another does not; needs no IaC |
+| `preflight-cli --version` | Prints the version |
 
 The target is the Region you move to, `--to`, by default `eusc-de-east-1`, the Region of the AWS European Sovereign Cloud (ESC) in Germany. Its partition decides which user guide and which literals apply.
 
 ## scan
 
-`esc-preflight scan [OPTIONS] [PATHS]...`
+`preflight-cli scan [OPTIONS] [PATHS]...`
 
 Each path is a template (JSON or YAML), a CDK `cdk.out` directory, `terraform show -json` output, or a directory to search for them; `-` reads stdin. Without a path, `scan` reads stdin when stdin is not a terminal and not empty, and the current directory otherwise. In scripts and CI jobs, name the path, for example `.`.
 
@@ -86,7 +86,7 @@ The kinds of `--fail-on`:
 
 ## plan
 
-`esc-preflight plan [OPTIONS] [PATH]`
+`preflight-cli plan [OPTIONS] [PATH]`
 
 `PATH` is one input: a template, a CDK `cdk.out` directory, `terraform show -json` output, or a directory. In a directory, `plan` takes its `cdk.out`, else the one template or plan at its top level; it does not search subdirectories, and several templates there are an error. Without a path, it reads stdin as `scan` does.
 
@@ -103,7 +103,7 @@ The kinds of `--fail-on`:
 
 ## compare
 
-`esc-preflight compare --from <FROM> [OPTIONS]`
+`preflight-cli compare --from <FROM> [OPTIONS]`
 
 | Option | Default | Description |
 |---|---|---|
@@ -136,7 +136,7 @@ The kinds of `--fail-on`:
 
 ## Live Mode Permissions
 
-Use a read-only role in an account in the target. It needs [`iam/esc-preflight-readonly.json`](../iam/esc-preflight-readonly.json) plus read access to the services in your input, such as the AWS managed `ReadOnlyAccess` policy. The policy allows `iam:ListAttachedRolePolicies` on every role, so the scanner can see whether its own role has `ReadOnlyAccess`. To narrow it, set its `Resource` to the Amazon Resource Name (ARN) of the scanning role; that narrows the role only if no other policy attached to it, such as `ReadOnlyAccess`, grants `iam:List*`.
+Use a read-only role in an account in the target. It needs [`iam/preflight-cli-readonly.json`](../iam/preflight-cli-readonly.json) plus read access to the services in your input, such as the AWS managed `ReadOnlyAccess` policy. The policy allows `iam:ListAttachedRolePolicies` on every role, so the scanner can see whether its own role has `ReadOnlyAccess`. To narrow it, set its `Resource` to the Amazon Resource Name (ARN) of the scanning role; that narrows the role only if no other policy attached to it, such as `ReadOnlyAccess`, grants `iam:List*`.
 
 Service control policies can only be read from the management account or a delegated administrator; a check the role cannot read is skipped with a warning. Where a service's host name does not resolve, live mode reports the service as not offered only in ESC, where every service has a host of the Region; elsewhere, and for the few ESC services on other hosts, the result is `unverified`.
 

@@ -598,7 +598,7 @@ async fn credentials(
             .await
             .map_err(auth),
         Some(arn) => aws_config::sts::AssumeRoleProvider::builder(arn)
-            .session_name("esc-preflight")
+            .session_name("preflight-cli")
             .configure(&base)
             .build()
             .await

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs esc-preflight over a repository, for the AWS Transform transformation
+"""Runs Preflight CLI over a repository, for the AWS Transform transformation
 definitions in this folder.
 
   esc_campaign.py analyze <repo>    scan every input, print findings (JSON)
@@ -7,9 +7,9 @@ definitions in this folder.
   esc_campaign.py check   <repo>    exit 1 while a change is neither applied nor in PREFLIGHT-GAPS.md
 
 Findings accepted in PREFLIGHT-GAPS.md (ids under a heading that starts with
-"Accepted") are left out, as `esc-preflight scan --accept` leaves them out of a gate.
+"Accepted") are left out, as `preflight-cli scan --accept` leaves them out of a gate.
 
-esc-preflight finds the inputs. This script only produces the inputs it reports as
+Preflight CLI finds the inputs. This script only produces the inputs it reports as
 `needs_input` (CDK apps are synthesized, Terraform configurations planned) and maps
 the report to findings. Options come from the environment or from a JSON file named
 by ESC_CAMPAIGN_CONFIG, keyed by repository directory name, with keys: target, from,
@@ -57,7 +57,7 @@ def last_line(log: str) -> str:
 
 
 def scan(paths: list, c: dict, report: Path, cwd: Path, *extra) -> dict:
-    cmd = ["esc-preflight", "scan", *map(str, paths), "--to", c["target"], "-q", "--out", str(report), *extra]
+    cmd = ["preflight-cli", "scan", *map(str, paths), "--to", c["target"], "-q", "--out", str(report), *extra]
     if c.get("from"):
         cmd += ["--from", c["from"]]
     if c.get("profile"):
@@ -65,7 +65,7 @@ def scan(paths: list, c: dict, report: Path, cwd: Path, *extra) -> dict:
     rc, log = run(cmd, cwd)
     # 1 is also an input that could not be read; the report lists it.
     if rc not in (0, 1, 2) or not report.exists():
-        raise SystemExit("esc-preflight scan failed: " + last_line(log))
+        raise SystemExit("preflight-cli scan failed: " + last_line(log))
     return json.loads(report.read_text())
 
 
@@ -296,7 +296,7 @@ def main() -> int:
         n = sum(i.get("fixed", 0) for i in d.get("inputs", []))
         print(f"{n} values fixed in {sum(1 for i in d['inputs'] if i.get('fixed'))} templates")
         run = d.get("run", {})
-        print(f"esc-preflight {run.get('tool_version', '?')} · mode {run.get('mode', '?')} · "
+        print(f"preflight-cli {run.get('tool_version', '?')} · mode {run.get('mode', '?')} · "
               f"target {run.get('target_region', c['target'])}")
         return 0
     return check(repo)

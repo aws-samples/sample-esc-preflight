@@ -474,7 +474,7 @@ mod tests {
     #[test]
     fn shipped_policy_is_read_only() {
         let p: serde_json::Value =
-            serde_json::from_str(include_str!("../../iam/esc-preflight-readonly.json")).unwrap();
+            serde_json::from_str(include_str!("../../iam/preflight-cli-readonly.json")).unwrap();
         for st in p["Statement"].as_array().unwrap() {
             assert_eq!(st["Effect"], "Allow");
             for a in st["Action"].as_array().unwrap() {
@@ -491,11 +491,11 @@ mod tests {
     }
 
     /// Against a real ESC account. Run with
-    /// `ESC_PREFLIGHT_PROFILE=<profile> cargo test -- --ignored live_esc`.
+    /// `PREFLIGHT_CLI_PROFILE=<profile> cargo test -- --ignored live_esc`.
     #[test]
     #[ignore = "network and credentials"]
     fn live_esc() {
-        let profile = std::env::var("ESC_PREFLIGHT_PROFILE").unwrap();
+        let profile = std::env::var("PREFLIGHT_CLI_PROFILE").unwrap();
         let caller = Caller::new(
             "eusc-de-east-1",
             "amazonaws.eu",

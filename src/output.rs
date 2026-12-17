@@ -1912,7 +1912,7 @@ mod tests {
 
     #[test]
     fn id_paths_do_not_depend_on_where_the_scan_runs() {
-        let base = std::env::temp_dir().join(format!("esc-preflight-ids-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("preflight-cli-ids-{}", std::process::id()));
         for d in ["x/app", "y/app", "repo/a"] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }

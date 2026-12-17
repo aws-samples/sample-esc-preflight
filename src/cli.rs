@@ -21,7 +21,7 @@ pub const DEFAULT_REGION: &str = "eusc-de-east-1";
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "esc-preflight",
+    name = "preflight-cli",
     version,
     about = "Checks CloudFormation, AWS SAM, CDK and Terraform code for the AWS European Sovereign Cloud (ESC) or another Region or partition: what breaks there, why, and the fixes that are safe to apply.",
     after_help = MAIN_HELP
@@ -123,12 +123,12 @@ impl PlanArgs {
 
 const MAIN_HELP: &str = "\
 Examples:
-  esc-preflight scan                                  what breaks in ESC, and why
-  esc-preflight scan --from eu-central-1 --diff       the safe fixes, as a diff
-  esc-preflight scan . --fail-on blocker              exit 2 if the target lacks something
-  esc-preflight compare --from eu-central-1           what eu-central-1 offers and ESC does not
+  preflight-cli scan                                  what breaks in ESC, and why
+  preflight-cli scan --from eu-central-1 --diff       the safe fixes, as a diff
+  preflight-cli scan . --fail-on blocker              exit 2 if the target lacks something
+  preflight-cli compare --from eu-central-1           what eu-central-1 offers and ESC does not
 
-Run `esc-preflight <command> --help` for its options.
+Run `preflight-cli <command> --help` for its options.
 Documentation: https://github.com/aws-samples/sample-esc-preflight#documentation";
 
 const PLAN_HELP: &str = "\
@@ -138,8 +138,8 @@ a scan finding blocks, and which need a decision. The plan executes nothing. --o
 --pretty and --quiet are for the plan; the other options apply to the scan it runs.
 
 Examples:
-  esc-preflight plan --from eu-central-1
-  esc-preflight plan template.yaml --from eu-central-1 --to eusc-de-east-1 --out plan.json
+  preflight-cli plan --from eu-central-1
+  preflight-cli plan template.yaml --from eu-central-1 --to eusc-de-east-1 --out plan.json
 
 Exit codes:
   0  plan produced
@@ -201,8 +201,8 @@ from the account; --properties also reads its resource schemas, which takes seve
 minutes.
 
 Examples:
-  esc-preflight compare --from eu-central-1
-  esc-preflight compare --from eu-central-1 --to eusc-de-east-1 --profile <profile> --properties --out c.json
+  preflight-cli compare --from eu-central-1
+  preflight-cli compare --from eu-central-1 --to eusc-de-east-1 --profile <profile> --properties --out c.json
 
 Exit codes:
   0  report produced
@@ -296,12 +296,12 @@ The summary goes to stderr; the JSON report to --out, or to stdout when stdout i
 redirected or piped.
 
 Examples:
-  esc-preflight scan
-  esc-preflight scan --profile <profile>
-  esc-preflight scan template.yaml --out report.json
-  esc-preflight scan infra/ --diff
-  esc-preflight scan . --fail-on blocker -q --out report.json
-  terraform show -json tfplan | esc-preflight scan - --fail-on blocker
+  preflight-cli scan
+  preflight-cli scan --profile <profile>
+  preflight-cli scan template.yaml --out report.json
+  preflight-cli scan infra/ --diff
+  preflight-cli scan . --fail-on blocker -q --out report.json
+  terraform show -json tfplan | preflight-cli scan - --fail-on blocker
 
 Exit codes:
   0  report produced
@@ -1688,7 +1688,7 @@ mod tests {
     }
 
     fn scan_args(path: &str) -> ScanArgs {
-        let Command::Scan(a) = Cli::try_parse_from(["esc-preflight", "scan", path])
+        let Command::Scan(a) = Cli::try_parse_from(["preflight-cli", "scan", path])
             .unwrap()
             .command
         else {
@@ -1699,7 +1699,7 @@ mod tests {
 
     #[test]
     fn a_scan_fetches_once() {
-        let dir = std::env::temp_dir().join(format!("esc-preflight-fetch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("preflight-cli-fetch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.json");
         std::fs::write(&file, crate::test_inputs::SAMPLE_TEMPLATE).unwrap();
@@ -1844,7 +1844,7 @@ mod tests {
         assert!(fails(o, FailOn::Hazard));
         assert!(!fails(o, FailOn::Blocker) && !fails(o, FailOn::Disputed));
         let Command::Scan(a) =
-            Cli::try_parse_from(["esc-preflight", "scan", "--fail-on", "blocker,hazard"])
+            Cli::try_parse_from(["preflight-cli", "scan", "--fail-on", "blocker,hazard"])
                 .unwrap()
                 .command
         else {
@@ -1856,7 +1856,7 @@ mod tests {
     #[test]
     fn compare_rejects_one_region_before_any_request() {
         let Command::Compare(c) = Cli::try_parse_from([
-            "esc-preflight",
+            "preflight-cli",
             "compare",
             "--from",
             "eu-west-1",
@@ -1879,7 +1879,7 @@ mod tests {
     #[test]
     fn compare_properties_needs_live_mode() {
         let Command::Compare(c) = Cli::try_parse_from([
-            "esc-preflight",
+            "preflight-cli",
             "compare",
             "--from",
             "eu-west-1",
@@ -1901,19 +1901,19 @@ mod tests {
     fn plan_rejects_scan_only_options_a_second_input_and_a_same_region_move() {
         // Scan-only options are not plan options, so plan's help does not list them.
         for args in [
-            &["esc-preflight", "plan", "--fail-on", "blocker"][..],
-            &["esc-preflight", "plan", "--all"],
-            &["esc-preflight", "plan", "--fix"],
-            &["esc-preflight", "plan", "--diff"],
-            &["esc-preflight", "plan", "--fix-to", "out"],
-            &["esc-preflight", "plan", "--accept", "gaps.md"],
-            &["esc-preflight", "plan", "--format", "json"],
-            &["esc-preflight", "plan", "a.yaml", "b.yaml"],
+            &["preflight-cli", "plan", "--fail-on", "blocker"][..],
+            &["preflight-cli", "plan", "--all"],
+            &["preflight-cli", "plan", "--fix"],
+            &["preflight-cli", "plan", "--diff"],
+            &["preflight-cli", "plan", "--fix-to", "out"],
+            &["preflight-cli", "plan", "--accept", "gaps.md"],
+            &["preflight-cli", "plan", "--format", "json"],
+            &["preflight-cli", "plan", "a.yaml", "b.yaml"],
         ] {
             assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
         }
         let same = [
-            "esc-preflight",
+            "preflight-cli",
             "plan",
             "--from",
             "eu-west-1",
@@ -1929,7 +1929,7 @@ mod tests {
                 .to_string()
                 .contains("the same Region")
         );
-        assert!(Cli::try_parse_from(["esc-preflight", "plan", "--from", "eu-central-1"]).is_ok());
+        assert!(Cli::try_parse_from(["preflight-cli", "plan", "--from", "eu-central-1"]).is_ok());
     }
 
     /// Every option of every command has a row in that command's option tables in the
@@ -1996,7 +1996,7 @@ mod tests {
     }
 
     fn scan_with(args: &[&str]) -> ScanArgs {
-        let mut argv = vec!["esc-preflight", "scan"];
+        let mut argv = vec!["preflight-cli", "scan"];
         argv.extend(args);
         let Command::Scan(a) = Cli::try_parse_from(argv).unwrap().command else {
             panic!("scan");
@@ -2016,7 +2016,7 @@ mod tests {
             static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let dir = std::env::temp_dir()
-                .join(format!("esc-preflight-{name}-{}-{n}", std::process::id()));
+                .join(format!("preflight-cli-{name}-{}-{n}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }
@@ -2289,7 +2289,7 @@ mod tests {
         let args = scan_with(&[&fixture("fix-template.yaml"), "--fix-to", &out, "--quiet"]);
         let e = run_scan(&args).unwrap_err().to_string();
         assert!(e.contains("not empty"), "{e}");
-        assert!(Cli::try_parse_from(["esc-preflight", "scan", "--fix", "--fix-to", "o"]).is_err());
+        assert!(Cli::try_parse_from(["preflight-cli", "scan", "--fix", "--fix-to", "o"]).is_err());
     }
 
     #[test]

@@ -1,11 +1,11 @@
 [package]
-name = "esc-preflight"
+name = "preflight-cli"
 version = "0.4.1"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT-0"
 publish = false
-description = "Preflight check for the AWS European Sovereign Cloud: reports what in a CloudFormation template, CDK app or Terraform plan breaks there, and why."
+description = "Preflight CLI for AWS European Sovereign Cloud: reports what in CloudFormation, AWS SAM, CDK and Terraform code breaks in a target Region or partition, and why, and fixes what is safe to fix."
 readme = "README.md"
 
 [dependencies]

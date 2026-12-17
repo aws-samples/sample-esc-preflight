@@ -1,6 +1,6 @@
-# 🛫 esc-preflight
+# 🛫 Preflight CLI for AWS European Sovereign Cloud
 
-esc-preflight checks AWS CloudFormation, AWS Serverless Application Model (AWS SAM), AWS Cloud Development Kit (AWS CDK) and Terraform code for the AWS European Sovereign Cloud (ESC) or any other Region or partition, reports what breaks there and why, and applies the fixes that are safe. A scan covers every input in a repository and reports:
+Preflight CLI checks AWS CloudFormation, AWS Serverless Application Model (AWS SAM), AWS Cloud Development Kit (AWS CDK) and Terraform code for the AWS European Sovereign Cloud (ESC) or any other Region or partition, reports what breaks there and why, and applies the fixes that are safe. A scan covers every input in a repository and reports:
 
 * resource types, services and API operations the target does not offer, with their roadmap state (planned for a quarter, being planned, not expanding)
 * features the user guides of [ESC](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US)](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html) document as not available, or as working differently
@@ -10,7 +10,7 @@ esc-preflight checks AWS CloudFormation, AWS Serverless Application Model (AWS S
 
 It runs locally, edits files only when you ask it to, and makes no AI model calls.
 
-![esc-preflight scanning a CDK app, then its summary](docs/scan.gif)
+![Preflight CLI scanning a CDK app, then its summary](docs/scan.gif)
 
 ## What Is It Good For?
 
@@ -28,16 +28,16 @@ Install it with [Rust](https://www.rust-lang.org/tools/install) 1.99 or later:
 cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.1
 ```
 
-To upgrade, run the same command with the new tag. `cargo uninstall esc-preflight` removes it.
+To upgrade, run the same command with the new tag. `cargo uninstall preflight-cli` removes it.
 
 Then, in your project:
 
 ```bash
-esc-preflight scan                                    # what breaks in ESC, and why
-esc-preflight scan --from eu-central-1 --diff         # the safe fixes, as a diff
-esc-preflight scan --from eu-central-1 --fix          # apply them
-esc-preflight scan --to eu-west-1                     # another target Region
-esc-preflight scan . --fail-on blocker -q --out esc-report.json   # fail a pipeline on what ESC does not offer
+preflight-cli scan                                    # what breaks in ESC, and why
+preflight-cli scan --from eu-central-1 --diff         # the safe fixes, as a diff
+preflight-cli scan --from eu-central-1 --fix          # apply them
+preflight-cli scan --to eu-west-1                     # another target Region
+preflight-cli scan . --fail-on blocker -q --out esc-report.json   # fail a pipeline on what ESC does not offer
 ```
 
 `scan` finds the templates, CDK `cdk.out` directories and Terraform plans in the current directory. For a CDK app without `cdk.out` or a Terraform configuration without a plan, it prints the command that produces one. The summary goes to stderr, and the JSON report to `--out <file>`, or to stdout when stdout is redirected.
@@ -46,13 +46,13 @@ esc-preflight scan . --fail-on blocker -q --out esc-report.json   # fail a pipel
 
 ## Agent Skill
 
-[`skills/esc-preflight/`](skills/esc-preflight/SKILL.md) lets a coding agent take your IaC to a target Region: it scans, applies the fixes in your source, asks before each proposal, records the decisions left to you in `PREFLIGHT-GAPS.md` and scans again. It never deploys or commits. Copy the folder into your project or home directory:
+[`skills/preflight-cli/`](skills/preflight-cli/SKILL.md) lets a coding agent take your IaC to a target Region: it scans, applies the fixes in your source, asks before each proposal, records the decisions left to you in `PREFLIGHT-GAPS.md` and scans again. It never deploys or commits. Copy the folder into your project or home directory:
 
 | Harness | Folder |
 |---|---|
-| Claude Code | `.claude/skills/esc-preflight/` |
-| Kiro | `.kiro/skills/esc-preflight/` |
-| Codex, GitHub Copilot, Cursor, Gemini CLI | `.agents/skills/esc-preflight/` |
+| Claude Code | `.claude/skills/preflight-cli/` |
+| Kiro | `.kiro/skills/preflight-cli/` |
+| Codex, GitHub Copilot, Cursor, Gemini CLI | `.agents/skills/preflight-cli/` |
 
 ## Documentation
 

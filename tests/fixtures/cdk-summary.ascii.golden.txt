@@ -1,4 +1,4 @@
-+- esc-preflight test -----------------------------------------------------------------------------+
++- preflight-cli test -----------------------------------------------------------------------------+
 |                                                                                                  |
 | +----------------------------------------------------------------------------------------------+ |
 | | template.yaml  CloudFormation template - 5 resources                                         | |
@@ -20,7 +20,7 @@
 |                                                                                                  |
 +- Not checked                                                                                     |
 |   ! Resource properties: eusc-de-east-1 publishes no CloudFormation schema bundle.               |
-|     `- live mode checks them: esc-preflight scan template.yaml --profile <name>                  |
+|     `- live mode checks them: preflight-cli scan template.yaml --profile <name>                  |
 |                                                                                                  |
 +- Notes                                                                                           |
 |   ! The input was produced for eu-central-1, not eusc-de-east-1.                                 |

@@ -1,26 +1,26 @@
-# esc-preflight User Guide
+# Preflight CLI User Guide
 
-esc-preflight reads your infrastructure as code (IaC), checks it against what the target Region offers, by default the AWS European Sovereign Cloud (ESC), and tells you what breaks there, why, and what to change. This guide walks through the tasks: scan a repository, read the report, fix templates, accept the gaps you decided on, gate continuous integration (CI), check your target account, plan a move, compare Regions and troubleshoot. The [CLI reference](reference.md) lists every option.
+Preflight CLI reads your infrastructure as code (IaC), checks it against what the target Region offers, by default the AWS European Sovereign Cloud (ESC), and tells you what breaks there, why, and what to change. This guide walks through the tasks: scan a repository, read the report, fix templates, accept the gaps you decided on, gate continuous integration (CI), check your target account, plan a move, compare Regions and troubleshoot. The [CLI reference](reference.md) lists every option.
 
-![How esc-preflight works](how-it-works.png)
+![How Preflight CLI works](how-it-works.png)
 
 ## Scan a Repository
 
 Run `scan` in your project, or name the files and directories to check:
 
 ```bash
-esc-preflight scan
-esc-preflight scan infra/ services/ --out report.json
+preflight-cli scan
+preflight-cli scan infra/ services/ --out report.json
 ```
 
 `scan` finds AWS CloudFormation and AWS Serverless Application Model (AWS SAM) templates, AWS Cloud Development Kit (AWS CDK) `cdk.out` directories and `terraform show -json` output. It downloads the public availability data once, then checks each input separately. The [CLI reference](reference.md#scan) lists the directories it skips and the limits of the search.
 
-esc-preflight does not read CDK or Terraform source. It reads the CloudFormation templates that `cdk synth` writes and the JSON of a Terraform plan. Produce them for the target Region first:
+Preflight CLI does not read CDK or Terraform source. It reads the CloudFormation templates that `cdk synth` writes and the JSON of a Terraform plan. Produce them for the target Region first:
 
 | Source | Produce the input |
 |---|---|
 | CDK app | `AWS_REGION=eusc-de-east-1 npx cdk synth`, then scan `cdk.out` |
-| Terraform | In the configuration's directory: `d=$(mktemp -d) && terraform init && terraform plan -out "$d/tfplan" && terraform show -json "$d/tfplan" > "$d/<name>.json" && echo "$d/<name>.json"`, with the provider set to the target Region, then scan the printed file. `terraform show -json "$d/tfplan" \| esc-preflight scan -` works too |
+| Terraform | In the configuration's directory: `d=$(mktemp -d) && terraform init && terraform plan -out "$d/tfplan" && terraform show -json "$d/tfplan" > "$d/<name>.json" && echo "$d/<name>.json"`, with the provider set to the target Region, then scan the printed file. `terraform show -json "$d/tfplan" \| preflight-cli scan -` works too |
 
 A plan holds sensitive values unencrypted, so keep it outside the project and delete it afterwards. The command the scan prints fills in `<name>` with the configuration's path under the scanned directory, `-` for `/` and `root` for the directory itself, so the finding ids of each configuration stay the same in every run. For a CDK app or Terraform configuration that has no input yet, the scan prints the command that produces it and runs nothing.
 
@@ -82,8 +82,8 @@ Some findings only need attention and block nothing:
 `--fix` applies the `fix` changes to CloudFormation and AWS SAM templates in place and reports on the edited files. `--diff` shows the same edits as a diff and writes nothing. Commit first, so you can undo the edits with git and review them as a diff.
 
 ```bash
-esc-preflight scan --from eu-central-1 --diff
-esc-preflight scan --from eu-central-1 --fix
+preflight-cli scan --from eu-central-1 --diff
+preflight-cli scan --from eu-central-1 --fix
 ```
 
 A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}`, `${AWS::URLSuffix}` or `${AWS::AccountId}`. A value that is only the Region becomes `Ref: AWS::Region`, and the Region in `Fn::GetAZs` becomes an empty string, which means the Region of the stack. Comments, key order and layout stay as they are. Without version control, `--fix-to <dir>` writes the templates with the edits into a new or empty directory and leaves the originals unchanged.
@@ -107,7 +107,7 @@ A hardcoded value becomes an `Fn::Sub` with `${AWS::Partition}`, `${AWS::Region}
 Some gaps stay on purpose, such as a service you replace later. Record them in `PREFLIGHT-GAPS.md`, the gap register the agent skill writes, and move the entries you accept under a heading that starts with "Accepted". `--accept` reads the finding ids from there:
 
 ```bash
-esc-preflight scan . --accept PREFLIGHT-GAPS.md --fail-on blocker
+preflight-cli scan . --accept PREFLIGHT-GAPS.md --fail-on blocker
 ```
 
 Accepted findings stay in the report, marked `accepted`, and no longer count for the verdict or `--fail-on`. Ids under other headings, such as open decisions, are not accepted. A plain text file with one id per line works too, as long as no line starts with `# `. Disputed findings have no id, so they cannot be accepted. Ids the scan no longer finds, such as fixed gaps, are listed in a warning so you can remove them.
@@ -125,8 +125,8 @@ Accepted findings stay in the report, marked `accepted`, and no longer count for
 In CI, stdout is usually captured, so name the path and write the report to a file:
 
 ```bash
-esc-preflight scan . --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard -q --out esc-report.json
-esc-preflight scan . --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard --format sarif --out esc-preflight.sarif
+preflight-cli scan . --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard -q --out esc-report.json
+preflight-cli scan . --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard --format sarif --out preflight-cli.sarif
 ```
 
 The second command writes Static Analysis Results Interchange Format (SARIF), which GitHub and GitLab code scanning show at each finding's file and line. Produce the CDK and Terraform inputs in the job before the scan, with the commands in [Scan a Repository](#scan-a-repository), and pass the produced files: with `--fail-on`, an input that still needs producing fails the run with exit 1.
@@ -140,7 +140,7 @@ To get the same results in every run, or to run without network access, save the
 Public sources are not always current, and they can disagree. With a read-only profile for an account in the target, live mode reads the target itself, and its answers replace the public data:
 
 ```bash
-esc-preflight scan --profile <profile>
+preflight-cli scan --profile <profile>
 ```
 
 It also checks Availability Zones, Amazon Bedrock models, Amazon RDS instance classes and resource properties, and the account: whether the Region is enabled, whether the input fits the quotas, whether service control policies (SCPs) deny the Region or a service, and whether the public AWS Systems Manager parameters the input resolves exist. The [CLI reference](reference.md#live-mode-permissions) lists the permissions.
@@ -150,7 +150,7 @@ It also checks Availability Zones, Amazon Bedrock models, Amazon RDS instance cl
 `plan` runs the scan, then says how each resource reaches the target with IaC: deploy the stacks, fill the data stores they created, switch traffic, retire the source.
 
 ```bash
-esc-preflight plan template.yaml --from eu-central-1 --out plan.json
+preflight-cli plan template.yaml --from eu-central-1 --out plan.json
 ```
 
 The summary lists the data to fill, what to handle at the switch, what a scan blocker stops and what needs a decision. Each mechanism rests on a quoted sentence of the AWS documentation. A resource marked "no known way" may still be movable; no documented mechanism covers it yet. For a move into AWS GovCloud (US), the plan also names the services whose data can leave the GovCloud Regions. `plan` takes one input and changes nothing.
@@ -160,14 +160,14 @@ The summary lists the data to fill, what to handle at the switch, what a scan bl
 `compare` lists what one Region offers and another does not, with the roadmap state in the target. It needs no IaC, so use it to choose a Region or to check a service before you write code:
 
 ```bash
-esc-preflight compare --from eu-central-1
+preflight-cli compare --from eu-central-1
 ```
 
 It covers products, CloudFormation resource types, config values such as instance types and engine versions, and resource properties. ESC publishes no CloudFormation schemas, so for ESC, properties are compared only with `--profile <profile> --properties`, which reads them from your account and takes several minutes.
 
 ## Use the Agent Skill
 
-The [agent skill](../skills/esc-preflight/SKILL.md) lets a coding agent take your IaC to the target: it scans, applies the fixes in your source, also in CDK and Terraform, asks before each proposal, records the decisions left to you in `PREFLIGHT-GAPS.md` and scans again. It never deploys or commits. Copy `skills/esc-preflight/` into your project or home directory, under `.claude/skills/`, `.kiro/skills/` or `.agents/skills/`, depending on your agent.
+The [agent skill](../skills/preflight-cli/SKILL.md) lets a coding agent take your IaC to the target: it scans, applies the fixes in your source, also in CDK and Terraform, asks before each proposal, records the decisions left to you in `PREFLIGHT-GAPS.md` and scans again. It never deploys or commits. Copy `skills/preflight-cli/` into your project or home directory, under `.claude/skills/`, `.kiro/skills/` or `.agents/skills/`, depending on your agent.
 
 The skill can also use the [AWS Knowledge Model Context Protocol (MCP) server](https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server) to research flags, for example where a substitute service is available. It needs no AWS account:
 
@@ -206,9 +206,9 @@ These limits are also good places to contribute; see the [developer guide](devel
 - [CLI reference](reference.md): every command, option and exit code
 - [Analyze and remediate repositories with AWS Transform](aws-transform.md): the transformation definitions
 - [Developer guide](developer-guide.md): build, test and add rules
-- AWS resources that cover what esc-preflight does not:
+- AWS resources that cover what Preflight CLI does not:
   - [Capability Insights for AWS](https://docs.aws.amazon.com/solutions/capability-insights-for-aws/): a Regional availability dashboard you deploy in your own account
   - [Service Quotas Replicator for AWS](https://github.com/aws-samples/sample-service-quotas-replicator-for-aws): compares service quotas between accounts and Regions
-  - [CloudFormation IaC generator](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/generate-IaC.html): generates templates for resources not in IaC yet, which esc-preflight can then scan
+  - [CloudFormation IaC generator](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/generate-IaC.html): generates templates for resources not in IaC yet, which Preflight CLI can then scan
   - [Considerations for migrating workloads between AWS Regions](https://aws.amazon.com/blogs/mt/considerations-for-migrating-workloads-between-aws-regions/): what to plan beyond the IaC
 - The documented service differences: the [ESC](https://docs.aws.eu/esc/latest/userguide/services.html), [AWS China](https://docs.amazonaws.cn/en_us/aws/latest/userguide/services.html) and [AWS GovCloud (US)](https://docs.aws.amazon.com/govcloud-us/latest/UserGuide/using-services.html) user guides

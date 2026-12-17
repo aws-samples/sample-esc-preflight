@@ -91,7 +91,7 @@ pub fn inputs_summary(scan: &Scan, st: Style, run: &Run) -> String {
     if listed.is_empty() {
         f.blank();
         f.fitted("", &crate::tui::json_line(&pen, run, None));
-        return f.render(&format!("esc-preflight {}", clean(&scan.run.tool_version)));
+        return f.render(&format!("preflight-cli {}", clean(&scan.run.tool_version)));
     }
     let root = common_dir(scan.inputs.iter().map(|i| i.path.as_str()));
     f.section(
@@ -157,7 +157,7 @@ pub fn inputs_summary(scan: &Scan, st: Style, run: &Run) -> String {
     }
     f.blank();
     f.fitted("", &crate::tui::json_line(&pen, run, None));
-    f.render(&format!("esc-preflight {}", clean(&scan.run.tool_version)))
+    f.render(&format!("preflight-cli {}", clean(&scan.run.tool_version)))
 }
 
 /// What `--fix` (`written`) or `--diff` did, in one line after the summary.

@@ -749,7 +749,7 @@ mod tests {
     /// Rule sources are never fetched at runtime, so they are not on the allowlist.
     fn get(url: &str) -> String {
         reqwest::blocking::Client::builder()
-            .user_agent(concat!("esc-preflight/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("preflight-cli/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap()
             .get(url)

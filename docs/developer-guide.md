@@ -1,6 +1,6 @@
-# esc-preflight Developer Guide
+# Preflight CLI Developer Guide
 
-This guide is for contributors who change esc-preflight, which checks infrastructure code for the AWS European Sovereign Cloud (ESC) and other Regions: how to build and test it, where the code is, how the bundled data is maintained, and how to add a rule. Users start with the [user guide](user-guide.md).
+This guide is for contributors who change Preflight CLI, which checks infrastructure code for the AWS European Sovereign Cloud (ESC) and other Regions: how to build and test it, where the code is, how the bundled data is maintained, and how to add a rule. Users start with the [user guide](user-guide.md).
 
 ## Build and Test
 
@@ -13,12 +13,12 @@ cargo fmt --check
 cargo deny check                             # licenses, advisories, sources
 UPDATE_GOLDEN=1 cargo test                   # after an intended output change; review the diff
 cargo test -- --ignored --skip live_esc      # also against the live public sources
-ESC_PREFLIGHT_PROFILE=<profile> cargo test -- --ignored live_esc   # live mode in an ESC account
+PREFLIGHT_CLI_PROFILE=<profile> cargo test -- --ignored live_esc   # live mode in an ESC account
 ```
 
 The offline tests compare the terminal summaries and JSON reports with golden files in `tests/fixtures/`, and the JSON with the schemas in `schema/`, which `UPDATE_GOLDEN=1` regenerates. A report type derives its schema as `#[cfg_attr(test, derive(schemars::JsonSchema))]`. If a JSON field is removed or renamed, or its meaning changes, increment `SCHEMA_VERSION` in `src/output.rs` and the version the agent skill checks.
 
-The ignored tests catch drift in the outside world: every quoted sentence must still be on its page, every guide rule must still match the live user guide of its partition, and the public sources must still answer in the shape the code reads. `live_china_guide_and_endpoints` in `src/provider/china.rs` lists where the AWS China guide's Region availability and the AWS software development kit (SDK) endpoint data disagree; a new entry means a stale page or a launch. The `live_esc` tests need `ESC_PREFLIGHT_PROFILE`. Run the ignored tests after changing `data/` and before a release. The offline tests read a recorded response of the AWS Knowledge Model Context Protocol (MCP) server, `tests/fixtures/knowledge.json`; record it again when tests should see newer data.
+The ignored tests catch drift in the outside world: every quoted sentence must still be on its page, every guide rule must still match the live user guide of its partition, and the public sources must still answer in the shape the code reads. `live_china_guide_and_endpoints` in `src/provider/china.rs` lists where the AWS China guide's Region availability and the AWS software development kit (SDK) endpoint data disagree; a new entry means a stale page or a launch. The `live_esc` tests need `PREFLIGHT_CLI_PROFILE`. Run the ignored tests after changing `data/` and before a release. The offline tests read a recorded response of the AWS Knowledge Model Context Protocol (MCP) server, `tests/fixtures/knowledge.json`; record it again when tests should see newer data.
 
 `every_option_is_in_the_cli_reference` fails when an option has no row in its command's tables in the [CLI reference](reference.md), or a row names an option that does not exist.
 
@@ -44,7 +44,7 @@ A run finds its inputs, reads each into one model, maps its resources to what th
 | Errors and their exit codes | `src/error.rs` |
 | Inline test inputs | `src/test_inputs.rs` |
 | AWS Transform transformation definitions | `transform/` |
-| Agent skill | `skills/esc-preflight/` |
+| Agent skill | `skills/preflight-cli/` |
 
 `--fix` splices only single-line values, so the line count stays the same and `--diff` compares line by line. The YAML reader retries a template with `reader::indent_flow_continuations` when a flow collection spans several lines. In live mode, a host name that does not resolve means "not offered" only in ESC; `ESC_OTHER_HOSTS` and `GLOBAL_ENDPOINTS` in `src/provider/aws_call.rs` list the exceptions.
 
@@ -119,7 +119,7 @@ The [limits](user-guide.md#limits) in the user guide are good places to contribu
 
 ## Releases
 
-esc-preflight is not published to crates.io. For a new version:
+Preflight CLI is not published to crates.io. For a new version:
 
 1. Bump `version` in `Cargo.toml` and run `cargo build`, which updates `Cargo.lock`.
 2. Bump the agent skill's `metadata.version`, and its minimum version in `compatibility` and step 1 if the skill relies on the new version.
