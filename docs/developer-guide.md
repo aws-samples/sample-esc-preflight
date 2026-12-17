@@ -37,6 +37,10 @@ A run finds its inputs, reads each into one model, maps its resources to what th
 | Find hardcoded values | `src/extractor.rs` |
 | Turn findings into required changes with tiers, replacements and mitigations | `src/remediation.rs`, `src/mitigations.rs`, `src/report.rs` |
 | Run the live account checks | `src/account.rs` |
+| Write the IaC of an account with stack templates and the IaC generator (`discover`) | `src/account_iac.rs` |
+| Group generated resources into workloads and wire their references | `src/workloads.rs` |
+| Write the CDK app from the workload templates | `src/cdk_app.rs` |
+| Find resources the templates leave out | `src/coverage.rs` |
 | Build `plan` and `compare` | `src/plan.rs`, `src/compare.rs` |
 | Apply the `fix` edits to templates | `src/fix.rs` |
 | Find each change's file and line | `src/locate.rs` |
@@ -50,8 +54,8 @@ A run finds its inputs, reads each into one model, maps its resources to what th
 
 Four design rules hold throughout:
 
-- The CLI never runs customer code and never calls a model. It edits input files only with `--fix` or `--fix-to`, and writes other files only where `--out` or `--data-out` names them.
-- Live mode is read-only: List, Describe and Get calls only (`probes_are_read_calls`).
+- The CLI never runs customer code and never calls a model. It edits input files only with `--fix` or `--fix-to`, and writes other files only where `--out`, `--data-out` or the `discover` directory names them.
+- Live mode is read-only: List, Describe and Get calls only (`probes_are_read_calls`). `discover` adds only the three IaC generator calls that create and delete CloudFormation's records of a scan and of generated templates, never a resource (`only_these_calls_change_anything`).
 - Availability data is never bundled. Every run fetches it, or reads a `--data` file a run fetched, and the report's `sources` block records what was read.
 - Outbound hosts are an allowlist: `ALLOWED_HOSTS` in `src/provider/http.rs` enforces it at run time, and `tests/guards.rs` holds a copy that every host in the code must match. Adding a host means changing both on purpose.
 
@@ -124,7 +128,7 @@ Preflight CLI is not published to crates.io. For a new version:
 1. Bump `version` in `Cargo.toml` and run `cargo build`, which updates `Cargo.lock`.
 2. Bump the agent skill's `metadata.version`, and its minimum version in `compatibility` and step 1 if the skill relies on the new version.
 3. Change the tag in the README install command and in the skill's `compatibility`.
-4. Merge to `main`, and tag the merge commit `<version>` without a `v` prefix, for example `0.4.1`.
+4. Merge to `main`, and tag the merge commit `<version>` without a `v` prefix, for example `0.5.0`.
 
 ## See Also
 

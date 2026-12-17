@@ -9,6 +9,7 @@ Every command, option and exit code of Preflight CLI, the report formats, and wh
 | `preflight-cli scan [PATHS]...` | Checks templates, CDK cloud assemblies and Terraform plans for the target, and fixes templates with `--fix` |
 | `preflight-cli plan [PATH]` | Runs the scan on one input, then says how each resource reaches the target, in waves |
 | `preflight-cli compare --from <FROM>` | Lists what one Region offers and another does not; needs no IaC |
+| `preflight-cli discover --from <FROM> --out <DIR>` | Writes the IaC of an AWS account: the templates of its stacks, and for the resources no stack manages, one CloudFormation template and CDK stack per workload; then scans them |
 | `preflight-cli --version` | Prints the version |
 
 The target is the Region you move to, `--to`, by default `eusc-de-east-1`, the Region of the AWS European Sovereign Cloud (ESC) in Germany. Its partition decides which user guide and which literals apply.
@@ -116,6 +117,52 @@ The kinds of `--fail-on`:
 | `--out <OUT>`, `--pretty`, `-q`, `--quiet` | | As for `plan` |
 | `--data-out <FILE>`, `--data <FILE>`, `--timeout <TIMEOUT>` | | As for `scan` |
 
+## discover
+
+`preflight-cli discover --from <FROM> --out <DIR> [OPTIONS]`
+
+`discover` reads the account in the `--from` Region with the credentials given, the account the workload runs in today, and writes into `<DIR>`:
+
+| Path | Content |
+|---|---|
+| `stacks/` | The template of every deployed stack, by stack name |
+| `workloads/` | One CloudFormation template per workload, for the resources no stack manages, which the [CloudFormation IaC generator](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/generate-IaC.html) models |
+| `cdk/` | A TypeScript AWS CDK app with one stack per workload template |
+| `preflight-report.json` | The scan of `stacks/` and `workloads/` for `--to` |
+| `discovery.json` | What was read, grouped and left out |
+
+| Option | Default | Description |
+|---|---|---|
+| `--from <FROM>` | required | The Region to read |
+| `--out <DIR>` | required | A new or empty directory |
+| `--to <TO>` | `eusc-de-east-1` | The Region to move to, for the scan |
+| `--profile <PROFILE>` | default credential chain | AWS profile for the account to read |
+| `--role-arn <ROLE_ARN>` | | Role to assume in the account, on top of the profile or the default credentials |
+| `--tag <KEY[=VALUE]>` | | Only stacks and resources with this tag, and the resources the IaC generator relates to them, such as the role of a tagged function |
+| `--group-by <KEY>` | | Resources whose tag of this key has the same value form one workload, such as `awsApplication` |
+| `--fix` | | Apply the scan's `fix` changes to the written templates before the CDK app is written from them |
+| `--no-cdk` | | Write no CDK app |
+| `--no-scan` | | Do not scan the written templates |
+| `--wait <WAIT>` | `60` | Minutes to wait for the resource scan and for each generated template, 1 to 1440 |
+| `--timeout <TIMEOUT>` | `60` | Per-request timeout in seconds, 1 to 3600 |
+| `-q`, `--quiet` | | No summaries or progress line on stderr |
+
+**Resource scan and templates.** A full scan of the account in the Region takes about 10 minutes per 1,000 resources. `discover` reuses a completed full scan of the last 24 hours, because an account can start 10 scans a day, or 1 for more than 10,000 resources, and one at a time; CloudFormation keeps a scan for 30 days. The IaC generator then models the resources no stack manages, filtered by `--tag`, and the resources it relates to them, 100 per generated template and four templates at a time. `discover` reads each generated template and deletes it from CloudFormation. The IaC generator covers only the resource types the Cloud Control API supports in the Region; the [resource type support](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/resource-import-supported-resources.html) table lists them.
+
+**What is left out.** Resources AWS provides or creates itself, because no template creates them and the service creates them again in the target: service-linked and IAM Identity Center roles, by their reserved paths and names; service defaults such as the `default` event bus, `default` parameter groups and `CodeDeployDefault` configurations; SSM documents and RAM permissions Amazon owns, and SSM documents other accounts share; network interfaces a service manages, such as those of EFS mount targets and Lambda functions; and log streams, which hold data. A resource a kept one refers to stays in the template where it is a literal name. `discovery.json` lists everything left out under `aws_managed`.
+
+**Workloads.** A resource refers to another when one of its property values is the other's identifier, or an ARN that ends with it. A resource whose identifier names another, such as a bucket policy, an API stage or a log group `/aws/lambda/<function>`, belongs to it, and resources that refer to each other, such as a role and its managed policies, stay together. A workload is a resource nothing refers to and everything it refers to. A resource that more than one workload refers to goes to the `shared` template. A single resource with no references, or with references only to shared resources, goes to `standalone-<service>`. With `--group-by`, resources with the same tag value form one workload.
+
+**References.** Within a template, a literal ID that AWS generated, such as `vpc-0a1b2c3d`, becomes a `Ref`, and a literal name or ARN gets a `DependsOn`, unless it would close a cycle. A generated ID that refers to a shared resource becomes an `Fn::ImportValue` of an export the `shared` template adds, named `discovered-<logical id>`. Deploy `shared` first; the CDK app adds the dependency.
+
+**CDK app.** Each stack consists of L1 constructs, converted with [cdk-from-cfn](https://github.com/cdklabs/cdk-from-cfn). A property newer than the converter's resource specification is set with `addPropertyOverride`, and empty objects and empty tag lists are left out, so `cdk synth` writes the same resources as the workload template. A stack prop without a default, such as a write-only value, is read from the CDK context as `<workload>.<prop>`; `discovery.json` names them under `cdk.stacks[].context`. The app needs `npm install` before `cdk synth`. Templates of deployed stacks are not converted; their IaC exists.
+
+**What the templates leave out.** `discover` compares the resource scan with the default view of [AWS Resource Explorer](https://docs.aws.amazon.com/resource-explorer/latest/userguide/welcome.html) in the Region, or, without one, with the Resource Groups Tagging API, which lists only resources that have or had a tag. `discovery.json` lists what no scanned resource matches under `coverage.not_covered`, by resource type, and the DNS record sets of the hosted zones found, which the IaC generator does not model.
+
+**Writes and permissions.** Besides List, Describe and Get calls, `discover` calls `StartResourceScan`, `CreateGeneratedTemplate` and `DeleteGeneratedTemplate`, which create and delete CloudFormation's own records of the scan and the templates and change no resource. [`iam/preflight-cli-discover.json`](../iam/preflight-cli-discover.json) lists the permissions `discover` itself needs. The IaC generator also needs read access to the services in the account, such as the AWS managed `ReadOnlyAccess` policy; resources the role cannot read are left out of the scan without an error.
+
+**Write-only values.** Properties such as passwords and the code of a Lambda function cannot be read: they become template parameters or are left out, and `discovery.json` lists them under `write_only` with the IaC generator's warning type. Data in databases and buckets is not part of any template; `plan` says how it moves.
+
 ## Exit Codes
 
 | Code | Meaning |
@@ -124,7 +171,7 @@ The kinds of `--fail-on`:
 | `1` | Invalid arguments or input; no input scanned; an input that could not be read or fixed; a missing `--accept` file; with `--fail-on`, an input that still needs producing |
 | `2` | `scan`: a `--fail-on` finding exists; this wins over `1` |
 | `3` | A data source failed, for example a host the network blocks |
-| `4` | Live-mode authentication failed, including a profile that does not exist |
+| `4` | Live-mode or `discover` authentication failed, including a profile that does not exist |
 
 ## Reports
 

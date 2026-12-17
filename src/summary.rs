@@ -11,6 +11,8 @@ use crate::tui::{Frame, Run, Style, elapsed, fit, pad};
 
 mod moves;
 pub use moves::{compare_summary, plan_summary};
+mod discovery;
+pub use discovery::discovery_summary;
 mod inputs;
 pub use inputs::{accept_line, fix_line, inputs_summary};
 

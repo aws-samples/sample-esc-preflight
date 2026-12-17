@@ -42,7 +42,80 @@ enum Command {
     /// Compare two Regions: what --from offers that --to does not.
     #[command(after_help = COMPARE_HELP)]
     Compare(CompareArgs),
+    /// Write the IaC of an AWS account: the templates of its stacks, and templates the
+    /// CloudFormation IaC generator writes for resources no stack manages.
+    #[command(after_help = DISCOVER_HELP)]
+    Discover(DiscoverArgs),
 }
+
+#[derive(Debug, clap::Args)]
+struct DiscoverArgs {
+    /// The Region to read, where the workload runs today.
+    #[arg(long)]
+    from: String,
+    /// The new or empty directory to write the templates and `discovery.json` to.
+    #[arg(long, value_name = "DIR")]
+    out: PathBuf,
+    /// AWS profile for the account to read; default the default credential chain.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Role to assume in the account to read, on top of the profile or default
+    /// credentials.
+    #[arg(long)]
+    role_arn: Option<String>,
+    /// Only stacks and resources with this tag, `KEY` or `KEY=VALUE`, and the resources
+    /// the IaC generator relates to them.
+    #[arg(long, value_name = "KEY[=VALUE]")]
+    tag: Option<String>,
+    /// Resources whose tag of this key has the same value form one workload, such as
+    /// `awsApplication` or `app`; without it, workloads follow the references between
+    /// resources.
+    #[arg(long, value_name = "KEY")]
+    group_by: Option<String>,
+    /// The Region to move to, for the scan of the written templates.
+    #[arg(long, default_value = DEFAULT_REGION)]
+    to: String,
+    /// Apply the scan's `fix` changes to the written templates before the CDK app is
+    /// written from them.
+    #[arg(long)]
+    fix: bool,
+    /// Write no CDK app.
+    #[arg(long)]
+    no_cdk: bool,
+    /// Do not scan the written templates.
+    #[arg(long)]
+    no_scan: bool,
+    /// Minutes to wait for the resource scan and for each generated template.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=1440))]
+    wait: u64,
+    /// Per-request timeout in seconds, 1 to 3600.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    timeout: u64,
+    /// Do not print the summary or the progress line to stderr.
+    #[arg(long, short)]
+    quiet: bool,
+}
+
+const DISCOVER_HELP: &str = "\
+discover reads the account in --from with the credentials given, the account the
+workload runs in today. It writes the template of every deployed stack to <DIR>/stacks/.
+It then has the CloudFormation IaC generator scan the account (or reuses a scan of the
+last day), groups the resources no stack manages into workloads by how they refer to one
+another, and writes one template per workload to <DIR>/workloads/ and a CDK app with one
+stack per workload to <DIR>/cdk/. Last, it scans the templates for --to. The IaC
+generator calls create a resource scan and generated templates in CloudFormation, and
+delete the templates again; they change no resource.
+
+Examples:
+  preflight-cli discover --from eu-central-1 --profile <profile> --out discovered
+  preflight-cli discover --from eu-central-1 --tag app=orders --fix --out orders
+  preflight-cli discover --from eu-central-1 --group-by awsApplication --out apps
+
+Exit codes:
+  0  templates written
+  1  invalid arguments or a directory that is not empty
+  3  a call failed or a scan or template did not complete in time
+  4  authentication failed";
 
 #[derive(Debug, clap::Args)]
 struct PlanArgs {
@@ -342,6 +415,7 @@ pub fn run() -> i32 {
         Command::Scan(args) => run_scan(args),
         Command::Plan(args) => run_plan(args),
         Command::Compare(args) => run_compare(args),
+        Command::Discover(args) => run_discover(args),
     };
     result.unwrap_or_else(|e| {
         eprintln!("error: {}", printable(&e.to_string()));
@@ -1402,6 +1476,149 @@ fn run_plan(plan_args: &PlanArgs) -> Result<i32> {
         );
     }
     Ok(0)
+}
+
+fn run_discover(args: &DiscoverArgs) -> Result<i32> {
+    let facts = partition::facts(&args.from)?;
+    check_regions(Some(&args.from), &args.to)?;
+    let tag = args.tag.as_deref().map(|t| match t.split_once('=') {
+        Some((k, v)) => (k.to_string(), Some(v.to_string())),
+        None => (t.to_string(), None),
+    });
+    if tag.as_ref().is_some_and(|(k, _)| k.is_empty()) {
+        return Err(ScanError::Input("--tag needs a key".into()));
+    }
+    let started = Instant::now();
+    tui::start(
+        &format!("Discovering the IaC of {}", args.from),
+        !args.quiet,
+    );
+    let result = (|| {
+        let caller = aws_call::Caller::new(
+            &args.from,
+            &facts.target_dns_suffix,
+            args.profile.as_deref(),
+            args.role_arn.as_deref(),
+            Duration::from_secs(args.timeout),
+        )?;
+        let (account, _) = live::identity(&caller)?;
+        let mut d = crate::account_iac::run(
+            &caller,
+            &account,
+            &args.from,
+            &crate::account_iac::Options {
+                out: args.out.clone(),
+                tag: tag.clone(),
+                group_by: args.group_by.clone(),
+                wait: Duration::from_secs(args.wait * 60),
+                poll: Duration::from_secs(10),
+            },
+        )?;
+        tui::phase("checking what the templates leave out");
+        d.coverage = Some(crate::coverage::check(
+            &caller,
+            &args.from,
+            tag.as_ref(),
+            &d.scanned_ids,
+            &d.hosted_zones,
+        ));
+        Ok(d)
+    })();
+    tui::stop();
+    let mut d = result?;
+    let mut inputs: Vec<String> = Vec::new();
+    for dir in ["stacks", "workloads"] {
+        if args.out.join(dir).is_dir() {
+            inputs.push(args.out.join(dir).display().to_string());
+        }
+    }
+    let data = args.out.join(".preflight-data.json");
+    let scan = |fix: bool, quiet: bool, data_out: bool| ScanArgs {
+        paths: inputs.clone(),
+        live: false,
+        profile: None,
+        role_arn: None,
+        out: Some(args.out.join("preflight-report.json")),
+        all: false,
+        fix,
+        diff: false,
+        fix_to: None,
+        accept: None,
+        format: Format::Json,
+        data_out: data_out.then(|| data.clone()),
+        data: (!data_out).then(|| data.clone()),
+        pretty: false,
+        fail_on: Vec::new(),
+        to: args.to.clone(),
+        from: Some(args.from.clone()),
+        account: None,
+        timeout: args.timeout,
+        quiet,
+    };
+    let scanning = !args.no_scan && !inputs.is_empty();
+    if scanning && args.fix {
+        run_scan(&scan(true, true, true))?;
+    }
+    if !args.no_cdk && !d.workloads.is_empty() {
+        let templates: Vec<(String, serde_json::Value, Vec<String>)> = d
+            .workloads
+            .iter()
+            .map(|w| {
+                let t = std::fs::read_to_string(args.out.join(&w.file))
+                    .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
+                    .and_then(|s| {
+                        serde_json::from_str(&s)
+                            .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
+                    })?;
+                Ok((w.name.clone(), t, w.imports.clone()))
+            })
+            .collect::<Result<_>>()?;
+        let inputs: Vec<crate::cdk_app::Input> = templates
+            .iter()
+            .map(|(n, t, i)| crate::cdk_app::Input {
+                name: n,
+                template: t,
+                imports: i,
+            })
+            .collect();
+        d.cdk = Some(crate::cdk_app::write(&args.out.join("cdk"), &inputs)?);
+    }
+    crate::account_iac::save(&d, &args.out)?;
+    if !args.quiet {
+        let out = args.out.display().to_string();
+        // Without a scan, the scan comes next; after one, the CDK app's synth.
+        let next = if !scanning && !inputs.is_empty() {
+            Some(format!(
+                "preflight-cli scan {} --from {} --to {}",
+                inputs.join(" "),
+                args.from,
+                args.to
+            ))
+        } else {
+            d.cdk
+                .as_ref()
+                .map(|_| format!("cd {out}/cdk && npm install && npx cdk synth"))
+        };
+        eprint!(
+            "{}",
+            crate::summary::discovery_summary(
+                &d,
+                &out,
+                next.as_deref(),
+                tui::Style::for_stderr(),
+                started.elapsed()
+            )
+        );
+    }
+    let code = if scanning {
+        let first = !args.fix;
+        let code = run_scan(&scan(false, args.quiet, first))?;
+        let _ = std::fs::remove_file(&data);
+        code
+    } else {
+        0
+    };
+    Ok(code)
 }
 
 fn run_compare(args: &CompareArgs) -> Result<i32> {

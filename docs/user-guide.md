@@ -1,6 +1,6 @@
 # Preflight CLI User Guide
 
-Preflight CLI reads your infrastructure as code (IaC), checks it against what the target Region offers, by default the AWS European Sovereign Cloud (ESC), and tells you what breaks there, why, and what to change. This guide walks through the tasks: scan a repository, read the report, fix templates, accept the gaps you decided on, gate continuous integration (CI), check your target account, plan a move, compare Regions and troubleshoot. The [CLI reference](reference.md) lists every option.
+Preflight CLI reads your infrastructure as code (IaC), checks it against what the target Region offers, by default the AWS European Sovereign Cloud (ESC), and tells you what breaks there, why, and what to change. This guide walks through the tasks: scan a repository, discover an account without IaC, read the report, fix templates, accept the gaps you decided on, gate continuous integration (CI), check your target account, plan a move, compare Regions and troubleshoot. The [CLI reference](reference.md) lists every option.
 
 ![How Preflight CLI works](how-it-works.png)
 
@@ -25,6 +25,21 @@ Preflight CLI does not read CDK or Terraform source. It reads the CloudFormation
 A plan holds sensitive values unencrypted, so keep it outside the project and delete it afterwards. The command the scan prints fills in `<name>` with the configuration's path under the scanned directory, `-` for `/` and `root` for the directory itself, so the finding ids of each configuration stay the same in every run. For a CDK app or Terraform configuration that has no input yet, the scan prints the command that produces it and runs nothing.
 
 For a target other than ESC, add `--to <region>`. For a template that does not say which Region it was written for, add `--from <region>` with the Region it runs in today: hardcoded values of that Region are then fixed to use the Region the stack deploys in.
+
+## Discover an Account Without IaC
+
+Resources created in the console, or whose code is lost, have no template to scan. `discover` writes IaC from the account itself. Run it with credentials for the account the workload runs in today:
+
+```bash
+preflight-cli discover --from eu-central-1 --profile <profile> --out discovered
+preflight-cli discover --from eu-central-1 --profile <profile> --tag app=orders --fix --out orders
+```
+
+It reads the templates of the deployed stacks, has the [CloudFormation IaC generator](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/generate-IaC.html) model the resources no stack manages, and groups them into workloads by how they refer to one another: a function, its role, its log group and the API in front of it form one workload, and a VPC that several workloads use goes to a `shared` template. It then writes one CloudFormation template per workload, a TypeScript CDK app with one stack per workload, and scans the templates for the target Region. `--fix` applies the safe fixes before the CDK app is written, so the CDK code is ready for the target. `--tag app=orders` limits the run to one workload and the resources it uses, and `--group-by awsApplication` groups by a tag you already keep.
+
+The summary also lists what the templates leave out: resource types the IaC generator cannot model, from AWS Resource Explorer, and the DNS record sets of hosted zones. A resource scan takes about 10 minutes per 1,000 resources, and `discover` reuses a scan of the last day. The [CLI reference](reference.md#discover) lists how resources are grouped, what is left out and the permissions.
+
+The templates describe the resources as they are, with their names and settings, so they are the starting point for the IaC of the target, not a finished deployment. Review them before you deploy: write-only values such as passwords and Lambda code are parameters, which the CDK app reads from the context, and `discovery.json` lists them.
 
 ## Read the Report
 

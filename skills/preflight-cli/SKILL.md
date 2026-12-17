@@ -2,9 +2,9 @@
 name: preflight-cli
 description: Prepare CDK, CloudFormation or Terraform code for another AWS Region or partition, such as the AWS European Sovereign Cloud (ESC), AWS GovCloud (US) or another Region of the global partition. Runs the Preflight CLI scanner, applies the changes it marks as safe, asks before the ones it proposes, and records the rest for the owner. Use when the user wants to check, migrate, port or make infrastructure code ready for a target Region or partition, or remove hardcoded Regions, zones, partitions or account IDs.
 license: MIT-0
-compatibility: Needs the Preflight CLI 0.4.1 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.1) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
+compatibility: Needs the Preflight CLI 0.5.0 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.5.0) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
 metadata:
-  version: "0.4.1"
+  version: "0.5.0"
 ---
 
 # Preflight CLI
@@ -23,7 +23,9 @@ The `preflight-cli` CLI decides what changes; you apply its decisions in the sou
 
 ## 1. Target and input
 
-Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `preflight-cli --version`; if it is missing or older than 0.4.1, give the user the install command from `compatibility` above and stop.
+Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `preflight-cli --version`; if it is missing or older than 0.5.0, give the user the install command from `compatibility` above and stop.
+
+If the resources have no IaC, for example because they were created in the console, tell the user that `preflight-cli discover` writes templates and a CDK app from the account, and stop; do not run it yourself, because it starts a CloudFormation resource scan in the account.
 
 Scan the project root first; the CLI finds every template, `cdk.out` and plan JSON in it, and lists each CDK app or Terraform configuration without one as an input with `status` `needs_input` and the `command` that produces it. Produce those inputs for the target as below, then scan again with the produced inputs added as paths, and ignore a `needs_input` entry whose input you passed. Synth and plan run the project's code: run them only for code the user trusts, otherwise ask the user to produce the input. Create a temporary directory outside the repository (`mktemp -d`, called `<tmp>` below) for plan files and the reports, and delete it on every exit, each stop included; never write them into the project.
 

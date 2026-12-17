@@ -16,6 +16,7 @@ It runs locally, edits files only when you ask it to, and makes no AI model call
 
 * Find out whether the infrastructure as code (IaC) behind your landing zone and workloads deploys in ESC, before you build anything there.
 * Fix hardcoded partitions, Regions and DNS suffixes in your templates with one command, and review the result as a diff.
+* Turn an account built without IaC into CloudFormation templates and a CDK app, one stack per workload, with `discover` and the CloudFormation IaC generator.
 * Give your coding agent a deterministic check through the [agent skill](#agent-skill), instead of trial and error.
 * Fail a continuous integration (CI) pipeline on what the target does not offer, and show the findings in code scanning.
 * Analyze and remediate many repositories with [AWS Transform](docs/aws-transform.md).
@@ -25,7 +26,7 @@ It runs locally, edits files only when you ask it to, and makes no AI model call
 Install it with [Rust](https://www.rust-lang.org/tools/install) 1.99 or later:
 
 ```bash
-cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.1
+cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.5.0
 ```
 
 To upgrade, run the same command with the new tag. `cargo uninstall preflight-cli` removes it.
@@ -42,7 +43,7 @@ preflight-cli scan . --fail-on blocker -q --out esc-report.json   # fail a pipel
 
 `scan` finds the templates, CDK `cdk.out` directories and Terraform plans in the current directory. For a CDK app without `cdk.out` or a Terraform configuration without a plan, it prints the command that produces one. The summary goes to stderr, and the JSON report to `--out <file>`, or to stdout when stdout is redirected.
 
-`plan` says how each resource reaches the target, and `compare --from <region>` lists what one Region offers and another does not. Every command, option and exit code is in the [CLI reference](docs/reference.md).
+For resources without IaC, `discover --from <region> --out <dir>` writes templates and a CDK app from the account and scans them. `plan` says how each resource reaches the target, and `compare --from <region>` lists what one Region offers and another does not. Every command, option and exit code is in the [CLI reference](docs/reference.md).
 
 ## Agent Skill
 

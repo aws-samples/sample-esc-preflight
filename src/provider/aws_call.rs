@@ -78,6 +78,9 @@ pub struct Caller {
     http: reqwest::blocking::Client,
 }
 
+/// The parameter that carries the raw JSON body of a REST-JSON call.
+pub const BODY: &str = "@body";
+
 /// Throttled calls are retried with exponential backoff, about 15 s in total.
 const MAX_ATTEMPTS: u32 = 5;
 
@@ -224,8 +227,9 @@ impl Caller {
             return Ok(Outcome::Ok(text));
         }
         match header_code.or_else(|| error_code(&text)) {
-            // A denial keeps its message: SSM, for one, explains why it denied.
-            Some(code) if code.starts_with("AccessDenied") => {
+            // A denial keeps its message: SSM, for one, explains why it denied. So does a
+            // validation error, whose code alone says nothing.
+            Some(code) if code.starts_with("AccessDenied") || code == "ValidationError" => {
                 Ok(Outcome::Error(match error_message(&text) {
                     Some(m) => format!("{code}: {m}"),
                     None => code,
@@ -268,6 +272,10 @@ fn request(svc: &Service, op: &str, uri: &str, params: &[(&str, &str)]) -> (Requ
                     ),
                 ),
             ];
+            // A body with lists or numbers is passed whole as the `BODY` parameter.
+            if let Some((_, raw)) = params.iter().find(|(k, _)| *k == BODY) {
+                return (req("/", headers), (*raw).to_string());
+            }
             let body: serde_json::Map<String, serde_json::Value> = params
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), serde_json::Value::from(*v)))
@@ -276,6 +284,23 @@ fn request(svc: &Service, op: &str, uri: &str, params: &[(&str, &str)]) -> (Requ
                 req("/", headers),
                 serde_json::Value::Object(body).to_string(),
             )
+        }
+        // A REST-JSON body, such as Resource Explorer's, is passed as the `BODY` parameter.
+        _ if params.iter().any(|(k, _)| *k == BODY) => {
+            let body = params
+                .iter()
+                .find(|(k, _)| *k == BODY)
+                .map_or("", |(_, v)| v);
+            let rest: Vec<(&str, &str)> =
+                params.iter().copied().filter(|(k, _)| *k != BODY).collect();
+            let q = encode(&rest);
+            let path = if q.is_empty() {
+                uri.to_string()
+            } else {
+                format!("{uri}?{q}")
+            };
+            let headers = vec![("content-type".into(), "application/json".into())];
+            (req(&path, headers), body.to_string())
         }
         _ => {
             let q = encode(params);

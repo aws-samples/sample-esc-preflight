@@ -1,0 +1,51 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadStacks",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeStacks",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "IacGeneratorScan",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:ListResourceScans",
+        "cloudformation:StartResourceScan",
+        "cloudformation:DescribeResourceScan",
+        "cloudformation:ListResourceScanResources",
+        "cloudformation:ListResourceScanRelatedResources",
+        "cloudformation:GetResource",
+        "cloudformation:ListResources",
+        "cloudformation:ListTypes"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "IacGeneratorTemplates",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:CreateGeneratedTemplate",
+        "cloudformation:DescribeGeneratedTemplate",
+        "cloudformation:GetGeneratedTemplate",
+        "cloudformation:DeleteGeneratedTemplate"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CoverageAndOwnership",
+      "Effect": "Allow",
+      "Action": [
+        "resource-explorer-2:Search",
+        "tag:GetResources",
+        "route53:GetHostedZone",
+        "ssm:ListDocuments"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
