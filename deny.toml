@@ -9,6 +9,9 @@ wildcards = "deny"
 
 [advisories]
 yanked = "deny"
+# unsafe-libyaml, unmaintained, comes with serde_yaml, which cdk-from-cfn needs; it parses only
+# the templates discover writes.
+ignore = [{ id = "RUSTSEC-2024-0449", reason = "needed by cdk-from-cfn; parses only templates discover writes" }]
 
 [sources]
 unknown-registry = "deny"
