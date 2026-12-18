@@ -1173,7 +1173,7 @@
       "source": {
         "guide": {
           "page": "documentdb",
-          "text": "Engine versions 3.6 and 8.0 are not available"
+          "text": "Engine version 3.6 is not available"
         }
       },
       "types": [
@@ -1188,14 +1188,6 @@
         {
           "path": "engine_version",
           "prefix": "3.6"
-        },
-        {
-          "path": "EngineVersion",
-          "prefix": "8.0"
-        },
-        {
-          "path": "engine_version",
-          "prefix": "8.0"
         }
       ]
     },
@@ -12261,36 +12253,6 @@
       ]
     },
     {
-      "id": "cn-gamelift-windows-2022",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-cn"
-        ]
-      },
-      "source": {
-        "guide": {
-          "page": "gamelift",
-          "text": "Windows Server 2022 is not available for Amazon GameLift Servers managed hosting",
-          "partition": "aws-cn"
-        }
-      },
-      "types": [
-        "AWS::GameLift::Build",
-        "aws_gamelift_build"
-      ],
-      "when": [
-        {
-          "path": "OperatingSystem",
-          "equals": "WINDOWS_2022"
-        },
-        {
-          "path": "operating_system",
-          "equals": "WINDOWS_2022"
-        }
-      ]
-    },
-    {
       "id": "cn-glue-cloudwatch-encryption-ningxia",
       "kind": "deviation",
       "scope": {
@@ -18375,25 +18337,6 @@
           "path": "logging_info.broker_logs.firehose.enabled",
           "equals": "true"
         }
-      ]
-    },
-    {
-      "id": "gov-mwaa-provisioned",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-us-gov"
-        ]
-      },
-      "source": {
-        "guide": {
-          "partition": "aws-us-gov",
-          "page": "govcloud-mwaa",
-          "text": "MWAA Provisioned is not available"
-        }
-      },
-      "types": [
-        "aws_mwaa_environment"
       ]
     },
     {
