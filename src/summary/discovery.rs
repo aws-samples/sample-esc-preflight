@@ -95,7 +95,7 @@ pub fn discovery_summary(
             f.para(
                 &format!("  {} ", pen.note()),
                 &format!(
-                    "{} need a value the account does not return, such as a password or the code of a Lambda function: the template has a parameter for it.",
+                    "{} need a value the account does not return, such as a password or the code of a Lambda function: the template has a parameter for it or leaves it out, and discovery.json lists them.",
                     plural_n(needs, "resource")
                 ),
             );

@@ -39,7 +39,7 @@ It reads the templates of the deployed stacks, has the [CloudFormation IaC gener
 
 The summary also lists what the templates leave out: resource types the IaC generator cannot model, from AWS Resource Explorer, and the DNS record sets of hosted zones. A resource scan takes about 10 minutes per 1,000 resources, and `discover` reuses a scan of the last day. The [CLI reference](reference.md#discover) lists how resources are grouped, what is left out and the permissions.
 
-The templates describe the resources as they are, with their names and settings, so they are the starting point for the IaC of the target, not a finished deployment. Review them before you deploy: write-only values such as passwords and Lambda code are parameters, which the CDK app reads from the context, and `discovery.json` lists them.
+The templates describe the resources as they are, with their names and settings, so they are the starting point for the IaC of the target, not a finished deployment. Review them before you commit or deploy them: write-only values such as passwords and Lambda code are parameters or missing, and `discovery.json` lists them; the CDK app reads the parameters from the context. Other values, such as environment variables, are written as read.
 
 ## Read the Report
 

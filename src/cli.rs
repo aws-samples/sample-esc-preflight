@@ -63,13 +63,13 @@ struct DiscoverArgs {
     /// credentials.
     #[arg(long)]
     role_arn: Option<String>,
-    /// Only stacks and resources with this tag, `KEY` or `KEY=VALUE`, and the resources
-    /// the IaC generator relates to them.
+    /// Only stacks that carry this tag, `KEY` or `KEY=VALUE`, resources with it, and
+    /// the resources the IaC generator relates to them directly.
     #[arg(long, value_name = "KEY[=VALUE]")]
     tag: Option<String>,
-    /// Resources whose tag of this key has the same value form one workload, such as
-    /// `awsApplication` or `app`; without it, workloads follow the references between
-    /// resources.
+    /// Workloads whose first resources have the same value of this tag form one
+    /// workload, such as `awsApplication` or `app`; without it, workloads follow the
+    /// references between resources alone.
     #[arg(long, value_name = "KEY")]
     group_by: Option<String>,
     /// The Region to move to, for the scan of the written templates.
@@ -77,7 +77,7 @@ struct DiscoverArgs {
     to: String,
     /// Apply the scan's `fix` changes to the written templates before the CDK app is
     /// written from them.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "no_scan")]
     fix: bool,
     /// Write no CDK app.
     #[arg(long)]
@@ -113,7 +113,8 @@ Examples:
 
 Exit codes:
   0  templates written
-  1  invalid arguments or a directory that is not empty
+  1  invalid arguments, a directory that is not empty, or a template the scan could
+     not read or fix
   3  a call failed or a scan or template did not complete in time
   4  authentication failed";
 
@@ -1480,7 +1481,9 @@ fn run_plan(plan_args: &PlanArgs) -> Result<i32> {
 
 fn run_discover(args: &DiscoverArgs) -> Result<i32> {
     let facts = partition::facts(&args.from)?;
-    check_regions(Some(&args.from), &args.to)?;
+    if !args.no_scan {
+        check_regions(Some(&args.from), &args.to)?;
+    }
     let tag = args.tag.as_deref().map(|t| match t.split_once('=') {
         Some((k, v)) => (k.to_string(), Some(v.to_string())),
         None => (t.to_string(), None),
@@ -1556,69 +1559,70 @@ fn run_discover(args: &DiscoverArgs) -> Result<i32> {
         quiet,
     };
     let scanning = !args.no_scan && !inputs.is_empty();
-    if scanning && args.fix {
-        run_scan(&scan(true, true, true))?;
-    }
-    if !args.no_cdk && !d.workloads.is_empty() {
-        let templates: Vec<(String, serde_json::Value, Vec<String>)> = d
-            .workloads
-            .iter()
-            .map(|w| {
-                let t = std::fs::read_to_string(args.out.join(&w.file))
-                    .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
-                    .and_then(|s| {
-                        serde_json::from_str(&s)
-                            .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
-                    })?;
-                Ok((w.name.clone(), t, w.imports.clone()))
-            })
-            .collect::<Result<_>>()?;
-        let inputs: Vec<crate::cdk_app::Input> = templates
-            .iter()
-            .map(|(n, t, i)| crate::cdk_app::Input {
-                name: n,
-                template: t,
-                imports: i,
-            })
-            .collect();
-        d.cdk = Some(crate::cdk_app::write(&args.out.join("cdk"), &inputs)?);
-    }
-    crate::account_iac::save(&d, &args.out)?;
-    if !args.quiet {
-        let out = args.out.display().to_string();
-        // Without a scan, the scan comes next; after one, the CDK app's synth.
-        let next = if !scanning && !inputs.is_empty() {
-            Some(format!(
-                "preflight-cli scan {} --from {} --to {}",
-                inputs.join(" "),
-                args.from,
-                args.to
-            ))
+    // The saved public data of the first scan serves the second; it goes on every path.
+    let code = (|| {
+        if scanning && args.fix {
+            run_scan(&scan(true, true, true))?;
+        }
+        if !args.no_cdk && !d.workloads.is_empty() {
+            let templates: Vec<(String, serde_json::Value, Vec<String>)> = d
+                .workloads
+                .iter()
+                .map(|w| {
+                    let t = std::fs::read_to_string(args.out.join(&w.file))
+                        .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
+                        .and_then(|s| {
+                            serde_json::from_str(&s)
+                                .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
+                        })?;
+                    Ok((w.name.clone(), t, w.imports.clone()))
+                })
+                .collect::<Result<_>>()?;
+            let inputs: Vec<crate::cdk_app::Input> = templates
+                .iter()
+                .map(|(n, t, i)| crate::cdk_app::Input {
+                    name: n,
+                    template: t,
+                    imports: i,
+                })
+                .collect();
+            d.cdk = Some(crate::cdk_app::write(&args.out.join("cdk"), &inputs)?);
+        }
+        crate::account_iac::save(&d, &args.out)?;
+        if !args.quiet {
+            let out = args.out.display().to_string();
+            // Without a scan, the scan comes next; after one, the CDK app's synth.
+            let next = if !scanning && !inputs.is_empty() {
+                Some(format!(
+                    "preflight-cli scan {} --from {} --to {}",
+                    inputs.join(" "),
+                    args.from,
+                    args.to
+                ))
+            } else {
+                d.cdk
+                    .as_ref()
+                    .map(|_| format!("cd {out}/cdk && npm install && npx cdk synth"))
+            };
+            eprint!(
+                "{}",
+                crate::summary::discovery_summary(
+                    &d,
+                    &out,
+                    next.as_deref(),
+                    tui::Style::for_stderr(),
+                    started.elapsed()
+                )
+            );
+        }
+        if scanning {
+            run_scan(&scan(false, args.quiet, !args.fix))
         } else {
-            d.cdk
-                .as_ref()
-                .map(|_| format!("cd {out}/cdk && npm install && npx cdk synth"))
-        };
-        eprint!(
-            "{}",
-            crate::summary::discovery_summary(
-                &d,
-                &out,
-                next.as_deref(),
-                tui::Style::for_stderr(),
-                started.elapsed()
-            )
-        );
-    }
-    let code = if scanning {
-        let first = !args.fix;
-        let code = run_scan(&scan(false, args.quiet, first))?;
-        let _ = std::fs::remove_file(&data);
-        code
-    } else {
-        0
-    };
-    Ok(code)
+            Ok(0)
+        }
+    })();
+    let _ = std::fs::remove_file(&data);
+    code
 }
 
 fn run_compare(args: &CompareArgs) -> Result<i32> {

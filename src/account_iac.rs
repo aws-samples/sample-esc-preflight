@@ -226,14 +226,18 @@ fn write(p: &Path, text: &str) -> Result<()> {
         .map_err(|e| ScanError::Input(format!("cannot write {}: {e}", p.display())))
 }
 
-/// Every stack with its template under `stacks/`. A stack the tag filter names no
-/// resource of is still read when it carries the tag itself.
+/// Every stack with its template under `stacks/`; with a tag filter, every stack that
+/// carries the tag itself.
 fn read_stacks(caller: &impl Call, cfn: &Service, o: &Options, d: &mut Discovery) -> Result<()> {
     let mut taken = BTreeSet::new();
     for stack in pages(caller, cfn, "DescribeStacks", &[], "Stacks")? {
         let name = xml_first(&stack, "StackName").unwrap_or_default();
         let status = xml_first(&stack, "StackStatus").unwrap_or_default();
-        if status == "REVIEW_IN_PROGRESS" || status.starts_with("DELETE_") {
+        // A stack whose deletion failed still manages the resources it kept.
+        if matches!(
+            status.as_str(),
+            "REVIEW_IN_PROGRESS" | "DELETE_IN_PROGRESS" | "DELETE_COMPLETE"
+        ) {
             continue;
         }
         if let Some((key, value)) = &o.tag {
@@ -327,14 +331,20 @@ fn generate(
         all.clone()
     };
     let managed = all.iter().filter(|r| managed_by_stack(r)).count();
-    for r in &all {
+    // The hosted zones of the selection, for their record sets.
+    for r in &selected {
         let res = resource(r);
         if res.kind == "AWS::Route53::HostedZone"
             && let Some((_, id)) = res.id.first()
         {
             d.hosted_zones.push(id.clone());
         }
-        d.scanned_ids.extend(res.id.into_iter().map(|(_, v)| v));
+    }
+    for r in &all {
+        let res = resource(r);
+        let ids: Vec<String> = res.id.into_iter().map(|(_, v)| v).collect();
+        d.scanned_ids
+            .extend(crate::workloads::distinctive(&ids).cloned());
     }
     let mut aws_managed = Vec::new();
     // In the order found, each batch of resources followed by the resources related to
@@ -402,7 +412,7 @@ fn generate(
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |t| t.as_secs());
-    // Up to five templates generate at once, the account's limit. A template over 1 MB
+    // Four templates generate at once, one below the account's limit of five. A template over 1 MB
     // fails; its resources are then split in two and generated again, until each fits.
     let queue = std::sync::Mutex::new(
         included
@@ -474,11 +484,28 @@ fn generate(
         match got {
             Ok(b) => {
                 d.not_generated.extend(b.failed);
-                d.write_only.extend(b.write_only);
-                parameters.extend(b.parameters);
+                // Two batches can name resources and parameters alike: rename within
+                // the batch before merging.
+                let mut rename = BTreeMap::new();
+                let names = b.units.iter().map(|u| u.logical.clone());
+                for old in names.chain(b.parameters.keys().cloned()) {
+                    let new = unique_logical(&old, &mut logicals);
+                    if new != old {
+                        rename.insert(old, new);
+                    }
+                }
+                let renamed = |n: &str| rename.get(n).cloned().unwrap_or_else(|| n.to_string());
+                for (k, v) in b.write_only {
+                    d.write_only.insert(renamed(&k), v);
+                }
+                for (k, v) in b.parameters {
+                    parameters.insert(renamed(&k), v);
+                }
                 for mut u in b.units {
-                    // Two batches can name resources alike.
-                    u.logical = unique_logical(&u.logical, &mut logicals);
+                    u.logical = renamed(&u.logical);
+                    if !rename.is_empty() {
+                        rename_refs(&mut u.body, &rename);
+                    }
                     units.push(u);
                 }
             }
@@ -567,7 +594,8 @@ fn drop_service_owned(
         "Amazon EKS",
         "ElastiCache",
         "Created By Amazon Workspaces",
-        "arn:aws:ecs:",
+        // An ECS task's interface names its ARN, in any partition.
+        ":ecs:",
     ];
     let owned: BTreeSet<String> = units
         .iter()
@@ -617,6 +645,7 @@ fn tag_value(body: &serde_json::Value, key: &str) -> Option<String> {
 /// A COMPLETE scan of at most a day, or a new full scan, and whether it was reused.
 fn scan(caller: &impl Call, cfn: &Service, o: &Options) -> Result<(String, bool)> {
     let now = std::time::SystemTime::now();
+    let mut running = None;
     for s in pages(
         caller,
         cfn,
@@ -637,13 +666,29 @@ fn scan(caller: &impl Call, cfn: &Service, o: &Options) -> Result<(String, bool)
         {
             return Ok((id, true));
         }
+        // An account runs one scan at a time: wait for a full one in progress.
+        if running.is_none() && full && xml_first(&s, "Status").as_deref() == Some("IN_PROGRESS") {
+            running = xml_first(&s, "ResourceScanId");
+        }
     }
-    crate::tui::phase("starting a resource scan; this takes about 10 minutes per 1,000 resources");
-    let body = caller
-        .call(cfn, "StartResourceScan", "POST", "/", &[])
-        .body("StartResourceScan")?;
-    let id = xml_first(&body, "ResourceScanId")
-        .ok_or_else(|| ScanError::DataSource("StartResourceScan: no ResourceScanId".into()))?;
+    let (id, reused) = match running {
+        Some(id) => {
+            crate::tui::phase("waiting for the resource scan in progress");
+            (id, true)
+        }
+        None => {
+            crate::tui::phase(
+                "starting a resource scan; this takes about 10 minutes per 1,000 resources",
+            );
+            let body = caller
+                .call(cfn, "StartResourceScan", "POST", "/", &[])
+                .body("StartResourceScan")?;
+            let id = xml_first(&body, "ResourceScanId").ok_or_else(|| {
+                ScanError::DataSource("StartResourceScan: no ResourceScanId".into())
+            })?;
+            (id, false)
+        }
+    };
     wait(o, "the resource scan", || {
         let b = caller
             .call(
@@ -665,7 +710,7 @@ fn scan(caller: &impl Call, cfn: &Service, o: &Options) -> Result<(String, bool)
             _ => None,
         })
     })?;
-    Ok((id, false))
+    Ok((id, reused))
 }
 
 /// One generated template, read and then deleted from CloudFormation.
@@ -739,14 +784,34 @@ fn template(
         Ok(batch(&described, &doc))
     })();
     // Generated templates count against a quota of 1,000 per account.
-    let _ = caller.call(
-        cfn,
-        "DeleteGeneratedTemplate",
-        "POST",
-        "/",
-        &[("GeneratedTemplateName", name)],
-    );
-    result
+    let deleted = caller
+        .call(
+            cfn,
+            "DeleteGeneratedTemplate",
+            "POST",
+            "/",
+            &[("GeneratedTemplateName", name)],
+        )
+        .body("DeleteGeneratedTemplate");
+    let left = |e: &ScanError| {
+        format!(
+            "the generated template {name} was not deleted ({e}); delete it in the IaC generator of the CloudFormation console"
+        )
+    };
+    match (result, deleted) {
+        (r, Ok(_)) => r,
+        (Ok(mut b), Err(e)) => {
+            b.failed.push(Unread {
+                stack: name.into(),
+                reason: left(&e),
+            });
+            Ok(b)
+        }
+        (Err(ScanError::DataSource(m)), Err(e)) => {
+            Err(ScanError::DataSource(format!("{m}; {}", left(&e))))
+        }
+        (Err(r), Err(_)) => Err(r),
+    }
 }
 
 fn batch(b: &str, doc: &serde_json::Value) -> Batch {
@@ -796,7 +861,7 @@ fn wait<T>(o: &Options, what: &str, mut check: impl FnMut() -> Result<Option<T>>
         }
         if start.elapsed() > o.wait {
             return Err(ScanError::DataSource(format!(
-                "{what} did not complete within {} minutes; run discover again later, which reuses a completed scan",
+                "{what} did not complete within {} minutes; run discover again later into a new or empty directory, which waits for or reuses the scan",
                 o.wait.as_secs() / 60
             )));
         }
@@ -985,7 +1050,13 @@ fn file_name(s: &str) -> String {
             }
         })
         .collect();
-    if n.is_empty() { "stack".into() } else { n }
+    if n.is_empty() {
+        "stack".into()
+    } else if crate::workloads::reserved_on_windows(&n) {
+        format!("{n}_")
+    } else {
+        n
+    }
 }
 
 /// A logical ID no other has, ignoring case, since the CDK app's variable names are
@@ -1000,10 +1071,43 @@ fn unique_logical(base: &str, taken: &mut BTreeSet<String>) -> String {
     n
 }
 
+/// Points `Ref`, `Fn::GetAtt` and `DependsOn` in `v` at the new names in `rename`.
+fn rename_refs(v: &mut serde_json::Value, rename: &BTreeMap<String, String>) {
+    use serde_json::Value;
+    match v {
+        Value::Object(o) => {
+            for (k, x) in o.iter_mut() {
+                match (k.as_str(), &mut *x) {
+                    ("Ref" | "DependsOn", Value::String(n)) => {
+                        if let Some(new) = rename.get(n.as_str()) {
+                            *n = new.clone();
+                        }
+                    }
+                    ("Fn::GetAtt" | "DependsOn", Value::Array(a)) if !a.is_empty() => {
+                        let all = k == "DependsOn";
+                        for (i, e) in a.iter_mut().enumerate() {
+                            if let Value::String(n) = e
+                                && (all || i == 0)
+                                && let Some(new) = rename.get(n.as_str())
+                            {
+                                *n = new.clone();
+                            }
+                        }
+                    }
+                    _ => rename_refs(x, rename),
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| rename_refs(x, rename)),
+        _ => {}
+    }
+}
+
+/// A file name no other has, ignoring case, as on Windows and macOS.
 fn unique(base: &str, taken: &mut BTreeSet<String>) -> String {
     let mut n = base.to_string();
     let mut i = 2;
-    while !taken.insert(n.clone()) {
+    while !taken.insert(n.to_ascii_lowercase()) {
         n = format!("{base}-{i}");
         i += 1;
     }
@@ -1188,6 +1292,61 @@ mod tests {
             "preflight-cli-discover-{name}-{}",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn a_scan_in_progress_is_waited_for_and_a_template_not_deleted_is_reported() {
+        let out = tmp("running");
+        let _ = std::fs::remove_dir_all(&out);
+        let mut f = fake();
+        f.answers.insert(
+            "ListResourceScans",
+            "<ResourceScanSummaries><member><ResourceScanId>arn:running</ResourceScanId><Status>IN_PROGRESS</Status></member></ResourceScanSummaries>".into(),
+        );
+        f.answers.remove("DeleteGeneratedTemplate");
+        let d = run(&f, "1", "eu-central-1", &options(out.clone())).unwrap();
+        let calls = f.calls.lock().unwrap();
+        assert!(!calls.iter().any(|(o, _)| o == "StartResourceScan"));
+        assert!(
+            calls
+                .iter()
+                .any(|(o, p)| o == "DescribeResourceScan" && p[0].1 == "arn:running")
+        );
+        assert!(d.resource_scan.as_ref().unwrap().reused);
+        let left: Vec<&Unread> = d
+            .not_generated
+            .iter()
+            .filter(|u| u.reason.contains("was not deleted"))
+            .collect();
+        assert_eq!(left.len(), 1, "{:?}", d.not_generated);
+        assert!(left[0].stack.starts_with("preflight-cli-"));
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn a_name_two_batches_use_is_renamed_with_its_references() {
+        let rename = BTreeMap::from([("Role".to_string(), "Role2".to_string())]);
+        let mut v = serde_json::json!({
+            "Properties": { "Role": { "Fn::GetAtt": ["Role", "Arn"] }, "Name": { "Ref": "Role" }, "Other": "Role" },
+            "DependsOn": ["Role", "Bucket"]
+        });
+        rename_refs(&mut v, &rename);
+        assert_eq!(
+            v,
+            serde_json::json!({
+                "Properties": { "Role": { "Fn::GetAtt": ["Role2", "Arn"] }, "Name": { "Ref": "Role2" }, "Other": "Role" },
+                "DependsOn": ["Role2", "Bucket"]
+            })
+        );
+    }
+
+    #[test]
+    fn stack_files_differ_in_more_than_case_and_avoid_device_names() {
+        let mut taken = BTreeSet::new();
+        assert_eq!(unique(&file_name("App"), &mut taken), "App");
+        assert_eq!(unique(&file_name("app"), &mut taken), "app-2");
+        assert_eq!(file_name("CON"), "CON_");
+        assert_eq!(crate::workloads::slug("com1"), "com1-workload");
     }
 
     #[test]

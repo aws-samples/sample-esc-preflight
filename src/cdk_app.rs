@@ -54,8 +54,21 @@ pub fn write(dir: &Path, inputs: &[Input]) -> Result<CdkApp> {
         ..CdkApp::default()
     };
     let mut converted = Vec::new();
+    // Class names by workload, unique: `api-2` and `api2` would both be `Api2Stack`.
+    let mut classes: BTreeMap<&str, String> = BTreeMap::new();
+    let mut taken = std::collections::BTreeSet::new();
     for i in inputs {
-        let class = class_name(i.name);
+        let base = class_name(i.name);
+        let mut class = base.clone();
+        let mut k = 2;
+        while !taken.insert(class.clone()) {
+            class = format!("{}{k}Stack", base.trim_end_matches("Stack"));
+            k += 1;
+        }
+        classes.insert(i.name, class.clone());
+    }
+    for i in inputs {
+        let class = classes[i.name].clone();
         match convert(i.template, &class) {
             Ok((ts, overrides)) => {
                 let file = format!("lib/{}-stack.ts", i.name);
@@ -83,13 +96,33 @@ pub fn write(dir: &Path, inputs: &[Input]) -> Result<CdkApp> {
         ));
     }
     bin.push_str("\nconst app = new cdk.App();\n");
-    // Imported stacks first, so their exports exist.
+    // Each stack after the stacks it imports from, so their exports exist.
     let names: Vec<&str> = converted.iter().map(|(i, ..)| i.name).collect();
-    let mut order: Vec<usize> = (0..converted.len()).collect();
-    order.sort_by_key(|&k| !converted[k].0.imports.is_empty());
+    let mut order: Vec<usize> = Vec::new();
+    let mut placed = vec![false; converted.len()];
+    while order.len() < converted.len() {
+        let before = order.len();
+        for k in 0..converted.len() {
+            let ready = converted[k]
+                .0
+                .imports
+                .iter()
+                .filter_map(|x| names.iter().position(|n| n == x))
+                .all(|d| placed[d]);
+            if !placed[k] && ready {
+                placed[k] = true;
+                order.push(k);
+            }
+        }
+        if order.len() == before {
+            // A cycle, which `discover` does not write; keep the rest in order.
+            order.extend((0..converted.len()).filter(|&k| !placed[k]));
+            break;
+        }
+    }
     for k in order {
         let (i, class, context) = &converted[k];
-        let var = var_name(i.name);
+        let var = var_name(class);
         let props: Vec<String> = context
             .iter()
             .map(|p| format!("  {p}: app.node.getContext('{}.{p}'),", i.name))
@@ -103,7 +136,10 @@ pub fn write(dir: &Path, inputs: &[Input]) -> Result<CdkApp> {
             }
         ));
         for imp in i.imports.iter().filter(|x| names.contains(&x.as_str())) {
-            bin.push_str(&format!("{var}.addDependency({});\n", var_name(imp)));
+            bin.push_str(&format!(
+                "{var}.addDependency({});\n",
+                var_name(&classes[imp.as_str()])
+            ));
         }
     }
     put(&dir.join("bin/app.ts"), &bin)?;
@@ -290,9 +326,9 @@ pub fn class_name(name: &str) -> String {
     out + "Stack"
 }
 
-fn var_name(name: &str) -> String {
-    let c = class_name(name);
-    let mut ch = c.chars();
+/// `OrdersApiStack` -> `ordersApiStack`.
+fn var_name(class: &str) -> String {
+    let mut ch = class.chars();
     ch.next()
         .map(|f| f.to_ascii_lowercase().to_string() + ch.as_str())
         .unwrap_or_default()
@@ -356,9 +392,45 @@ mod tests {
     }
 
     #[test]
+    fn stacks_follow_what_they_import_and_class_names_stay_unique() {
+        let dir =
+            std::env::temp_dir().join(format!("preflight-cli-cdk-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let t = json!({ "Resources": { "Vpc": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.0.0.0/16" } } } });
+        let (one, two) = (vec!["api-1".to_string()], vec!["api2".to_string()]);
+        let input = |name, imports| Input {
+            name,
+            template: &t,
+            imports,
+        };
+        let app = write(
+            &dir,
+            &[
+                input("api2", &one),
+                input("api-2", &two),
+                input("api-1", &[]),
+            ],
+        )
+        .unwrap();
+        let classes: Vec<&str> = app.stacks.iter().map(|s| s.stack.as_str()).collect();
+        assert_eq!(classes, ["Api2Stack", "Api22Stack", "Api1Stack"]);
+        let bin = std::fs::read_to_string(dir.join("bin/app.ts")).unwrap();
+        let at = |c: &str| bin.find(&format!("new {c}(")).unwrap();
+        assert!(
+            at("Api1Stack") < at("Api2Stack") && at("Api2Stack") < at("Api22Stack"),
+            "{bin}"
+        );
+        assert!(
+            bin.contains("api22Stack.addDependency(api2Stack);"),
+            "{bin}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn names() {
         assert_eq!(class_name("orders-api"), "OrdersApiStack");
         assert_eq!(class_name("1-x"), "W1XStack");
-        assert_eq!(var_name("standalone-s3"), "standaloneS3Stack");
+        assert_eq!(var_name("StandaloneS3Stack"), "standaloneS3Stack");
     }
 }
