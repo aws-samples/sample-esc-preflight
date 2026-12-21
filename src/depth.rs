@@ -270,7 +270,11 @@ pub fn checks(template: &Template, target_region: &str) -> BTreeMap<String, Vec<
     for r in template.resources.values() {
         let mut found = Vec::new();
         let (p, rt) = (r.deployed_properties(), r.deployed_type());
-        for (_, path, kind) in SINGLE.iter().filter(|(t, ..)| *t == rt) {
+        // What the provider computed for a resource the state holds, and a first apply
+        // does not know, such as an instance's zone, is no value the input chose.
+        let unset = template.unset(r);
+        let chosen = |path: &str| !unset.contains(path.split(['.', '[']).next().unwrap_or(path));
+        for (_, path, kind) in SINGLE.iter().filter(|(t, p, _)| *t == rt && chosen(p)) {
             let (key, list) = match path.strip_suffix("[]") {
                 Some(k) => (k, true),
                 None => (*path, false),
@@ -294,14 +298,17 @@ pub fn checks(template: &Template, target_region: &str) -> BTreeMap<String, Vec<
                 }
             }
         }
-        for (_, e, v, kind) in ENGINES.iter().filter(|(t, ..)| *t == rt) {
+        for (_, e, v, kind) in ENGINES.iter().filter(|(t, _, v, _)| *t == rt && chosen(v)) {
             if let (Some(engine), Some(version)) = (p[*e].as_str(), p[*v].as_str()) {
                 // Engine names are case-insensitive in the APIs and lowercase in the data.
                 let engine = engine.to_ascii_lowercase();
                 found.push(check(*kind, v, &format!("{engine} {version}")));
             }
         }
-        for (_, v, engine, kind) in FIXED_ENGINES.iter().filter(|(t, ..)| *t == rt) {
+        for (_, v, engine, kind) in FIXED_ENGINES
+            .iter()
+            .filter(|(t, v, ..)| *t == rt && chosen(v))
+        {
             if let Some(version) = p[*v].as_str() {
                 found.push(check(*kind, v, &format!("{engine} {version}")));
             }
@@ -481,6 +488,42 @@ mod tests {
             v("module.net.aws_subnet.private[2]"),
             [(AvailabilityZone, "eusc-de-east-1c".to_string())]
         );
+    }
+
+    /// A zone the provider chose for an instance the state holds is not checked; one the
+    /// configuration sets is, as in a first apply.
+    #[test]
+    fn a_kept_resource_is_checked_for_what_its_configuration_sets() {
+        let plan = |configured: bool| {
+            let mut expressions =
+                serde_json::json!({ "instance_type": { "constant_value": "m7i.large" } });
+            if configured {
+                expressions["availability_zone"] =
+                    serde_json::json!({ "constant_value": "eusc-de-east-1b" });
+            }
+            serde_json::json!({
+                "format_version": "1.2",
+                "planned_values": { "root_module": { "resources": [{
+                    "address": "aws_instance.a", "mode": "managed", "type": "aws_instance", "name": "a",
+                    "provider_name": "registry.terraform.io/hashicorp/aws",
+                    "values": { "instance_type": "m7i.large", "availability_zone": "eusc-de-east-1b" } }] } },
+                "resource_changes": [{ "address": "aws_instance.a", "mode": "managed",
+                    "change": { "actions": ["no-op"] } }],
+                "configuration": { "root_module": { "resources": [{
+                    "address": "aws_instance.a", "mode": "managed", "type": "aws_instance", "name": "a",
+                    "expressions": expressions }] } }
+            })
+            .to_string()
+        };
+        let kinds = |configured: bool| -> Vec<DepthKind> {
+            let t = crate::reader::parse_text(&plan(configured)).unwrap();
+            checks(&t, "eusc-de-east-1")["aws_instance.a"]
+                .iter()
+                .map(|c| c.kind)
+                .collect()
+        };
+        assert_eq!(kinds(false), [InstanceType]);
+        assert_eq!(kinds(true), [InstanceType, AvailabilityZone]);
     }
 
     #[test]

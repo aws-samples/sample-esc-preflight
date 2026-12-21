@@ -138,10 +138,11 @@ pub struct PlanEntry {
 fn rule_for(
     resource_type: &str,
     props: &Value,
+    unset: &std::collections::BTreeSet<String>,
     facts: &crate::extractor::PartitionFacts,
 ) -> Option<&'static rules::Rule> {
     let mut candidates: Vec<&rules::Rule> = rules::for_target(Kind::Mechanism, facts)
-        .filter(|r| r.matches(resource_type, props, facts))
+        .filter(|r| r.matches_unset(resource_type, props, unset, facts))
         .collect();
     candidates.sort_by_key(|r| r.when.is_empty());
     candidates.into_iter().next()
@@ -227,7 +228,12 @@ pub fn build(
     let mut entries: BTreeMap<String, PlanEntry> = BTreeMap::new();
     let mut mechanisms: BTreeMap<String, Mechanism> = BTreeMap::new();
     for r in template.resources.values() {
-        let rule = rule_for(r.deployed_type(), r.deployed_properties(), facts);
+        let rule = rule_for(
+            r.deployed_type(),
+            r.deployed_properties(),
+            &template.unset(r),
+            facts,
+        );
         let m = rule.and_then(|r| r.mechanism.as_ref());
         let mut e = PlanEntry {
             logical_id: r.logical_id.clone(),

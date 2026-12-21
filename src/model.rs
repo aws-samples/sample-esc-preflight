@@ -135,6 +135,16 @@ pub struct Template {
     /// Terraform: the arguments the configuration sets, by resource address. The plan
     /// also lists computed and unset attributes, which no check should read as set.
     pub configured: BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// Terraform: the addresses the plan does not create (no-op or update; delete and
+    /// forget leave no planned resource), whose planned values come from the state.
+    pub existing: std::collections::BTreeSet<String>,
+    /// Terraform: the values the state holds for each address in `existing`, before
+    /// the plan's change.
+    pub before: BTreeMap<String, Value>,
+    /// Terraform: the accounts typed into root variables, by resource address and the
+    /// argument whose expression references the variable. Typed by hand, like
+    /// `constants`, even when the plan's environment account matches.
+    pub variable_accounts: BTreeMap<String, BTreeMap<String, std::collections::BTreeSet<String>>>,
     /// CloudFormation export names to the output that exports them
     /// (`<stack>/Outputs/<name>` in a CDK assembly).
     pub exports: BTreeMap<String, String>,
@@ -152,6 +162,29 @@ pub struct Template {
 }
 
 impl Template {
+    /// The properties a rule reads as not set (`Rule::matches_unset`): for a Terraform
+    /// resource the state holds, the attributes with a single value that the
+    /// configuration does not set. Its planned values also carry what the provider
+    /// computed, such as the name `bucket_prefix` generated, which a first apply leaves
+    /// unknown. Provider defaults, which a first apply knows too, still compare as
+    /// values, and blocks stay, since the configuration does not list `dynamic` blocks.
+    pub fn unset(&self, r: &Resource) -> std::collections::BTreeSet<String> {
+        let (true, Some(set), None) = (
+            self.existing.contains(&r.logical_id),
+            self.configured.get(&r.logical_id),
+            r.deployed.as_ref(),
+        ) else {
+            return Default::default();
+        };
+        r.properties
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(k, v)| !set.contains(*k) && !v.is_array() && !v.is_object())
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
     pub fn kind(&self) -> InputKind {
         // A single template that carries CDK metadata (a synthesized AWS Solutions
         // template, say) is edited as CloudFormation: only a cloud assembly is CDK input.

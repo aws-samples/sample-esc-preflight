@@ -1040,7 +1040,10 @@ pub(crate) mod tests {
         if data.partition.target_partition != "aws-eusc" {
             data.guide = None;
         }
-        scanned(reader::parse_text(input).unwrap(), data)
+        let t = reader::parse_text(input).unwrap();
+        // As the scan sets it, for the rules that apply within a partition.
+        data.partition.source_partition = crate::extractor::source_partition(&t, &data.partition);
+        scanned(t, data)
     }
 
     fn scanned(t: crate::model::Template, data: PublicData) -> Report {
@@ -1363,6 +1366,203 @@ pub(crate) mod tests {
             crate::tui::wrap("a verylongword b", 4),
             vec!["a", "verylongword", "b"]
         );
+    }
+
+    /// The required changes of a report as (cause type, cause ids, target ids).
+    fn changes(r: &Report) -> Vec<(String, Vec<String>, Vec<String>)> {
+        let v: serde_json::Value =
+            serde_json::from_str(&crate::output::to_json(&crate::output::scan(r), true)).unwrap();
+        let s = |x: &serde_json::Value| x.as_str().unwrap_or_default().to_string();
+        v["required_changes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|g| {
+                let ids = g["cause"]["ids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(s)
+                    .collect();
+                let targets = g["targets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|t| s(&t["logical_id"]))
+                    .collect();
+                (s(&g["cause"]["type"]), ids, targets)
+            })
+            .collect()
+    }
+
+    /// A plan against existing state carries every attribute the provider computed:
+    /// generated names, ARNs and references resolved with the planning account. None of
+    /// them was typed, so none needs a change; only planning in the source Region does.
+    #[test]
+    fn an_update_plan_without_typed_literals_needs_no_change() {
+        let input = include_str!("../tests/fixtures/tf-update-plan.json");
+        for target in ["eu-central-1", "eusc-de-east-1"] {
+            let got = changes(&fixed_for(input, target, None));
+            assert!(
+                got.iter().all(|(kind, _, _)| kind == "environment"),
+                "{target}: {got:?}"
+            );
+        }
+    }
+
+    /// A typed bucket name and a typed account in a policy are reported with prior state
+    /// as without it; the bucket whose name `bucket_prefix` generated is not.
+    #[test]
+    fn typed_literals_are_reported_with_and_without_prior_state() {
+        for input in [
+            include_str!("../tests/fixtures/tf-update-plan-typed.json"),
+            include_str!("../tests/fixtures/tf-first-plan-typed.json"),
+        ] {
+            let got = changes(&fixed_for(input, "eu-central-1", None));
+            let has = |kind: &str, id: &str, target: &str| {
+                got.iter().any(|(k, ids, ts)| {
+                    k == kind && ids.iter().any(|i| i == id) && ts.iter().any(|t| t == target)
+                })
+            };
+            assert!(
+                has("dependency", "s3-bucket-name-taken", "aws_s3_bucket.named"),
+                "{got:?}"
+            );
+            assert!(
+                !has("dependency", "s3-bucket-name-taken", "aws_s3_bucket.this"),
+                "{got:?}"
+            );
+            assert!(
+                has("hazard", "account-id", "aws_iam_policy.deploy"),
+                "{got:?}"
+            );
+            let accounts: Vec<&Vec<String>> = got
+                .iter()
+                .filter(|(k, ids, _)| k == "hazard" && ids.iter().any(|i| i == "account-id"))
+                .map(|(_, _, ts)| ts)
+                .collect();
+            assert!(
+                accounts
+                    .iter()
+                    .all(|ts| ts.iter().all(|t| t == "aws_iam_policy.deploy")),
+                "{got:?}"
+            );
+        }
+    }
+
+    /// An account typed into a root variable is the state's account too, and still
+    /// reported, with prior state as without it: the policy references the variable.
+    #[test]
+    fn an_account_typed_into_a_variable_is_reported_with_and_without_prior_state() {
+        for input in [
+            include_str!("../tests/fixtures/tf-update-plan-typed.json"),
+            include_str!("../tests/fixtures/tf-first-plan-typed.json"),
+        ] {
+            let mut plan: serde_json::Value = serde_json::from_str(input).unwrap();
+            let resources = plan["configuration"]["root_module"]["resources"]
+                .as_array_mut()
+                .unwrap();
+            let policy = resources
+                .iter_mut()
+                .find(|r| r["address"] == "aws_iam_policy.deploy")
+                .unwrap();
+            policy["expressions"]["policy"] = serde_json::json!({"references": ["var.deployer"]});
+            plan["variables"]["deployer"] = serde_json::json!({"value": "111122223333"});
+            let got = changes(&fixed_for(&plan.to_string(), "eu-central-1", None));
+            let accounts: Vec<&Vec<String>> = got
+                .iter()
+                .filter(|(k, ids, _)| k == "hazard" && ids.iter().any(|i| i == "account-id"))
+                .map(|(_, _, ts)| ts)
+                .collect();
+            assert_eq!(
+                accounts,
+                [&vec!["aws_iam_policy.deploy".to_string()]],
+                "{got:?}"
+            );
+        }
+    }
+
+    /// An `arn` the configuration sets names another resource, here an event bus in a
+    /// central account: it neither adds an environment nor hides that account, typed or
+    /// through a local, with prior state as without it.
+    #[test]
+    fn a_typed_cross_account_arn_stays_a_literal_of_another_account() {
+        let bus = "arn:aws:events:eu-west-1:444455556666:event-bus/central";
+        for input in [
+            include_str!("../tests/fixtures/tf-update-plan-typed.json"),
+            include_str!("../tests/fixtures/tf-first-plan-typed.json"),
+        ] {
+            for through_local in [false, true] {
+                let mut plan: serde_json::Value = serde_json::from_str(input).unwrap();
+                let kept = plan["prior_state"].is_object();
+                let values = serde_json::json!({ "arn": bus, "rule": "r", "region": "eu-west-1" });
+                let address = "aws_cloudwatch_event_target.central";
+                let resource = serde_json::json!({ "address": address, "mode": "managed",
+                    "type": "aws_cloudwatch_event_target", "name": "central",
+                    "provider_name": "registry.terraform.io/hashicorp/aws", "values": values });
+                plan["planned_values"]["root_module"]["resources"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(resource.clone());
+                let arn = if through_local {
+                    serde_json::json!({ "references": ["local.bus"] })
+                } else {
+                    serde_json::json!({ "constant_value": bus })
+                };
+                plan["configuration"]["root_module"]["resources"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({ "address": address, "mode": "managed",
+                        "type": "aws_cloudwatch_event_target", "name": "central",
+                        "expressions": { "arn": arn, "rule": { "constant_value": "r" } } }));
+                let actions = if kept { "no-op" } else { "create" };
+                plan["resource_changes"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({ "address": address, "mode": "managed",
+                        "change": { "actions": [actions], "before": kept.then(|| values.clone()) } }));
+                if kept {
+                    plan["prior_state"]["values"]["root_module"]["resources"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(resource);
+                }
+                let r = fixed_for(&plan.to_string(), "eu-central-1", None);
+                let v: serde_json::Value =
+                    serde_json::from_str(&crate::output::to_json(&crate::output::scan(&r), true))
+                        .unwrap();
+                let envs = v["inputs"][0]["environments"].to_string();
+                assert!(
+                    !envs.contains("444455556666"),
+                    "{kept} {through_local}: {envs}"
+                );
+                let got = changes(&r);
+                assert!(
+                    got.iter().any(|(k, ids, ts)| k == "hazard"
+                        && ids.iter().any(|i| i == "account-id")
+                        && ts.iter().any(|t| t == address)),
+                    "{kept} {through_local}: {got:?}"
+                );
+                // Another account's literal is never fixed to the deployment account: it
+                // is left to review, or with the planning account known, flagged.
+                let tiers: Vec<&str> = v["required_changes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|g| {
+                        g["targets"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|t| t["logical_id"] == address)
+                    })
+                    .filter(|g| g["cause"]["ids"].to_string().contains("account-id"))
+                    .filter_map(|g| g["tier"].as_str())
+                    .collect();
+                let want = if kept { "flag" } else { "propose" };
+                assert_eq!(tiers, [want], "{kept} {through_local}: {got:?}");
+            }
+        }
     }
 
     /// Set `UPDATE_GOLDEN=1` to rewrite the golden files after an intended change.

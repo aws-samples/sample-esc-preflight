@@ -171,31 +171,51 @@ pub struct Needs {
 }
 
 /// Counts the input against the quota rules and collects its public SSM parameters.
-pub fn needs(template: &Template) -> Needs {
+/// A Terraform resource the state holds in the target account and Region, and the plan
+/// keeps, is already counted in what the account uses, so it needs nothing more.
+pub fn needs(template: &Template, target_account: &str, target_region: &str) -> Needs {
+    let there = |r: &&crate::model::Resource| {
+        template.existing.contains(&r.logical_id)
+            && r.env.as_ref().is_some_and(|e| {
+                e.account.as_deref() == Some(target_account)
+                    && e.region.as_deref() == Some(target_region)
+            })
+    };
     let mut quotas = Vec::new();
     for rule in rules::all().iter().filter(|r| r.kind == Kind::Quota) {
         let spec = rule.quota.as_ref().expect("quota rules have a quota");
         let (mut units, mut uncounted) = (0u64, 0usize);
+        let number = |v: &Value| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        };
         for r in template
             .resources
             .values()
             .filter(|r| rule.types.iter().any(|t| t == r.deployed_type()))
         {
+            let kept = there(&r);
             if rule.paths.is_empty() {
-                units += 1;
+                units += u64::from(!kept);
                 continue;
             }
-            for v in rule
-                .paths
-                .iter()
-                .filter_map(|p| r.deployed_properties().get(p))
-            {
-                match v
-                    .as_i64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                {
+            for p in &rule.paths {
+                let Some(v) = r.deployed_properties().get(p) else {
+                    continue;
+                };
+                // Kept in place, it needs only what the update adds.
+                let had = || {
+                    template
+                        .before
+                        .get(&r.logical_id)
+                        .and_then(|b| b.get(p))
+                        .and_then(number)
+                        .unwrap_or(0)
+                };
+                match number(v) {
+                    Some(n) if kept => units += u64::try_from(n - had().max(0)).unwrap_or(0),
                     Some(n) => units += u64::try_from(n).unwrap_or(0),
-                    None if v.is_null() => {}
+                    None if v.is_null() || kept => {}
                     None => uncounted += 1,
                 }
             }
@@ -981,7 +1001,7 @@ mod tests {
             "I":{"Type":"AWS::EC2::Instance","Properties":{"ImageId":"{{resolve:ssm:/aws/service/ami-windows-latest/x:2}}"}}}}"#,
         )
         .unwrap();
-        let n = needs(&t);
+        let n = needs(&t, "", "");
         let q: Vec<(&str, u64, usize)> = n
             .quotas
             .iter()
@@ -1009,6 +1029,58 @@ mod tests {
         );
     }
 
+    /// What a Terraform plan against existing state keeps is already used in the account
+    /// and Region the state lives in; elsewhere, and in a first apply, it is needed.
+    #[test]
+    fn resources_the_state_holds_in_the_target_need_no_quota() {
+        let vpcs = |input: &str, account: &str, region: &str| {
+            let t = reader::parse_text(input).unwrap();
+            needs(&t, account, region)
+                .quotas
+                .iter()
+                .find(|(r, _, _)| r.id == "quota-vpcs-per-region")
+                .map(|(_, n, _)| *n)
+        };
+        let update = include_str!("../tests/fixtures/tf-update-plan.json");
+        let first = include_str!("../tests/fixtures/tf-first-plan-typed.json");
+        assert_eq!(vpcs(update, "111122223333", "eu-west-1"), None);
+        assert_eq!(vpcs(update, "444455556666", "eu-west-1"), Some(1));
+        assert_eq!(vpcs(update, "111122223333", "eu-central-1"), Some(1));
+        assert_eq!(vpcs(first, "111122223333", "eu-west-1"), Some(1));
+        // An update kept in place needs only what it adds.
+        let plan = |before: i64, after: i64| {
+            let f = |n: i64| {
+                serde_json::json!({ "reserved_concurrent_executions": n, "region": "eu-west-1",
+                    "arn": "arn:aws:lambda:eu-west-1:111122223333:function:f" })
+            };
+            serde_json::json!({
+                "format_version": "1.2",
+                "planned_values": { "root_module": { "resources": [{
+                    "address": "aws_lambda_function.f", "mode": "managed",
+                    "type": "aws_lambda_function", "name": "f",
+                    "provider_name": "registry.terraform.io/hashicorp/aws", "values": f(after) }] } },
+                "resource_changes": [{ "address": "aws_lambda_function.f", "mode": "managed",
+                    "change": { "actions": ["update"], "before": f(before), "after": f(after) } }],
+                "configuration": { "root_module": {} }
+            })
+            .to_string()
+        };
+        let reserved = |input: &str| {
+            needs(
+                &reader::parse_text(input).unwrap(),
+                "111122223333",
+                "eu-west-1",
+            )
+            .quotas
+            .iter()
+            .find(|(r, _, _)| r.id == "quota-lambda-reserved-concurrency")
+            .map(|(r, n, _)| *n - r.quota.as_ref().unwrap().reserve)
+        };
+        assert_eq!(reserved(&plan(50, 80)), Some(30));
+        assert_eq!(reserved(&plan(80, 50)), None);
+        assert_eq!(reserved(&plan(-1, 20)), Some(20));
+    }
+
     /// A Terraform plan writes `-1` for "no reservation": no units, no reserve.
     #[test]
     fn no_reservation_needs_nothing() {
@@ -1016,12 +1088,12 @@ mod tests {
             r#"{"Resources":{"F":{"Type":"AWS::Lambda::Function","Properties":{"ReservedConcurrentExecutions":-1}}}}"#,
         )
         .unwrap();
-        assert!(needs(&t).quotas.is_empty());
+        assert!(needs(&t, "", "").quotas.is_empty());
         let t = reader::parse_text(
             r#"{"Resources":{"F":{"Type":"AWS::Lambda::Function","Properties":{"ReservedConcurrentExecutions":{"Ref":"C"}}}}}"#,
         )
         .unwrap();
-        let n = needs(&t);
+        let n = needs(&t, "", "");
         assert_eq!(
             (n.quotas[0].1, n.quotas[0].2),
             (0, 1),
@@ -1199,7 +1271,7 @@ mod tests {
                 ),
             ],
         );
-        let n = needs(&reader::parse_text(INPUT).unwrap());
+        let n = needs(&reader::parse_text(INPUT).unwrap(), "", "");
         let a = run(&c, "eu-west-1", "aws", "111122223333", &n);
         assert_eq!(a.region_opt_in.as_deref(), Some("opt-in-not-required"));
         let q: Vec<(&str, QuotaSource, Option<u64>, bool)> = a
@@ -1270,7 +1342,7 @@ mod tests {
                 ("DescribePolicy p-1", ok(&policy)),
             ],
         );
-        let n = needs(&reader::parse_text(INPUT).unwrap());
+        let n = needs(&reader::parse_text(INPUT).unwrap(), "", "");
         let a = run(&c, "eusc-de-east-1", "aws-eusc", "111122223333", &n);
         let s = a.scp.as_ref().unwrap();
         assert_eq!(s.status, ScpStatus::Evaluated);
@@ -1317,7 +1389,7 @@ mod tests {
             "eusc-de-east-1",
             "aws-eusc",
             "000000000000",
-            &needs(&t),
+            &needs(&t, "", ""),
         );
         eprintln!("{a:?}");
         assert_eq!(a.region_opt_in.as_deref(), Some("opt-in-not-required"));

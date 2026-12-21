@@ -202,6 +202,10 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
                     && impact(*kind, lit, false, facts) == Impact::Breaks
             });
             let mut hits: BTreeMap<&DeployEnv, Vec<String>> = BTreeMap::new();
+            // The argument the value is in, for an account a root variable brings in.
+            let arg = path
+                .strip_prefix("values.")
+                .and_then(|p| p.split(['.', '[']).next());
             let hand_written = |lit: &str| {
                 template
                     .constants
@@ -211,6 +215,9 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
                     .any(|c| {
                         c.contains(lit) && (c.contains(s) || (c != lit && s.contains(c.as_str())))
                     })
+                    || arg
+                        .and_then(|a| template.variable_accounts.get(&r.logical_id)?.get(a))
+                        .is_some_and(|accounts| accounts.contains(lit))
             };
             found.retain(|(kind, lit)| {
                 // A Region the property requires, such as us-east-1 for a CloudFront

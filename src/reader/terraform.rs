@@ -25,14 +25,46 @@ pub fn from_value(doc: &Value) -> Result<Template> {
         format: SourceFormat::TerraformPlan,
         ..Template::default()
     };
+    let state = doc.pointer("/prior_state/values/root_module");
+    let mut typed_arns = BTreeSet::new();
+    arn_arguments(&doc["configuration"]["root_module"], "", &mut typed_arns);
     let env = DeployEnv {
         region: plan_region(doc).or_else(|| main_region(doc)),
-        account: doc
-            .pointer("/prior_state/values/root_module")
-            .and_then(caller_account),
+        account: state
+            .and_then(caller_account)
+            .or_else(|| state.and_then(|s| state_account(s, &typed_arns))),
     };
+    // Resources the state holds that the plan keeps: their planned values include every
+    // attribute the provider computed, which a first apply does not know yet.
+    // A deposed object, left by a failed `create_before_destroy`, shares the address of
+    // the current one, which the plan may create.
+    for c in doc["resource_changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["mode"] == "managed" && c.get("deposed").is_none())
+    {
+        let actions = strings(&c["change"]["actions"]);
+        if !actions.is_empty()
+            && !actions.iter().any(|a| a == "create")
+            && let Some(a) = c["address"].as_str()
+        {
+            t.existing.insert(a.to_string());
+            if c["change"]["before"].is_object() {
+                t.before
+                    .insert(a.to_string(), c["change"]["before"].clone());
+            }
+        }
+    }
     if let Some(root) = doc.pointer("/planned_values/root_module") {
-        walk(root, &env, &mut t);
+        let mut named = BTreeSet::new();
+        walk(root, &env, &typed_arns, &mut named, &mut t);
+        provider_accounts(
+            &doc["configuration"]["root_module"],
+            &named,
+            env.account.as_deref(),
+            &mut t,
+        );
     }
     // Root outputs are read by other configurations (`terraform_remote_state`) and
     // scripts. Sensitive outputs are skipped so their values never reach the report.
@@ -66,6 +98,7 @@ pub fn from_value(doc: &Value) -> Result<Template> {
     );
     t.out_of_scope.sort();
     references(&doc["configuration"]["root_module"], &mut t);
+    variable_accounts(doc, &mut t);
     policy_documents(doc, &mut t);
     module_sources(
         &doc["configuration"]["root_module"],
@@ -73,6 +106,105 @@ pub fn from_value(doc: &Value) -> Result<Template> {
         &mut t.module_sources,
     );
     Ok(t)
+}
+
+/// The accounts typed into root variables (in `.tfvars`, `-var` or a default), by the
+/// arguments whose expressions reference those variables, directly or through module
+/// inputs. The plan's environment account looks the same in a resolved value, so these
+/// are the ones still typed by hand. Locals are not in the plan and are not followed.
+fn variable_accounts(doc: &Value, t: &mut Template) {
+    fn accounts(v: &Value, out: &mut BTreeSet<String>) {
+        match v {
+            Value::String(s) => {
+                let digits: Vec<&str> = s.split(|c: char| !c.is_ascii_digit()).collect();
+                out.extend(
+                    digits
+                        .into_iter()
+                        .filter(|d| crate::extractor::is_account_id(d))
+                        .map(str::to_string),
+                );
+            }
+            Value::Array(a) => a.iter().for_each(|x| accounts(x, out)),
+            Value::Object(m) => m.values().for_each(|x| accounts(x, out)),
+            _ => {}
+        }
+    }
+    // The accounts each expression's variable references bring in.
+    fn brought(e: &Value, vars: &BTreeMap<String, BTreeSet<String>>) -> BTreeSet<String> {
+        let mut refs = Vec::new();
+        collect(e, &mut refs);
+        refs.iter()
+            .filter_map(|r| r.strip_prefix("var."))
+            .filter_map(|r| vars.get(r.split(['.', '[']).next().unwrap_or(r)))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+    fn module(
+        m: &Value,
+        prefix: &str,
+        vars: &BTreeMap<String, BTreeSet<String>>,
+        out: &mut BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
+    ) {
+        for r in m["resources"].as_array().into_iter().flatten() {
+            let Some(address) = r["address"].as_str().filter(|_| r["mode"] == "managed") else {
+                continue;
+            };
+            for (arg, e) in r["expressions"].as_object().into_iter().flatten() {
+                let found = brought(e, vars);
+                if !found.is_empty() {
+                    out.entry(format!("{prefix}{address}"))
+                        .or_default()
+                        .entry(arg.clone())
+                        .or_default()
+                        .extend(found);
+                }
+            }
+        }
+        for (name, call) in m["module_calls"].as_object().into_iter().flatten() {
+            let inner: BTreeMap<String, BTreeSet<String>> = call["expressions"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(var, e)| (var.clone(), brought(e, vars)))
+                .filter(|(_, a)| !a.is_empty())
+                .collect();
+            if !inner.is_empty() {
+                module(
+                    &call["module"],
+                    &format!("{prefix}module.{name}."),
+                    &inner,
+                    out,
+                );
+            }
+        }
+    }
+    let vars: BTreeMap<String, BTreeSet<String>> = doc["variables"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, v)| {
+            let mut a = BTreeSet::new();
+            accounts(&v["value"], &mut a);
+            (name.clone(), a)
+        })
+        .filter(|(_, a)| !a.is_empty())
+        .collect();
+    if vars.is_empty() {
+        return;
+    }
+    let mut by_base = BTreeMap::new();
+    module(
+        &doc["configuration"]["root_module"],
+        "",
+        &vars,
+        &mut by_base,
+    );
+    for address in t.resources.keys() {
+        if let Some(args) = by_base.get(&base(address)) {
+            t.variable_accounts.insert(address.clone(), args.clone());
+        }
+    }
 }
 
 /// Each module call's `source` as written, by module address.
@@ -442,7 +574,13 @@ fn base(address: &str) -> String {
 
 /// The aws provider writes its region into every resource, which also covers aliased
 /// providers and regions set from expressions the plan does not evaluate.
-fn walk(module: &Value, base: &DeployEnv, t: &mut Template) {
+fn walk(
+    module: &Value,
+    base: &DeployEnv,
+    typed: &BTreeSet<String>,
+    named: &mut BTreeSet<String>,
+    t: &mut Template,
+) {
     for r in module["resources"].as_array().into_iter().flatten() {
         if r["mode"] != "managed" {
             continue;
@@ -467,7 +605,20 @@ fn walk(module: &Value, base: &DeployEnv, t: &mut Template) {
                 .as_str()
                 .map(str::to_string)
                 .or_else(|| base.region.clone()),
-            account: base.account.clone(),
+            // A resource the state holds names its own account, which an aliased
+            // provider can make another than the plan's.
+            account: match t
+                .existing
+                .contains(&address)
+                .then(|| own_account(r, typed))
+                .flatten()
+            {
+                Some(a) => {
+                    named.insert(address.clone());
+                    Some(a)
+                }
+                None => base.account.clone(),
+            },
         };
         t.resources.insert(
             address.clone(),
@@ -483,7 +634,7 @@ fn walk(module: &Value, base: &DeployEnv, t: &mut Template) {
         );
     }
     for child in module["child_modules"].as_array().into_iter().flatten() {
-        walk(child, base, t);
+        walk(child, base, typed, named, t);
     }
 }
 
@@ -568,6 +719,123 @@ fn caller_account(module: &Value) -> Option<String> {
             .flatten()
             .find_map(caller_account)
     })
+}
+
+/// The account a state resource lives in: its identity's, else its own ARN's. An `arn`
+/// the configuration sets, such as an event target's, names another resource, which can
+/// be in another account, so it says nothing about this one; `typed` holds the base
+/// addresses that set one.
+fn own_account(r: &Value, typed: &BTreeSet<String>) -> Option<String> {
+    let address = r["address"].as_str().unwrap_or_default();
+    r["identity"]["account_id"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| {
+            if typed.contains(&base(address)) {
+                return None;
+            }
+            let arn = r["values"]["arn"].as_str()?;
+            Some(arn.split(':').nth(4)?.to_string())
+        })
+        .filter(|a| crate::extractor::is_account_id(a))
+}
+
+/// Gives each resource that names no account of its own, whether the plan creates it or
+/// keeps it, such as an S3 bucket, whose ARN has none, the account most of the kept
+/// resources of the same provider configuration name: an aliased provider can deploy
+/// into another account than the plan's. `named` holds the kept resources that name
+/// their own account. A tie goes to the plan's account, `plan`.
+fn provider_accounts(root: &Value, named: &BTreeSet<String>, plan: Option<&str>, t: &mut Template) {
+    fn keys(module: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+        for r in module["resources"].as_array().into_iter().flatten() {
+            if let (Some(a), Some(k)) = (r["address"].as_str(), r["provider_config_key"].as_str()) {
+                out.insert(format!("{prefix}{a}"), k.to_string());
+            }
+        }
+        for (name, call) in module["module_calls"].as_object().into_iter().flatten() {
+            keys(&call["module"], &format!("{prefix}module.{name}."), out);
+        }
+    }
+    let mut key_of = BTreeMap::new();
+    keys(root, "", &mut key_of);
+    let mut counts: BTreeMap<&str, BTreeMap<String, usize>> = BTreeMap::new();
+    for (address, r) in &t.resources {
+        let account = r.env.as_ref().and_then(|e| e.account.clone());
+        if let (true, Some(k), Some(a)) =
+            (named.contains(address), key_of.get(&base(address)), account)
+        {
+            *counts.entry(k.as_str()).or_default().entry(a).or_default() += 1;
+        }
+    }
+    let account_of: BTreeMap<&str, String> = counts
+        .into_iter()
+        .filter_map(|(k, n)| {
+            let max = *n.values().max()?;
+            let top: Vec<String> = n
+                .into_iter()
+                .filter(|(_, c)| *c == max)
+                .map(|(a, _)| a)
+                .collect();
+            let a = top
+                .iter()
+                .find(|a| Some(a.as_str()) == plan)
+                .unwrap_or(&top[0]);
+            Some((k, a.clone()))
+        })
+        .collect();
+    for (address, r) in t.resources.iter_mut() {
+        if named.contains(address) {
+            continue;
+        }
+        if let (Some(a), Some(env)) = (
+            key_of
+                .get(&base(address))
+                .and_then(|k| account_of.get(k.as_str())),
+            r.env.as_mut(),
+        ) {
+            env.account = Some(a.clone());
+        }
+    }
+}
+
+/// The base addresses of the managed resources whose configuration sets `arn`.
+fn arn_arguments(module: &Value, prefix: &str, out: &mut BTreeSet<String>) {
+    for r in module["resources"].as_array().into_iter().flatten() {
+        if r["mode"] == "managed"
+            && r["expressions"].get("arn").is_some()
+            && let Some(a) = r["address"].as_str()
+        {
+            out.insert(format!("{prefix}{a}"));
+        }
+    }
+    for (name, call) in module["module_calls"].as_object().into_iter().flatten() {
+        arn_arguments(&call["module"], &format!("{prefix}module.{name}."), out);
+    }
+}
+
+/// The account the state's aws resources live in: the one their identities, or else
+/// their own ARNs, name most often. The plan resolves every reference to them with it.
+fn state_account(module: &Value, typed: &BTreeSet<String>) -> Option<String> {
+    fn count(m: &Value, typed: &BTreeSet<String>, out: &mut BTreeMap<String, usize>) {
+        for r in m["resources"].as_array().into_iter().flatten() {
+            let aws = r["provider_name"]
+                .as_str()
+                .is_some_and(|p| p.ends_with("hashicorp/aws"));
+            if r["mode"] != "managed" || !aws {
+                continue;
+            }
+            if let Some(a) = own_account(r, typed) {
+                *out.entry(a).or_default() += 1;
+            }
+        }
+        for c in m["child_modules"].as_array().into_iter().flatten() {
+            count(c, typed, out);
+        }
+    }
+    let mut n = BTreeMap::new();
+    count(module, typed, &mut n);
+    let max = *n.values().max()?;
+    n.into_iter().find(|(_, c)| *c == max).map(|(a, _)| a)
 }
 
 /// The default aws provider's region, as a constant or a root variable reference.
@@ -671,6 +939,179 @@ mod tests {
             policy(plan(json!({}), json!({"policy": true}))),
             Value::Null,
             "redacted"
+        );
+    }
+
+    /// The state's account is the planning account even without an
+    /// `aws_caller_identity` data source, and what the plan keeps is marked existing.
+    #[test]
+    fn an_update_plan_names_its_state_account_and_existing_resources() {
+        let t = crate::reader::parse_text(include_str!("../../tests/fixtures/tf-update-plan.json"))
+            .unwrap();
+        let env = t.resources["aws_vpc.this"].env.clone().unwrap();
+        assert_eq!(env.account.as_deref(), Some("111122223333"));
+        assert!(t.existing.contains("aws_vpc.this"));
+        assert!(t.existing.contains("aws_iam_role_policy.app"), "an update");
+        assert!(
+            !t.existing.contains("aws_instance.app"),
+            "replaced: created again"
+        );
+        // A deposed object left at the address does not make the new one existing.
+        let mut plan: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/tf-update-plan.json")).unwrap();
+        plan["resource_changes"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+            "address": "aws_instance.app", "mode": "managed", "type": "aws_instance",
+            "deposed": "0a1b2c3d", "change": {"actions": ["delete"]}}));
+        assert!(
+            !from_value(&plan)
+                .unwrap()
+                .existing
+                .contains("aws_instance.app")
+        );
+        let first = crate::reader::parse_text(include_str!(
+            "../../tests/fixtures/tf-first-plan-typed.json"
+        ))
+        .unwrap();
+        assert!(first.existing.is_empty());
+        assert!(
+            first.resources["aws_vpc.this"]
+                .env
+                .as_ref()
+                .unwrap()
+                .account
+                .is_none()
+        );
+    }
+
+    /// A resource the plan creates under an aliased provider for another account takes
+    /// that account from the kept resources of the same provider.
+    #[test]
+    fn a_new_resource_takes_its_providers_account() {
+        let mut plan: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/tf-update-plan.json")).unwrap();
+        let topic = "arn:aws:sns:eu-west-1:444455556666:central";
+        let add = |plan: &mut Value, at: &str, v: Value| {
+            plan.pointer_mut(at)
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .push(v);
+        };
+        let res = |address: &str, ty: &str, values: Value| {
+            serde_json::json!({ "address": address, "mode": "managed", "type": ty,
+                "name": "central", "provider_name": "registry.terraform.io/hashicorp/aws",
+                "values": values })
+        };
+        let kept = res(
+            "aws_sns_topic.central",
+            "aws_sns_topic",
+            serde_json::json!({ "arn": topic }),
+        );
+        let new = res(
+            "aws_sqs_queue.central",
+            "aws_sqs_queue",
+            serde_json::json!({ "name": "q" }),
+        );
+        add(
+            &mut plan,
+            "/planned_values/root_module/resources",
+            kept.clone(),
+        );
+        add(&mut plan, "/planned_values/root_module/resources", new);
+        add(&mut plan, "/prior_state/values/root_module/resources", kept);
+        // Kept resources that name no account of their own, as an S3 bucket's ARN does
+        // not, take their provider's instead of outvoting it.
+        let mut pairs = vec![
+            ("aws_sns_topic.central", "no-op"),
+            ("aws_sqs_queue.central", "create"),
+        ];
+        for name in ["aws_s3_bucket_versioning.a", "aws_s3_bucket_versioning.b"] {
+            let v = res(
+                name,
+                "aws_s3_bucket_versioning",
+                serde_json::json!({ "bucket": "b" }),
+            );
+            add(
+                &mut plan,
+                "/planned_values/root_module/resources",
+                v.clone(),
+            );
+            add(&mut plan, "/prior_state/values/root_module/resources", v);
+            pairs.push((name, "no-op"));
+        }
+        for (address, action) in pairs {
+            add(
+                &mut plan,
+                "/resource_changes",
+                serde_json::json!({ "address": address,
+                "mode": "managed", "change": { "actions": [action] } }),
+            );
+            add(
+                &mut plan,
+                "/configuration/root_module/resources",
+                serde_json::json!({
+                "address": address, "mode": "managed", "provider_config_key": "aws.central",
+                "expressions": {} }),
+            );
+        }
+        let t = from_value(&plan).unwrap();
+        let account = |a: &str| {
+            t.resources[a]
+                .env
+                .as_ref()
+                .unwrap()
+                .account
+                .clone()
+                .unwrap()
+        };
+        assert_eq!(account("aws_sns_topic.central"), "444455556666");
+        assert_eq!(account("aws_sqs_queue.central"), "444455556666");
+        assert_eq!(account("aws_s3_bucket_versioning.a"), "444455556666");
+        // A tie between the provider's accounts goes to the plan's.
+        let mut tied = plan.clone();
+        let other = res(
+            "aws_sns_topic.other",
+            "aws_sns_topic",
+            serde_json::json!({ "arn": "arn:aws:sns:eu-west-1:111122223333:other" }),
+        );
+        // A lower account in the tie too, so the lowest one is not the plan's by chance.
+        let zero = res(
+            "aws_sns_topic.zero",
+            "aws_sns_topic",
+            serde_json::json!({ "arn": "arn:aws:sns:eu-west-1:000000000000:zero" }),
+        );
+        for (address, v) in [("aws_sns_topic.other", other), ("aws_sns_topic.zero", zero)] {
+            add(
+                &mut tied,
+                "/planned_values/root_module/resources",
+                v.clone(),
+            );
+            add(&mut tied, "/prior_state/values/root_module/resources", v);
+            add(
+                &mut tied,
+                "/resource_changes",
+                serde_json::json!({ "address": address,
+                "mode": "managed", "change": { "actions": ["no-op"] } }),
+            );
+            add(
+                &mut tied,
+                "/configuration/root_module/resources",
+                serde_json::json!({
+                "address": address, "mode": "managed",
+                "provider_config_key": "aws.central", "expressions": {} }),
+            );
+        }
+        let t = from_value(&tied).unwrap();
+        let queue = t.resources["aws_sqs_queue.central"].env.as_ref().unwrap();
+        assert_eq!(queue.account.as_deref(), Some("111122223333"));
+        assert_eq!(account("aws_vpc.this"), "111122223333");
+        assert_eq!(
+            account("aws_instance.app"),
+            "111122223333",
+            "the default provider's"
         );
     }
 

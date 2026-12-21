@@ -1054,6 +1054,10 @@ fn merged(inputs: &[(usize, &Template)]) -> Template {
         for (id, v) in &t.configured {
             m.configured.insert(key(id), v.clone());
         }
+        m.existing.extend(t.existing.iter().map(|id| key(id)));
+        for (id, v) in &t.before {
+            m.before.insert(key(id), v.clone());
+        }
         for (k, v) in &t.ssm_defaults {
             m.ssm_defaults.insert(key(k), v.clone());
         }
@@ -1354,7 +1358,7 @@ fn live_checks(
         &args.to,
         &facts.target_partition,
         &p.account_id,
-        &crate::account::needs(template),
+        &crate::account::needs(template, &p.account_id, &args.to),
     );
     let mut schemas = None;
     let mut denied = false;
@@ -1913,6 +1917,33 @@ fn gate(region: &str, listed: bool, live_mode: bool) -> Result<()> {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    /// The live quota checks read the merged inputs, so what the state keeps carries over.
+    #[test]
+    fn merged_inputs_keep_what_the_state_holds() {
+        let t = crate::reader::parse_text(include_str!("../tests/fixtures/tf-update-plan.json"))
+            .unwrap();
+        let m = merged(&[(0, &t), (1, &t)]);
+        assert_eq!(m.existing.len(), 2 * t.existing.len());
+        assert_eq!(m.before.len(), 2 * t.before.len());
+        assert!(!t.before.is_empty());
+        let key = format!("1{SEP}aws_vpc.this");
+        assert!(m.existing.contains(&key) && m.before.contains_key(&key));
+        // Kept in the target, the VPCs need no quota from the merged inputs either.
+        let vpcs = |t: &Template| {
+            crate::account::needs(t, "111122223333", "eu-west-1")
+                .quotas
+                .iter()
+                .any(|(r, _, _)| r.id == "quota-vpcs-per-region")
+        };
+        assert!(!vpcs(&t) && !vpcs(&m));
+        assert!(
+            crate::account::needs(&m, "444455556666", "eu-west-1")
+                .quotas
+                .iter()
+                .any(|(r, n, _)| r.id == "quota-vpcs-per-region" && *n == 2)
+        );
+    }
 
     /// What the recorded public data says about `template`, without any request.
     fn offline(template: &Template) -> Fetched {

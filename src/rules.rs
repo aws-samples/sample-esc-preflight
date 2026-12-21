@@ -6,6 +6,7 @@
 //! on every run for a target there, or a quoted sentence on another AWS page, checked by
 //! the network test. Availability itself never comes from rules.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -238,10 +239,21 @@ pub fn literals<'a>(
 }
 
 impl Rule {
-    /// The rule fires on a resource of this type with these properties.
-    pub fn matches(&self, resource_type: &str, props: &Value, facts: &PartitionFacts) -> bool {
+    /// The rule fires on a resource of this type with these properties, the top-level
+    /// ones in `unset` read as not set (`Cond::matches_unset`).
+    pub fn matches_unset(
+        &self,
+        resource_type: &str,
+        props: &Value,
+        unset: &BTreeSet<String>,
+        facts: &PartitionFacts,
+    ) -> bool {
         self.types.iter().any(|t| t == resource_type)
-            && (self.when.is_empty() || self.when.iter().any(|c| c.matches(props, facts)))
+            && (self.when.is_empty()
+                || self
+                    .when
+                    .iter()
+                    .any(|c| c.matches_unset(props, unset, facts)))
     }
 }
 
@@ -357,13 +369,38 @@ pub struct Cond {
 }
 
 impl Cond {
+    #[cfg(test)]
     pub fn matches(&self, props: &Value, facts: &PartitionFacts) -> bool {
+        self.matches_unset(props, &BTreeSet::new(), facts)
+    }
+
+    /// As `matches`, with the top-level properties in `unset` read as absent by the
+    /// conditions that test whether a value is set (`absent`, `no_other_region` and no
+    /// operator). Conditions that compare a value still read it.
+    pub fn matches_unset(
+        &self,
+        props: &Value,
+        unset: &BTreeSet<String>,
+        facts: &PartitionFacts,
+    ) -> bool {
         if !self.all.is_empty() {
-            return self.all.iter().all(|c| c.matches(props, facts));
+            return self
+                .all
+                .iter()
+                .all(|c| c.matches_unset(props, unset, facts));
         }
         let Some(path) = &self.path else {
             return false;
         };
+        let compares = self.equals.is_some()
+            || !self.one_of.is_empty()
+            || self.prefix.is_some()
+            || self.contains.is_some()
+            || !self.not_in.is_empty();
+        let top = path.split('.').next().unwrap_or(path);
+        if !compares && unset.contains(top) {
+            return self.absent;
+        }
         let mut values = vec![props];
         for key in path.split('.') {
             values = values
@@ -826,6 +863,40 @@ mod tests {
         assert!(c.matches(&serde_json::json!({}), &f()));
         assert!(c.matches(&Value::Null, &f()));
         assert!(!c.matches(&serde_json::json!({"V": "x"}), &f()));
+    }
+
+    /// A property read as not set fails a test for a value and passes `absent`; a
+    /// comparison still reads it, as a provider default that a first apply knows too.
+    #[test]
+    fn unset_properties_count_only_where_a_value_is_tested_for() {
+        let props = serde_json::json!({"V": "x", "B": true});
+        let unset: BTreeSet<String> = ["V".to_string(), "B".to_string()].into();
+        let cond = |s: &str| serde_json::from_str::<Cond>(s).unwrap();
+        assert!(cond(r#"{"path":"V","absent":true}"#).matches_unset(&props, &unset, &f()));
+        assert!(!cond(r#"{"path":"V"}"#).matches_unset(&props, &unset, &f()));
+        assert!(
+            !cond(r#"{"path":"V","no_other_region":true}"#).matches_unset(&props, &unset, &f())
+        );
+        assert!(cond(r#"{"path":"V","equals":"x"}"#).matches_unset(&props, &unset, &f()));
+        assert!(
+            cond(r#"{"all":[{"path":"B","equals":"true"},{"path":"V","absent":true}]}"#)
+                .matches_unset(&props, &unset, &f())
+        );
+        // The CloudTrail defaults, as an update plan has them and the configuration omits.
+        let trail = all()
+            .iter()
+            .find(|r| r.id == "gov-cloudtrail-global-service-events-east")
+            .unwrap();
+        let props = serde_json::json!({"name": "t", "include_global_service_events": true,
+            "is_multi_region_trail": false, "arn": "arn:aws:cloudtrail:eu-west-1:111122223333:trail/t"});
+        let unset: BTreeSet<String> = [
+            "include_global_service_events",
+            "is_multi_region_trail",
+            "arn",
+        ]
+        .map(String::from)
+        .into();
+        assert!(trail.matches_unset("aws_cloudtrail", &props, &unset, &f()));
     }
 
     #[test]
