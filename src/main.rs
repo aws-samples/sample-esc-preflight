@@ -1,6 +1,9 @@
 mod account;
+mod account_iac;
+mod cdk_app;
 mod cli;
 mod compare;
+mod coverage;
 mod depth;
 mod deviation;
 mod discover;
@@ -26,6 +29,7 @@ mod summary;
 mod test_inputs;
 mod tui;
 mod type_mapper;
+mod workloads;
 
 fn main() {
     std::process::exit(cli::run());

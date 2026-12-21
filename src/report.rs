@@ -680,7 +680,7 @@ fn warnings(
         warn(
             WarningCode::PropertiesUnchecked,
             if prov.schema_denied {
-                "The live role may not call cloudformation:DescribeType, so resource properties were not checked against the target's schemas. Add the action from iam/esc-preflight-readonly.json.".to_string()
+                "The live role may not call cloudformation:DescribeType, so resource properties were not checked against the target's schemas. Add the action from iam/preflight-cli-readonly.json.".to_string()
             } else {
                 format!(
                     "{target} publishes no CloudFormation schema bundle, so resource properties were not checked against it. Run in live mode to check them with cloudformation:DescribeType."

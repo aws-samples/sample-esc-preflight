@@ -45,7 +45,7 @@ impl Client {
         let inner = reqwest::blocking::Client::builder()
             .connect_timeout(timeout.min(Duration::from_secs(10)))
             .timeout(timeout)
-            .user_agent(concat!("esc-preflight/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("preflight-cli/", env!("CARGO_PKG_VERSION")))
             // The allowlist checks the first URL only, so redirects stay off.
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -140,7 +140,7 @@ impl Client {
                         .unwrap_or(10)
                         .min(MAX_WAIT_SECS);
                     crate::tui::note(&format!(
-                        "esc-preflight: rate limit reached at {url}; retrying in {secs} s"
+                        "preflight-cli: rate limit reached at {url}; retrying in {secs} s"
                     ));
                     std::thread::sleep(Duration::from_secs(secs));
                     waits += 1;

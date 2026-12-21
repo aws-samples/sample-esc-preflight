@@ -152,7 +152,7 @@ pub fn sarif(scan: &Scan) -> Value {
             let mut r = result(rule(g.cause.kind), level, text, location(t, input));
             r["properties"] = json!({"tier": g.tier, "cause": g.cause});
             if let Some(id) = &t.id {
-                r["partialFingerprints"] = json!({"escPreflightFindingId/v1": id});
+                r["partialFingerprints"] = json!({"preflightCliFindingId/v1": id});
                 r["properties"]["id"] = json!(id);
             }
             if t.accepted {
@@ -188,7 +188,7 @@ pub fn sarif(scan: &Scan) -> Value {
         "version": "2.1.0",
         "runs": [{
             "tool": {"driver": {
-                "name": "esc-preflight",
+                "name": "preflight-cli",
                 "version": scan.run.tool_version,
                 "informationUri": INFO_URI,
                 "rules": RULES.iter().map(|(id, text)| json!({
@@ -237,7 +237,7 @@ mod tests {
             .collect();
         assert_eq!(suppressed.len(), 1);
         assert_eq!(
-            suppressed[0]["partialFingerprints"]["escPreflightFindingId/v1"],
+            suppressed[0]["partialFingerprints"]["preflightCliFindingId/v1"],
             first.as_str()
         );
         assert!(results.iter().any(|r| r["level"] == "error"));

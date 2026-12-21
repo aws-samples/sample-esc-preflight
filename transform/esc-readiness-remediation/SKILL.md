@@ -1,21 +1,21 @@
 ---
 name: esc-readiness-remediation
-description: Change the infrastructure code of a repository (AWS CDK apps, Terraform, AWS CloudFormation and AWS SAM templates) so it deploys in a target AWS Region or partition, by default the AWS European Sovereign Cloud. Applies the changes the esc-preflight scanner marks as safe, applies its proposals that carry a replacement, and records every decision left to the owner in PREFLIGHT-GAPS.md.
+description: Change the infrastructure code of a repository (AWS CDK apps, Terraform, AWS CloudFormation and AWS SAM templates) so it deploys in a target AWS Region or partition, by default the AWS European Sovereign Cloud. Applies the changes the Preflight CLI scanner marks as safe, applies its proposals that carry a replacement, and records every decision left to the owner in PREFLIGHT-GAPS.md.
 ---
 
 # ESC readiness remediation
 
-Change the repository's infrastructure code so it deploys in the target Region (default `eusc-de-east-1`, the AWS European Sovereign Cloud). The esc-preflight scanner decides what changes; you apply its decisions in the source code. Decisions it leaves to the owner stay with the owner.
+Change the repository's infrastructure code so it deploys in the target Region (default `eusc-de-east-1`, the AWS European Sovereign Cloud). The Preflight CLI scanner decides what changes; you apply its decisions in the source code. Decisions it leaves to the owner stay with the owner.
 
-`references/esc-preflight-skill.md` is the esc-preflight agent skill, with its references next to it. Follow its rules (section "Rules") and edit recipes for every edit. This definition replaces its step 1 (target and scan, which the script below does), its warning table in step 2 (the script reports no warnings), and its question before each proposal (there is no person to ask during the run; the pull request is the review). Its step 2 rules for each `cause.type`, which is a finding's `category` here, still apply.
+`references/preflight-cli-skill.md` is the Preflight CLI agent skill, with its references next to it. Follow its rules (section "Rules") and edit recipes for every edit. This definition replaces its step 1 (target and scan, which the script below does), its warning table in step 2 (the script reports no warnings), and its question before each proposal (there is no person to ask during the run; the pull request is the review). Its step 2 rules for each `cause.type`, which is a finding's `category` here, still apply.
 
 ## Scope
 
-The inputs esc-preflight finds in the repository: AWS CDK apps, Terraform configurations and their local modules, AWS CloudFormation and AWS SAM templates. Application code is changed only where a recipe in `references/edit-recipes.md` says so.
+The inputs Preflight CLI finds in the repository: AWS CDK apps, Terraform configurations and their local modules, AWS CloudFormation and AWS SAM templates. Application code is changed only where a recipe in `references/edit-recipes.md` says so.
 
 ## Steps
 
-1. Run `python3 <this definition>/scripts/esc_campaign.py fix .` from the repository root. It applies every `fix` change to CloudFormation and SAM templates in place with `esc-preflight scan --fix`, deterministically.
+1. Run `python3 <this definition>/scripts/esc_campaign.py fix .` from the repository root. It applies every `fix` change to CloudFormation and SAM templates in place with `preflight-cli scan --fix`, deterministically, and prints the Preflight CLI version, the run's mode and the target. Write these values into the header of `PREFLIGHT-GAPS.md` as they are printed; never infer the mode.
 2. Run `python3 <this definition>/scripts/esc_campaign.py analyze .` and read the remaining findings (JSON). Each has an `id`, names a file and the resources, and carries the scanner's `change`, `replacements` (each place's `path`, `find` and `replace`), `owner_decides`, and where present `precondition`, `consequence`, `doc`, `candidates` and `mitigations`.
 3. For each remaining finding with `tier` `fix`: if `owner_decides` is true, do not edit it and record it as in step 5 with the options of `references/edit-recipes.md`. Otherwise apply it in the source the input came from (the template, the CDK construct, the `.tf` file), as the agent skill's step 3 describes. Never edit `cdk.out` or a plan.
 4. For each finding with `tier` `propose`: apply it when it has places and every place in its `description` has an entry in `replacements`, it has no `candidates`, and its `precondition`, if any, names no decision only the owner can make; then list it under "Proposals applied" in `PREFLIGHT-GAPS.md` with the file and what changed, so the reviewer sees it. Otherwise record it as a gap.

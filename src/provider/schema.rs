@@ -598,11 +598,11 @@ mod tests {
 
     /// `DescribeType` against a real ESC account, whose Lambda schema lacks
     /// `AcceleratorConfig`. Run with
-    /// `ESC_PREFLIGHT_PROFILE=<profile> cargo test -- --ignored live_esc`.
+    /// `PREFLIGHT_CLI_PROFILE=<profile> cargo test -- --ignored live_esc`.
     #[test]
     #[ignore = "network and credentials"]
     fn live_esc_schemas() {
-        let profile = std::env::var("ESC_PREFLIGHT_PROFILE").unwrap();
+        let profile = std::env::var("PREFLIGHT_CLI_PROFILE").unwrap();
         let caller = Caller::new(
             "eusc-de-east-1",
             "amazonaws.eu",

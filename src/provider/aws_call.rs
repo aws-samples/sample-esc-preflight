@@ -69,6 +69,18 @@ impl Call for Caller {
     }
 }
 
+/// SigV4 settings: S3 also signs the payload hash in `x-amz-content-sha256`, which it
+/// requires on every request.
+fn signing_settings(signing_name: &str) -> SigningSettings {
+    let mut s = SigningSettings::default();
+    if signing_name == "s3" {
+        s.payload_checksum_kind = aws_sigv4::http_request::PayloadChecksumKind::XAmzSha256;
+        s.percent_encoding_mode = aws_sigv4::http_request::PercentEncodingMode::Single;
+        s.uri_path_normalization_mode = aws_sigv4::http_request::UriPathNormalizationMode::Disabled;
+    }
+    s
+}
+
 pub struct Caller {
     creds: Credentials,
     region: String,
@@ -77,6 +89,9 @@ pub struct Caller {
     dns_suffix: String,
     http: reqwest::blocking::Client,
 }
+
+/// The parameter that carries the raw JSON body of a REST-JSON call.
+pub const BODY: &str = "@body";
 
 /// Throttled calls are retried with exponential backoff, about 15 s in total.
 const MAX_ATTEMPTS: u32 = 5;
@@ -177,7 +192,7 @@ impl Caller {
             .region(sign_region)
             .name(&svc.signing_name)
             .time(SystemTime::now())
-            .settings(SigningSettings::default())
+            .settings(signing_settings(&svc.signing_name))
             .build()
             .map_err(|e| e.to_string())?
             .into();
@@ -224,8 +239,13 @@ impl Caller {
             return Ok(Outcome::Ok(text));
         }
         match header_code.or_else(|| error_code(&text)) {
-            // A denial keeps its message: SSM, for one, explains why it denied.
-            Some(code) if code.starts_with("AccessDenied") => {
+            // A denial keeps its message: SSM, for one, explains why it denied. So does a
+            // validation error, whose code alone says nothing.
+            Some(code)
+                if code.starts_with("AccessDenied")
+                    || code == "ValidationError"
+                    || code == "ValidationException" =>
+            {
                 Ok(Outcome::Error(match error_message(&text) {
                     Some(m) => format!("{code}: {m}"),
                     None => code,
@@ -268,6 +288,10 @@ fn request(svc: &Service, op: &str, uri: &str, params: &[(&str, &str)]) -> (Requ
                     ),
                 ),
             ];
+            // A body with lists or numbers is passed whole as the `BODY` parameter.
+            if let Some((_, raw)) = params.iter().find(|(k, _)| *k == BODY) {
+                return (req("/", headers), (*raw).to_string());
+            }
             let body: serde_json::Map<String, serde_json::Value> = params
                 .iter()
                 .map(|(k, v)| ((*k).to_string(), serde_json::Value::from(*v)))
@@ -276,6 +300,23 @@ fn request(svc: &Service, op: &str, uri: &str, params: &[(&str, &str)]) -> (Requ
                 req("/", headers),
                 serde_json::Value::Object(body).to_string(),
             )
+        }
+        // A REST-JSON body, such as Resource Explorer's, is passed as the `BODY` parameter.
+        _ if params.iter().any(|(k, _)| *k == BODY) => {
+            let body = params
+                .iter()
+                .find(|(k, _)| *k == BODY)
+                .map_or("", |(_, v)| v);
+            let rest: Vec<(&str, &str)> =
+                params.iter().copied().filter(|(k, _)| *k != BODY).collect();
+            let q = encode(&rest);
+            let path = if q.is_empty() {
+                uri.to_string()
+            } else {
+                format!("{uri}?{q}")
+            };
+            let headers = vec![("content-type".into(), "application/json".into())];
+            (req(&path, headers), body.to_string())
         }
         _ => {
             let q = encode(params);
@@ -598,7 +639,7 @@ async fn credentials(
             .await
             .map_err(auth),
         Some(arn) => aws_config::sts::AssumeRoleProvider::builder(arn)
-            .session_name("esc-preflight")
+            .session_name("preflight-cli")
             .configure(&base)
             .build()
             .await

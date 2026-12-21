@@ -673,6 +673,30 @@ mod tests {
     }
 
     #[test]
+    fn an_ebs_volume_moves_by_snapshot_or_across_partitions_in_an_ami() {
+        let t = r#"{"Resources":{
+            "Vol":{"Type":"AWS::EC2::Volume","Properties":{"AvailabilityZone":"eu-central-1a","Size":10}},
+            "Att":{"Type":"AWS::EC2::VolumeAttachment","Properties":{"Device":"/dev/sdf","InstanceId":"i-0a1b2c3d","VolumeId":{"Ref":"Vol"}}}}}"#;
+        let within = plan(t, "eu-west-1", Some("eu-central-1"));
+        let v = by_id(&within, "Vol");
+        assert_eq!(
+            (v.path, v.rule.as_deref()),
+            (MovePath::Restore, Some("move-volume"))
+        );
+        assert_eq!(by_id(&within, "Att").path, MovePath::Redeploy);
+        let across = plan(t, "eusc-de-east-1", Some("eu-central-1"));
+        let v = by_id(&across, "Vol");
+        assert_eq!(v.path, MovePath::Restore);
+        assert!(
+            v.note
+                .as_deref()
+                .is_some_and(|n| n.contains("store the AMI in Amazon S3")),
+            "{:?}",
+            v.note
+        );
+    }
+
+    #[test]
     fn across_partitions_documented_fallbacks_or_unknown() {
         let p = plan(APP, "eusc-de-east-1", Some("eu-central-1"));
         assert_eq!(p.data_provenance.crosses_partition, Some(true));

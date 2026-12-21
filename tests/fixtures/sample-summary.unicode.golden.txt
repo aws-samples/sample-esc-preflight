@@ -1,4 +1,4 @@
-╭─ esc-preflight test ─────────────────────────────────────────────────────────────────────────────╮
+╭─ preflight-cli test ─────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                  │
 │ ╭──────────────────────────────────────────────────────────────────────────────────────────────╮ │
 │ │ template.yaml  CloudFormation template · 8 resources                                         │ │
@@ -26,7 +26,7 @@
 │                                                                                                  │
 ├─ Not checked                                                                                     │
 │   ! Resource properties: eusc-de-east-1 publishes no CloudFormation schema bundle.               │
-│     └ live mode checks them: esc-preflight scan template.yaml --profile <name>                   │
+│     └ live mode checks them: preflight-cli scan template.yaml --profile <name>                   │
 │                                                                                                  │
 │ JSON report not written  add --out report.json, or pipe stdout (| jq, > file)                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
