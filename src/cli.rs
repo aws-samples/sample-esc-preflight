@@ -21,7 +21,7 @@ pub const DEFAULT_REGION: &str = "eusc-de-east-1";
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "esc-preflight",
+    name = "preflight-cli",
     version,
     about = "Checks CloudFormation, AWS SAM, CDK and Terraform code for the AWS European Sovereign Cloud (ESC) or another Region or partition: what breaks there, why, and the fixes that are safe to apply.",
     after_help = MAIN_HELP
@@ -42,7 +42,84 @@ enum Command {
     /// Compare two Regions: what --from offers that --to does not.
     #[command(after_help = COMPARE_HELP)]
     Compare(CompareArgs),
+    /// Write the IaC of an AWS account (preview): the templates of its stacks, and one
+    /// template and CDK stack per workload for the resources no stack manages.
+    #[command(after_help = DISCOVER_HELP)]
+    Discover(DiscoverArgs),
 }
+
+#[derive(Debug, clap::Args)]
+struct DiscoverArgs {
+    /// The Region to read, where the workload runs today.
+    #[arg(long)]
+    from: String,
+    /// The new or empty directory to write the templates and `discovery.json` to.
+    #[arg(long, value_name = "DIR")]
+    out: PathBuf,
+    /// AWS profile for the account to read; default the default credential chain.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Role to assume in the account to read, on top of the profile or default
+    /// credentials.
+    #[arg(long)]
+    role_arn: Option<String>,
+    /// Only stacks that carry this tag, `KEY` or `KEY=VALUE`, or manage a resource with
+    /// it, resources with it, and the resources the IaC generator relates to them
+    /// directly.
+    #[arg(long, value_name = "KEY[=VALUE]")]
+    tag: Option<String>,
+    /// Workloads whose first resources have the same value of this tag form one
+    /// workload, such as `awsApplication` or `app`; without it, workloads follow the
+    /// references between resources alone.
+    #[arg(long, value_name = "KEY")]
+    group_by: Option<String>,
+    /// The Region to move to, for the scan of the written templates.
+    #[arg(long, default_value = DEFAULT_REGION)]
+    to: String,
+    /// Apply the scan's `fix` changes to the written templates before the CDK app is
+    /// written from them.
+    #[arg(long, conflicts_with = "no_scan")]
+    fix: bool,
+    /// Write no CDK app.
+    #[arg(long)]
+    no_cdk: bool,
+    /// Do not scan the written templates.
+    #[arg(long)]
+    no_scan: bool,
+    /// Minutes to wait for the resource scan and for each generated template.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=1440))]
+    wait: u64,
+    /// Per-request timeout in seconds, 1 to 3600.
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    timeout: u64,
+    /// Do not print the summary or the progress line to stderr.
+    #[arg(long, short)]
+    quiet: bool,
+}
+
+const DISCOVER_HELP: &str = "\
+discover is in preview: review the templates before you deploy them.
+
+discover reads the account in --from with the credentials given, the account the
+workload runs in today. It writes the template of every deployed stack to <DIR>/stacks/.
+It then has the CloudFormation IaC generator scan the account (or reuses a scan of the
+last day), groups the resources no stack manages into workloads by how they refer to one
+another, and writes one template per workload to <DIR>/workloads/ and a CDK app with one
+stack per workload to <DIR>/cdk/. Last, it scans the templates for --to. The IaC
+generator calls create a resource scan and generated templates in CloudFormation, and
+delete the templates again; they change no resource.
+
+Examples:
+  preflight-cli discover --from eu-central-1 --profile <profile> --out discovered
+  preflight-cli discover --from eu-central-1 --tag app=orders --fix --out orders
+  preflight-cli discover --from eu-central-1 --group-by awsApplication --out apps
+
+Exit codes:
+  0  templates written
+  1  invalid arguments, a directory that is not empty, or a template the scan could
+     not read or fix
+  3  a call failed or a scan or template did not complete in time
+  4  authentication failed";
 
 #[derive(Debug, clap::Args)]
 struct PlanArgs {
@@ -123,12 +200,12 @@ impl PlanArgs {
 
 const MAIN_HELP: &str = "\
 Examples:
-  esc-preflight scan                                  what breaks in ESC, and why
-  esc-preflight scan --from eu-central-1 --diff       the safe fixes, as a diff
-  esc-preflight scan . --fail-on blocker              exit 2 if the target lacks something
-  esc-preflight compare --from eu-central-1           what eu-central-1 offers and ESC does not
+  preflight-cli scan                                  what breaks in ESC, and why
+  preflight-cli scan --from eu-central-1 --diff       the safe fixes, as a diff
+  preflight-cli scan . --fail-on blocker              exit 2 if the target lacks something
+  preflight-cli compare --from eu-central-1           what eu-central-1 offers and ESC does not
 
-Run `esc-preflight <command> --help` for its options.
+Run `preflight-cli <command> --help` for its options.
 Documentation: https://github.com/aws-samples/sample-esc-preflight#documentation";
 
 const PLAN_HELP: &str = "\
@@ -138,8 +215,8 @@ a scan finding blocks, and which need a decision. The plan executes nothing. --o
 --pretty and --quiet are for the plan; the other options apply to the scan it runs.
 
 Examples:
-  esc-preflight plan --from eu-central-1
-  esc-preflight plan template.yaml --from eu-central-1 --to eusc-de-east-1 --out plan.json
+  preflight-cli plan --from eu-central-1
+  preflight-cli plan template.yaml --from eu-central-1 --to eusc-de-east-1 --out plan.json
 
 Exit codes:
   0  plan produced
@@ -201,8 +278,8 @@ from the account; --properties also reads its resource schemas, which takes seve
 minutes.
 
 Examples:
-  esc-preflight compare --from eu-central-1
-  esc-preflight compare --from eu-central-1 --to eusc-de-east-1 --profile <profile> --properties --out c.json
+  preflight-cli compare --from eu-central-1
+  preflight-cli compare --from eu-central-1 --to eusc-de-east-1 --profile <profile> --properties --out c.json
 
 Exit codes:
   0  report produced
@@ -296,12 +373,12 @@ The summary goes to stderr; the JSON report to --out, or to stdout when stdout i
 redirected or piped.
 
 Examples:
-  esc-preflight scan
-  esc-preflight scan --profile <profile>
-  esc-preflight scan template.yaml --out report.json
-  esc-preflight scan infra/ --diff
-  esc-preflight scan . --fail-on blocker -q --out report.json
-  terraform show -json tfplan | esc-preflight scan - --fail-on blocker
+  preflight-cli scan
+  preflight-cli scan --profile <profile>
+  preflight-cli scan template.yaml --out report.json
+  preflight-cli scan infra/ --diff
+  preflight-cli scan . --fail-on blocker -q --out report.json
+  terraform show -json tfplan | preflight-cli scan - --fail-on blocker
 
 Exit codes:
   0  report produced
@@ -342,6 +419,7 @@ pub fn run() -> i32 {
         Command::Scan(args) => run_scan(args),
         Command::Plan(args) => run_plan(args),
         Command::Compare(args) => run_compare(args),
+        Command::Discover(args) => run_discover(args),
     };
     result.unwrap_or_else(|e| {
         eprintln!("error: {}", printable(&e.to_string()));
@@ -976,6 +1054,10 @@ fn merged(inputs: &[(usize, &Template)]) -> Template {
         for (id, v) in &t.configured {
             m.configured.insert(key(id), v.clone());
         }
+        m.existing.extend(t.existing.iter().map(|id| key(id)));
+        for (id, v) in &t.before {
+            m.before.insert(key(id), v.clone());
+        }
         for (k, v) in &t.ssm_defaults {
             m.ssm_defaults.insert(key(k), v.clone());
         }
@@ -1276,7 +1358,7 @@ fn live_checks(
         &args.to,
         &facts.target_partition,
         &p.account_id,
-        &crate::account::needs(template),
+        &crate::account::needs(template, &p.account_id, &args.to),
     );
     let mut schemas = None;
     let mut denied = false;
@@ -1402,6 +1484,175 @@ fn run_plan(plan_args: &PlanArgs) -> Result<i32> {
         );
     }
     Ok(0)
+}
+
+fn run_discover(args: &DiscoverArgs) -> Result<i32> {
+    let facts = partition::facts(&args.from)?;
+    if !args.no_scan {
+        check_regions(Some(&args.from), &args.to)?;
+    }
+    let tag = args.tag.as_deref().map(|t| match t.split_once('=') {
+        Some((k, v)) => (k.to_string(), Some(v.to_string())),
+        None => (t.to_string(), None),
+    });
+    if tag.as_ref().is_some_and(|(k, _)| k.is_empty()) {
+        return Err(ScanError::Input("--tag needs a key".into()));
+    }
+    let started = Instant::now();
+    tui::start(
+        &format!("Discovering the IaC of {}", args.from),
+        !args.quiet,
+    );
+    // `discovery.json` records a failed run only in a directory this run starts empty.
+    let fresh = std::fs::read_dir(&args.out).map_or(true, |mut e| e.next().is_none());
+    let mut partial: Option<crate::account_iac::Discovery> = None;
+    let result = (|| -> Result<()> {
+        let caller = aws_call::Caller::new(
+            &args.from,
+            &facts.target_dns_suffix,
+            args.profile.as_deref(),
+            args.role_arn.as_deref(),
+            Duration::from_secs(args.timeout),
+        )?;
+        let (account, _) = live::identity(&caller)?;
+        let d = partial.insert(crate::account_iac::Discovery::new(&account, &args.from));
+        crate::account_iac::run(
+            &caller,
+            &crate::account_iac::Options {
+                out: args.out.clone(),
+                tag: tag.clone(),
+                group_by: args.group_by.clone(),
+                wait: Duration::from_secs(args.wait * 60),
+                poll: Duration::from_secs(10),
+            },
+            d,
+        )?;
+        tui::phase("checking what the templates leave out");
+        d.coverage = Some(crate::coverage::check(
+            &caller,
+            &args.from,
+            tag.as_ref(),
+            &d.scanned_ids,
+            &d.hosted_zones,
+        ));
+        Ok(())
+    })();
+    tui::stop();
+    if let Err(e) = result {
+        // What was written until the error, next to the files.
+        if let Some(mut d) = partial
+            && fresh
+            && args.out.is_dir()
+        {
+            d.error = Some(e.to_string());
+            let _ = crate::account_iac::save(&d, &args.out);
+        }
+        return Err(e);
+    }
+    let mut d = partial.expect("set by a completed run");
+    let mut inputs: Vec<String> = Vec::new();
+    for dir in ["stacks", "workloads"] {
+        if args.out.join(dir).is_dir() {
+            inputs.push(args.out.join(dir).display().to_string());
+        }
+    }
+    let data = args.out.join(".preflight-data.json");
+    let scan = |fix: bool, quiet: bool, data_out: bool| ScanArgs {
+        paths: inputs.clone(),
+        live: false,
+        profile: None,
+        role_arn: None,
+        out: Some(args.out.join("preflight-report.json")),
+        all: false,
+        fix,
+        diff: false,
+        fix_to: None,
+        accept: None,
+        format: Format::Json,
+        data_out: data_out.then(|| data.clone()),
+        data: (!data_out).then(|| data.clone()),
+        pretty: false,
+        fail_on: Vec::new(),
+        to: args.to.clone(),
+        from: Some(args.from.clone()),
+        account: None,
+        timeout: args.timeout,
+        quiet,
+    };
+    let scanning = !args.no_scan && !inputs.is_empty();
+    // The saved public data of the first scan serves the second; it goes on every path.
+    let written = (|| -> Result<()> {
+        if scanning && args.fix {
+            run_scan(&scan(true, true, true))?;
+        }
+        if !args.no_cdk && !d.workloads.is_empty() {
+            let templates: Vec<(String, serde_json::Value, Vec<String>)> = d
+                .workloads
+                .iter()
+                .map(|w| {
+                    let t = std::fs::read_to_string(args.out.join(&w.file))
+                        .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
+                        .and_then(|s| {
+                            serde_json::from_str(&s)
+                                .map_err(|e| ScanError::Input(format!("{}: {e}", w.file)))
+                        })?;
+                    Ok((w.name.clone(), t, w.imports.clone()))
+                })
+                .collect::<Result<_>>()?;
+            let inputs: Vec<crate::cdk_app::Input> = templates
+                .iter()
+                .map(|(n, t, i)| crate::cdk_app::Input {
+                    name: n,
+                    template: t,
+                    imports: i,
+                })
+                .collect();
+            d.cdk = Some(crate::cdk_app::write(&args.out.join("cdk"), &inputs)?);
+        }
+        Ok(())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&data);
+        d.error = Some(e.to_string());
+        let _ = crate::account_iac::save(&d, &args.out);
+        return Err(e);
+    }
+    let code = (|| {
+        crate::account_iac::save(&d, &args.out)?;
+        if !args.quiet {
+            let out = args.out.display().to_string();
+            // Without a scan, the scan comes next; after one, the CDK app's synth.
+            let next = if !scanning && !inputs.is_empty() {
+                Some(format!(
+                    "preflight-cli scan {} --from {} --to {}",
+                    inputs.join(" "),
+                    args.from,
+                    args.to
+                ))
+            } else {
+                d.cdk
+                    .as_ref()
+                    .map(|_| format!("cd {out}/cdk && npm install && npx cdk synth"))
+            };
+            eprint!(
+                "{}",
+                crate::summary::discovery_summary(
+                    &d,
+                    &out,
+                    next.as_deref(),
+                    tui::Style::for_stderr(),
+                    started.elapsed()
+                )
+            );
+        }
+        if scanning {
+            run_scan(&scan(false, args.quiet, !args.fix))
+        } else {
+            Ok(0)
+        }
+    })();
+    let _ = std::fs::remove_file(&data);
+    code
 }
 
 fn run_compare(args: &CompareArgs) -> Result<i32> {
@@ -1667,6 +1918,33 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
+    /// The live quota checks read the merged inputs, so what the state keeps carries over.
+    #[test]
+    fn merged_inputs_keep_what_the_state_holds() {
+        let t = crate::reader::parse_text(include_str!("../tests/fixtures/tf-update-plan.json"))
+            .unwrap();
+        let m = merged(&[(0, &t), (1, &t)]);
+        assert_eq!(m.existing.len(), 2 * t.existing.len());
+        assert_eq!(m.before.len(), 2 * t.before.len());
+        assert!(!t.before.is_empty());
+        let key = format!("1{SEP}aws_vpc.this");
+        assert!(m.existing.contains(&key) && m.before.contains_key(&key));
+        // Kept in the target, the VPCs need no quota from the merged inputs either.
+        let vpcs = |t: &Template| {
+            crate::account::needs(t, "111122223333", "eu-west-1")
+                .quotas
+                .iter()
+                .any(|(r, _, _)| r.id == "quota-vpcs-per-region")
+        };
+        assert!(!vpcs(&t) && !vpcs(&m));
+        assert!(
+            crate::account::needs(&m, "444455556666", "eu-west-1")
+                .quotas
+                .iter()
+                .any(|(r, n, _)| r.id == "quota-vpcs-per-region" && *n == 2)
+        );
+    }
+
     /// What the recorded public data says about `template`, without any request.
     fn offline(template: &Template) -> Fetched {
         let data = crate::report::tests::data();
@@ -1688,7 +1966,7 @@ mod tests {
     }
 
     fn scan_args(path: &str) -> ScanArgs {
-        let Command::Scan(a) = Cli::try_parse_from(["esc-preflight", "scan", path])
+        let Command::Scan(a) = Cli::try_parse_from(["preflight-cli", "scan", path])
             .unwrap()
             .command
         else {
@@ -1699,7 +1977,7 @@ mod tests {
 
     #[test]
     fn a_scan_fetches_once() {
-        let dir = std::env::temp_dir().join(format!("esc-preflight-fetch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("preflight-cli-fetch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.json");
         std::fs::write(&file, crate::test_inputs::SAMPLE_TEMPLATE).unwrap();
@@ -1844,7 +2122,7 @@ mod tests {
         assert!(fails(o, FailOn::Hazard));
         assert!(!fails(o, FailOn::Blocker) && !fails(o, FailOn::Disputed));
         let Command::Scan(a) =
-            Cli::try_parse_from(["esc-preflight", "scan", "--fail-on", "blocker,hazard"])
+            Cli::try_parse_from(["preflight-cli", "scan", "--fail-on", "blocker,hazard"])
                 .unwrap()
                 .command
         else {
@@ -1856,7 +2134,7 @@ mod tests {
     #[test]
     fn compare_rejects_one_region_before_any_request() {
         let Command::Compare(c) = Cli::try_parse_from([
-            "esc-preflight",
+            "preflight-cli",
             "compare",
             "--from",
             "eu-west-1",
@@ -1879,7 +2157,7 @@ mod tests {
     #[test]
     fn compare_properties_needs_live_mode() {
         let Command::Compare(c) = Cli::try_parse_from([
-            "esc-preflight",
+            "preflight-cli",
             "compare",
             "--from",
             "eu-west-1",
@@ -1901,19 +2179,19 @@ mod tests {
     fn plan_rejects_scan_only_options_a_second_input_and_a_same_region_move() {
         // Scan-only options are not plan options, so plan's help does not list them.
         for args in [
-            &["esc-preflight", "plan", "--fail-on", "blocker"][..],
-            &["esc-preflight", "plan", "--all"],
-            &["esc-preflight", "plan", "--fix"],
-            &["esc-preflight", "plan", "--diff"],
-            &["esc-preflight", "plan", "--fix-to", "out"],
-            &["esc-preflight", "plan", "--accept", "gaps.md"],
-            &["esc-preflight", "plan", "--format", "json"],
-            &["esc-preflight", "plan", "a.yaml", "b.yaml"],
+            &["preflight-cli", "plan", "--fail-on", "blocker"][..],
+            &["preflight-cli", "plan", "--all"],
+            &["preflight-cli", "plan", "--fix"],
+            &["preflight-cli", "plan", "--diff"],
+            &["preflight-cli", "plan", "--fix-to", "out"],
+            &["preflight-cli", "plan", "--accept", "gaps.md"],
+            &["preflight-cli", "plan", "--format", "json"],
+            &["preflight-cli", "plan", "a.yaml", "b.yaml"],
         ] {
             assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
         }
         let same = [
-            "esc-preflight",
+            "preflight-cli",
             "plan",
             "--from",
             "eu-west-1",
@@ -1929,7 +2207,7 @@ mod tests {
                 .to_string()
                 .contains("the same Region")
         );
-        assert!(Cli::try_parse_from(["esc-preflight", "plan", "--from", "eu-central-1"]).is_ok());
+        assert!(Cli::try_parse_from(["preflight-cli", "plan", "--from", "eu-central-1"]).is_ok());
     }
 
     /// Every option of every command has a row in that command's option tables in the
@@ -1996,7 +2274,7 @@ mod tests {
     }
 
     fn scan_with(args: &[&str]) -> ScanArgs {
-        let mut argv = vec!["esc-preflight", "scan"];
+        let mut argv = vec!["preflight-cli", "scan"];
         argv.extend(args);
         let Command::Scan(a) = Cli::try_parse_from(argv).unwrap().command else {
             panic!("scan");
@@ -2016,7 +2294,7 @@ mod tests {
             static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let dir = std::env::temp_dir()
-                .join(format!("esc-preflight-{name}-{}-{n}", std::process::id()));
+                .join(format!("preflight-cli-{name}-{}-{n}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }
@@ -2289,7 +2567,7 @@ mod tests {
         let args = scan_with(&[&fixture("fix-template.yaml"), "--fix-to", &out, "--quiet"]);
         let e = run_scan(&args).unwrap_err().to_string();
         assert!(e.contains("not empty"), "{e}");
-        assert!(Cli::try_parse_from(["esc-preflight", "scan", "--fix", "--fix-to", "o"]).is_err());
+        assert!(Cli::try_parse_from(["preflight-cli", "scan", "--fix", "--fix-to", "o"]).is_err());
     }
 
     #[test]

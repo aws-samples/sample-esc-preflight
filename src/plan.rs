@@ -138,10 +138,11 @@ pub struct PlanEntry {
 fn rule_for(
     resource_type: &str,
     props: &Value,
+    unset: &std::collections::BTreeSet<String>,
     facts: &crate::extractor::PartitionFacts,
 ) -> Option<&'static rules::Rule> {
     let mut candidates: Vec<&rules::Rule> = rules::for_target(Kind::Mechanism, facts)
-        .filter(|r| r.matches(resource_type, props, facts))
+        .filter(|r| r.matches_unset(resource_type, props, unset, facts))
         .collect();
     candidates.sort_by_key(|r| r.when.is_empty());
     candidates.into_iter().next()
@@ -227,7 +228,12 @@ pub fn build(
     let mut entries: BTreeMap<String, PlanEntry> = BTreeMap::new();
     let mut mechanisms: BTreeMap<String, Mechanism> = BTreeMap::new();
     for r in template.resources.values() {
-        let rule = rule_for(r.deployed_type(), r.deployed_properties(), facts);
+        let rule = rule_for(
+            r.deployed_type(),
+            r.deployed_properties(),
+            &template.unset(r),
+            facts,
+        );
         let m = rule.and_then(|r| r.mechanism.as_ref());
         let mut e = PlanEntry {
             logical_id: r.logical_id.clone(),
@@ -670,6 +676,30 @@ mod tests {
         assert_eq!(by_id(&p, "Sub").wave, 2, "after the VPC it references");
         assert_eq!(by_id(&p, "Fn").wave, 3);
         assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    }
+
+    #[test]
+    fn an_ebs_volume_moves_by_snapshot_or_across_partitions_in_an_ami() {
+        let t = r#"{"Resources":{
+            "Vol":{"Type":"AWS::EC2::Volume","Properties":{"AvailabilityZone":"eu-central-1a","Size":10}},
+            "Att":{"Type":"AWS::EC2::VolumeAttachment","Properties":{"Device":"/dev/sdf","InstanceId":"i-0a1b2c3d","VolumeId":{"Ref":"Vol"}}}}}"#;
+        let within = plan(t, "eu-west-1", Some("eu-central-1"));
+        let v = by_id(&within, "Vol");
+        assert_eq!(
+            (v.path, v.rule.as_deref()),
+            (MovePath::Restore, Some("move-volume"))
+        );
+        assert_eq!(by_id(&within, "Att").path, MovePath::Redeploy);
+        let across = plan(t, "eusc-de-east-1", Some("eu-central-1"));
+        let v = by_id(&across, "Vol");
+        assert_eq!(v.path, MovePath::Restore);
+        assert!(
+            v.note
+                .as_deref()
+                .is_some_and(|n| n.contains("store the AMI in Amazon S3")),
+            "{:?}",
+            v.note
+        );
     }
 
     #[test]

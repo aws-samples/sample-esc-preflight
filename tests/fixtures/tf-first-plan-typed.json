@@ -1,0 +1,507 @@
+{
+ "applyable": true,
+ "complete": true,
+ "configuration": {
+  "provider_config": {
+   "aws": {
+    "expressions": {
+     "region": {
+      "references": [
+       "var.region"
+      ]
+     }
+    },
+    "full_name": "registry.terraform.io/hashicorp/aws",
+    "name": "aws"
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_vpc.this",
+     "expressions": {
+      "cidr_block": {
+       "constant_value": "10.0.0.0/16"
+      }
+     },
+     "mode": "managed",
+     "name": "this",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_vpc"
+    },
+    {
+     "address": "aws_eip.nat",
+     "expressions": {
+      "domain": {
+       "constant_value": "vpc"
+      }
+     },
+     "mode": "managed",
+     "name": "nat",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_eip"
+    },
+    {
+     "address": "aws_s3_bucket.this",
+     "expressions": {
+      "bucket_prefix": {
+       "references": [
+        "local.name"
+       ]
+      },
+      "force_destroy": {
+       "constant_value": true
+      }
+     },
+     "mode": "managed",
+     "name": "this",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_s3_bucket"
+    },
+    {
+     "address": "aws_secretsmanager_secret.key",
+     "expressions": {
+      "name_prefix": {
+       "references": [
+        "local.name"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "key",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_secretsmanager_secret"
+    },
+    {
+     "address": "aws_iam_role.app",
+     "expressions": {
+      "assume_role_policy": {
+       "references": [
+        "data.aws_service_principal.ec2.name",
+        "data.aws_service_principal.ec2"
+       ]
+      },
+      "name_prefix": {
+       "references": [
+        "local.name"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_iam_role"
+    },
+    {
+     "address": "aws_iam_role_policy.app",
+     "expressions": {
+      "policy": {
+       "references": [
+        "aws_secretsmanager_secret.key.arn",
+        "aws_secretsmanager_secret.key",
+        "aws_s3_bucket.this.arn",
+        "aws_s3_bucket.this"
+       ]
+      },
+      "role": {
+       "references": [
+        "aws_iam_role.app.id",
+        "aws_iam_role.app"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_iam_role_policy"
+    },
+    {
+     "address": "aws_instance.app",
+     "expressions": {
+      "ami": {
+       "references": [
+        "data.aws_ami.al2023.id",
+        "data.aws_ami.al2023"
+       ]
+      },
+      "instance_type": {
+       "constant_value": "m7i.large"
+      },
+      "user_data": {
+       "references": [
+        "aws_secretsmanager_secret.key.arn",
+        "aws_secretsmanager_secret.key",
+        "aws_s3_bucket.this.bucket",
+        "aws_s3_bucket.this"
+       ]
+      }
+     },
+     "mode": "managed",
+     "name": "app",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_instance"
+    },
+    {
+     "address": "aws_s3_bucket.named",
+     "expressions": {
+      "bucket": {
+       "constant_value": "my-bucket"
+      }
+     },
+     "mode": "managed",
+     "name": "named",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_s3_bucket"
+    },
+    {
+     "address": "aws_iam_policy.deploy",
+     "expressions": {
+      "name": {
+       "constant_value": "deploy"
+      },
+      "policy": {
+       "constant_value": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRole\",\"Resource\":\"arn:aws:iam::111122223333:role/deployer\"}]}"
+      }
+     },
+     "mode": "managed",
+     "name": "deploy",
+     "provider_config_key": "aws",
+     "schema_version": 0,
+     "type": "aws_iam_policy"
+    }
+   ],
+   "variables": {
+    "region": {}
+   }
+  }
+ },
+ "errored": false,
+ "format_version": "1.2",
+ "planned_values": {
+  "root_module": {
+   "resources": [
+    {
+     "address": "aws_vpc.this",
+     "mode": "managed",
+     "name": "this",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_vpc",
+     "values": {
+      "cidr_block": "10.0.0.0/16",
+      "region": "eu-west-1",
+      "tags": null
+     }
+    },
+    {
+     "address": "aws_eip.nat",
+     "mode": "managed",
+     "name": "nat",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_eip",
+     "values": {
+      "domain": "vpc",
+      "region": "eu-west-1"
+     }
+    },
+    {
+     "address": "aws_s3_bucket.this",
+     "mode": "managed",
+     "name": "this",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_s3_bucket",
+     "values": {
+      "bucket_prefix": "app-",
+      "force_destroy": true,
+      "region": "eu-west-1"
+     }
+    },
+    {
+     "address": "aws_secretsmanager_secret.key",
+     "mode": "managed",
+     "name": "key",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_secretsmanager_secret",
+     "values": {
+      "name_prefix": "app-key-",
+      "region": "eu-west-1"
+     }
+    },
+    {
+     "address": "aws_iam_role.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_iam_role",
+     "values": {
+      "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+      "name_prefix": "app-"
+     }
+    },
+    {
+     "address": "aws_iam_role_policy.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_iam_role_policy",
+     "values": {
+      "name_prefix": "terraform-"
+     }
+    },
+    {
+     "address": "aws_instance.app",
+     "mode": "managed",
+     "name": "app",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_instance",
+     "values": {
+      "ami": "ami-0a1b2c3d4e5f60718",
+      "instance_type": "m7i.large",
+      "region": "eu-west-1"
+     }
+    },
+    {
+     "address": "aws_s3_bucket.named",
+     "mode": "managed",
+     "name": "named",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_s3_bucket",
+     "values": {
+      "bucket": "my-bucket",
+      "force_destroy": false,
+      "region": "eu-west-1"
+     }
+    },
+    {
+     "address": "aws_iam_policy.deploy",
+     "mode": "managed",
+     "name": "deploy",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "sensitive_values": {},
+     "type": "aws_iam_policy",
+     "values": {
+      "name": "deploy",
+      "path": "/",
+      "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRole\",\"Resource\":\"arn:aws:iam::111122223333:role/deployer\"}]}"
+     }
+    }
+   ]
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "aws_vpc.this",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "cidr_block": "10.0.0.0/16",
+     "region": "eu-west-1",
+     "tags": null
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "this",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_vpc"
+  },
+  {
+   "address": "aws_eip.nat",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "domain": "vpc",
+     "region": "eu-west-1"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "nat",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_eip"
+  },
+  {
+   "address": "aws_s3_bucket.this",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "bucket_prefix": "app-",
+     "force_destroy": true,
+     "region": "eu-west-1"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "this",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_s3_bucket"
+  },
+  {
+   "address": "aws_secretsmanager_secret.key",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "name_prefix": "app-key-",
+     "region": "eu-west-1"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "key",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_secretsmanager_secret"
+  },
+  {
+   "address": "aws_iam_role.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+     "name_prefix": "app-"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_iam_role"
+  },
+  {
+   "address": "aws_iam_role_policy.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "name_prefix": "terraform-"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_iam_role_policy"
+  },
+  {
+   "address": "aws_instance.app",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "ami": "ami-0a1b2c3d4e5f60718",
+     "instance_type": "m7i.large",
+     "region": "eu-west-1"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "app",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_instance"
+  },
+  {
+   "address": "aws_s3_bucket.named",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "bucket": "my-bucket",
+     "force_destroy": false,
+     "region": "eu-west-1"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "named",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_s3_bucket"
+  },
+  {
+   "address": "aws_iam_policy.deploy",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "after": {
+     "name": "deploy",
+     "path": "/",
+     "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRole\",\"Resource\":\"arn:aws:iam::111122223333:role/deployer\"}]}"
+    },
+    "after_sensitive": {},
+    "after_unknown": {},
+    "before": null,
+    "before_sensitive": false
+   },
+   "mode": "managed",
+   "name": "deploy",
+   "provider_name": "registry.terraform.io/hashicorp/aws",
+   "type": "aws_iam_policy"
+  }
+ ],
+ "terraform_version": "1.16.5",
+ "variables": {
+  "region": {
+   "value": "eu-west-1"
+  }
+ }
+}

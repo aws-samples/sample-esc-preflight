@@ -191,7 +191,14 @@ fn find(
         let hits: Vec<_> = template
             .resources
             .values()
-            .filter(|r| rule.matches(r.deployed_type(), r.deployed_properties(), facts))
+            .filter(|r| {
+                rule.matches_unset(
+                    r.deployed_type(),
+                    r.deployed_properties(),
+                    &template.unset(r),
+                    facts,
+                )
+            })
             .collect();
         if hits.is_empty() {
             continue;

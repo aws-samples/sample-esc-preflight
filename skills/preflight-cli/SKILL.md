@@ -1,15 +1,15 @@
 ---
-name: esc-preflight
-description: Prepare CDK, CloudFormation or Terraform code for another AWS Region or partition, such as the AWS European Sovereign Cloud (ESC), AWS GovCloud (US) or another Region of the global partition. Runs the esc-preflight scanner, applies the changes it marks as safe, asks before the ones it proposes, and records the rest for the owner. Use when the user wants to check, migrate, port or make infrastructure code ready for a target Region or partition, or remove hardcoded Regions, zones, partitions or account IDs.
+name: preflight-cli
+description: Prepare CDK, CloudFormation or Terraform code for another AWS Region or partition, such as the AWS European Sovereign Cloud (ESC), AWS GovCloud (US) or another Region of the global partition. Runs the Preflight CLI scanner, applies the changes it marks as safe, asks before the ones it proposes, and records the rest for the owner. Use when the user wants to check, migrate, port or make infrastructure code ready for a target Region or partition, or remove hardcoded Regions, zones, partitions or account IDs.
 license: MIT-0
-compatibility: Needs the esc-preflight CLI 0.4.1 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.4.1) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
+compatibility: Needs the Preflight CLI 0.5.0 or later (cargo install --locked --git https://github.com/aws-samples/sample-esc-preflight --tag 0.5.0) and HTTPS to prod.capabilities.builder.aws.com and knowledge-mcp.global.api.aws; per target docs.aws.eu (ESC), docs.amazonaws.cn (China) or docs.aws.amazon.com (GovCloud); schema.cloudformation.<region>.amazonaws.com(.cn); raw.githubusercontent.com for China and Terraform; registry.terraform.io for Terraform; AWS endpoints in live mode.
 metadata:
-  version: "0.4.1"
+  version: "0.5.0"
 ---
 
-# esc-preflight
+# Preflight CLI
 
-The `esc-preflight` CLI decides what changes; you apply its decisions in the source code. Decisions the report leaves to the owner stay with the owner.
+The `preflight-cli` CLI decides what changes; you apply its decisions in the source code. Decisions the report leaves to the owner stay with the owner.
 
 ## Rules
 
@@ -23,7 +23,9 @@ The `esc-preflight` CLI decides what changes; you apply its decisions in the sou
 
 ## 1. Target and input
 
-Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `esc-preflight --version`; if it is missing or older than 0.4.1, give the user the install command from `compatibility` above and stop.
+Ask for the target Region if the user did not name one; the CLI defaults to `eusc-de-east-1` (ESC). For a plain CloudFormation or SAM template, ask which Region it runs in today and pass it as `--from`. Run `preflight-cli --version`; if it is missing or older than 0.5.0, give the user the install command from `compatibility` above and stop.
+
+If the resources have no IaC, for example because they were created in the console, tell the user that `preflight-cli discover`, in preview, writes templates and a CDK app from the account, and stop; do not run it yourself, because it starts a CloudFormation resource scan in the account.
 
 Scan the project root first; the CLI finds every template, `cdk.out` and plan JSON in it, and lists each CDK app or Terraform configuration without one as an input with `status` `needs_input` and the `command` that produces it. Produce those inputs for the target as below, then scan again with the produced inputs added as paths, and ignore a `needs_input` entry whose input you passed. Synth and plan run the project's code: run them only for code the user trusts, otherwise ask the user to produce the input. Create a temporary directory outside the repository (`mktemp -d`, called `<tmp>` below) for plan files and the reports, and delete it on every exit, each stop included; never write them into the project.
 
@@ -34,7 +36,7 @@ Scan the project root first; the CLI finds every template, `cdk.out` and plan JS
 | Terraform | In the configuration's directory: `terraform init && terraform plan -out <tmp>/<name>.tfplan && terraform show -json <tmp>/<name>.tfplan > <tmp>/<name>.json`, with the provider set to the target Region and credentials if the user has them; otherwise the existing Region, and say so in the report. `<name>` is the configuration's path under the project root with `-` for `/`, or `root` for the root, as in the command the CLI prints, so the finding ids stay the same in every run | `<tmp>/<name>.json` |
 
 ```
-esc-preflight scan <project> [<tmp>/<name>.json ...] --to <target> -q --out <tmp>/preflight-report.json
+preflight-cli scan <project> [<tmp>/<name>.json ...] --to <target> -q --out <tmp>/preflight-report.json
 ```
 
 The report covers every input: `inputs` lists them, and every finding and target names its input by `input`, the index in `inputs`. An input with `status` `error` could not be read (`error` says why) and makes the run exit 1; show it to the user and work the others.
@@ -75,7 +77,7 @@ Locate targets by `logical_id` (`<stack>/<id>` in a CDK assembly), `cdk_path` (d
 
 **CloudFormation and SAM templates (files, including synthesized ones):**
 
-1. Show the edits with `esc-preflight scan <paths> --from <source> --to <target> --diff -q --out <tmp>/preflight-report.json`, with the Region the templates run in today as `<source>`, then apply them with the same command and `--fix` instead of `--diff`. The CLI edits the templates in place; the user reviews `git diff`. If the project is not under version control, ask first and use `--fix-to <tmp>/fixed` instead, which writes edited copies and leaves the originals; show the user where they are. The report of that run is of the edited templates: use it for steps 4 to 6.
+1. Show the edits with `preflight-cli scan <paths> --from <source> --to <target> --diff -q --out <tmp>/preflight-report.json`, with the Region the templates run in today as `<source>`, then apply them with the same command and `--fix` instead of `--diff`. The CLI edits the templates in place; the user reviews `git diff`. If the project is not under version control, ask first and use `--fix-to <tmp>/fixed` instead, which writes edited copies and leaves the originals; show the user where they are. The report of that run is of the edited templates: use it for steps 4 to 6.
 2. A `fix` the CLI did not make is in its input's `not_fixed` list with the reason. Apply it by hand, unless the entry has `owner_decides` (a value under `Ref`, `Fn::GetAtt`, `Fn::FindInMap`, a `Condition` name, a `Fn::Join` or `Fn::Split` delimiter, or a SAM `CodeUri`): do not change that one, and record it in the gap register (step 5) with the options of [references/edit-recipes.md](references/edit-recipes.md).
 
 **CDK app or Terraform:** `--fix` does not edit them. Edit the source, never `cdk.out` or the plan, using the list below and the recipes.
@@ -102,9 +104,9 @@ Produce the input again and scan with the same flags. Retry a `fix` that remains
 
 Report: target, mode (`run.mode`), `summary` and `outcome` before and after, files changed, fixes and proposals by `impact`, proposals declined, and the register path. Delete `<tmp>`; if the user wants the report, copy it first to where they say. Keep the register. An empty `required_changes` list does not prove the input deploys; the register remains the owner's work.
 
-For CI, suggest producing the inputs as in step 1, with the same file names, then `esc-preflight scan . [<tmp>/<name>.json ...] --to <target> --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard -q --out <tmp>/preflight-report.json`, or `--format sarif --out esc-preflight.sarif` for a code-scanning upload. Leave out `--accept` while there is no register. `blocker` fails on what the target does not offer; `hazard` fails on hardcoded literals, including those that break in the target, environment literals and dependencies. With `--fail-on`, an input that is not produced fails the run with exit 1. Change no pipeline unless asked.
+For CI, suggest producing the inputs as in step 1, with the same file names, then `preflight-cli scan . [<tmp>/<name>.json ...] --to <target> --accept PREFLIGHT-GAPS.md --fail-on blocker,hazard -q --out <tmp>/preflight-report.json`, or `--format sarif --out preflight-cli.sarif` for a code-scanning upload. Leave out `--accept` while there is no register. `blocker` fails on what the target does not offer; `hazard` fails on hardcoded literals, including those that break in the target, environment literals and dependencies. With `--fail-on`, an input that is not produced fails the run with exit 1. Change no pipeline unless asked.
 
-If the user plans to move a running workload, offer `esc-preflight plan <input> --from <source> --to <target> --out <tmp>/preflight-plan.json`, with the Region the workload runs in today as `--from`: what redeploys with the IaC, which data stores to fill before or after deploying and how, what to handle while traffic switches, what is blocked, and what needs a decision. It changes nothing; summarize it in the report and edit nothing because of it.
+If the user plans to move a running workload, offer `preflight-cli plan <input> --from <source> --to <target> --out <tmp>/preflight-plan.json`, with the Region the workload runs in today as `--from`: what redeploys with the IaC, which data stores to fill before or after deploying and how, what to handle while traffic switches, what is blocked, and what needs a decision. It changes nothing; summarize it in the report and edit nothing because of it.
 
 ## Optional: AWS Knowledge MCP server
 

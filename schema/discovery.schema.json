@@ -1,0 +1,410 @@
+{
+  "$defs": {
+    "CdkApp": {
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "not_converted": {
+          "description": "Templates that could not be converted, with the reason; they stay CloudFormation.",
+          "items": {
+            "$ref": "#/$defs/Unread"
+          },
+          "type": "array"
+        },
+        "stacks": {
+          "items": {
+            "$ref": "#/$defs/CdkStack"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dir",
+        "stacks"
+      ],
+      "type": "object"
+    },
+    "CdkStack": {
+      "properties": {
+        "context": {
+          "description": "Stack props without a default, which `cdk synth` reads from the context, such as\nwrite-only values.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "file": {
+          "type": "string"
+        },
+        "overrides": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Properties kept as `addPropertyOverride`, by logical id.",
+          "type": "object"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stack",
+        "file"
+      ],
+      "type": "object"
+    },
+    "Coverage": {
+      "properties": {
+        "not_covered": {
+          "description": "Resources the source lists that no scanned resource matches, by Resource\nExplorer resource type (`service:type`).",
+          "items": {
+            "$ref": "#/$defs/TypeCount"
+          },
+          "type": "array"
+        },
+        "note": {
+          "description": "Why the check is incomplete, where it is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record_sets": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordSets"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Record sets in the hosted zones found, other than each zone's own NS and SOA."
+        },
+        "source": {
+          "description": "`resource-explorer`, `tagging` (tagged resources only) or `none`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "RecordSets": {
+      "properties": {
+        "records": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "zones": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "zones",
+        "records"
+      ],
+      "type": "object"
+    },
+    "ResourceScan": {
+      "properties": {
+        "aws_managed": {
+          "description": "Resources AWS provides or creates itself, which no template creates, such as\nservice-linked roles and service defaults, by type and name. Left out.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "duplicates": {
+          "description": "Resources the scan lists twice under different types, such as an Aurora cluster\nalso as an Amazon Neptune cluster, by the type left out and identifier.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "included": {
+          "description": "The resources the templates include: unmanaged ones matching the tag, and the\nresources the IaC generator relates to them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "managed_by_stack": {
+          "description": "Of those, the resources a stack already manages, and the stacks themselves; their\nstack templates cover them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "other_regions": {
+          "description": "Resources of another Region that the scan of this one lists: global resources,\nsuch as IAM roles, that a stack in another Region manages, and S3 buckets in\nanother Region, by type, name and why. Left out.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resources": {
+          "description": "Resources the scan found, of the types the IaC generator supports.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reused": {
+          "description": "Whether this run started the scan, or used one at most a day old.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "reused",
+        "resources",
+        "managed_by_stack",
+        "aws_managed",
+        "included"
+      ],
+      "type": "object"
+    },
+    "StackFile": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "parent": {
+          "description": "Set for a nested stack: the stack that creates it, whose template also names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stack": {
+          "type": "string"
+        },
+        "stack_set": {
+          "description": "A stack set deployed it (its name starts with `StackSet-`): change the stack set\nin its administrator account, not the stack, such as a landing zone's baseline.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stack",
+        "file"
+      ],
+      "type": "object"
+    },
+    "TypeCount": {
+      "properties": {
+        "count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "examples": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resource_type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_type",
+        "count",
+        "examples"
+      ],
+      "type": "object"
+    },
+    "Unread": {
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stack",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorkloadFile": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "imports": {
+          "description": "Workloads it imports from, which deploy first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "resources": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shared": {
+          "description": "The template of resources more than one workload uses, which the others import.",
+          "type": "boolean"
+        },
+        "wired": {
+          "description": "References wired from literal IDs to `Ref` or `Fn::ImportValue`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "file",
+        "resources"
+      ],
+      "type": "object"
+    },
+    "WriteOnly": {
+      "properties": {
+        "kind": {
+          "description": "`MUTUALLY_EXCLUSIVE_PROPERTIES`, `MUTUALLY_EXCLUSIVE_TYPES` or `UNSUPPORTED_PROPERTIES`.",
+          "type": "string"
+        },
+        "property": {
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "property",
+        "required"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What `discover` wrote, as `discovery.json` in the output directory.",
+  "properties": {
+    "account": {
+      "type": "string"
+    },
+    "cdk": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CdkApp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The CDK app with one stack per template, under `cdk/`."
+    },
+    "coverage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Coverage"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Resources in the account that no template covers."
+    },
+    "error": {
+      "description": "Why the run stopped, when it did not complete; the rest holds what was written\nuntil then.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "not_generated": {
+      "description": "Resources or batches the IaC generator could not model, with the reason; they are\nin no template.",
+      "items": {
+        "$ref": "#/$defs/Unread"
+      },
+      "type": "array"
+    },
+    "notes": {
+      "description": "Steps that fell back or were skipped, such as a lookup the role is denied.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "region": {
+      "type": "string"
+    },
+    "resource_scan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResourceScan"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stacks": {
+      "description": "Templates of deployed stacks, as their files under the output directory.",
+      "items": {
+        "$ref": "#/$defs/StackFile"
+      },
+      "type": "array"
+    },
+    "stacks_unread": {
+      "description": "Stacks whose template could not be read, with the reason.",
+      "items": {
+        "$ref": "#/$defs/Unread"
+      },
+      "type": "array"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "workloads": {
+      "description": "One template per workload for the resources no stack manages, under\n`workloads/`.",
+      "items": {
+        "$ref": "#/$defs/WorkloadFile"
+      },
+      "type": "array"
+    },
+    "write_only": {
+      "additionalProperties": {
+        "items": {
+          "$ref": "#/$defs/WriteOnly"
+        },
+        "type": "array"
+      },
+      "description": "Properties the templates cannot carry as read, by logical id: write-only values\nsuch as passwords and Lambda code, which became parameters or were left out.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "tool_version",
+    "account",
+    "region",
+    "stacks"
+  ],
+  "title": "Discovery",
+  "type": "object"
+}

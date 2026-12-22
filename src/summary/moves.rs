@@ -342,7 +342,7 @@ pub fn plan_summary(p: &Plan, r: &Report, st: Style, run: &Run) -> String {
 
     warnings_section(&mut f, &p.warnings);
     f.fitted("", &crate::tui::json_line(&pen, run, None));
-    f.render(&format!("esc-preflight {}", clean(&rp.tool_version)))
+    f.render(&format!("preflight-cli {}", clean(&rp.tool_version)))
 }
 
 /// The widest first column of `items`, at most `max`.
@@ -655,5 +655,5 @@ pub fn compare_summary(c: &Comparison, st: Style, run: &Run) -> String {
     }
     warnings_section(&mut f, &c.warnings);
     f.fitted("", &crate::tui::json_line(&pen, run, None));
-    f.render(&format!("esc-preflight {}", clean(&p.tool_version)))
+    f.render(&format!("preflight-cli {}", clean(&p.tool_version)))
 }

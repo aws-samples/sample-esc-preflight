@@ -1,21 +1,22 @@
 # CLI Reference
 
-Every command, option and exit code of esc-preflight, the report formats, and what a run reads and needs. esc-preflight checks infrastructure as code (IaC): AWS CloudFormation and AWS Serverless Application Model (AWS SAM) templates, AWS Cloud Development Kit (AWS CDK) cloud assemblies and Terraform plans. For how to use them together, see the [user guide](user-guide.md). `esc-preflight <command> --help` prints the options with examples.
+Every command, option and exit code of Preflight CLI, the report formats, and what a run reads and needs. Preflight CLI checks infrastructure as code (IaC): AWS CloudFormation and AWS Serverless Application Model (AWS SAM) templates, AWS Cloud Development Kit (AWS CDK) cloud assemblies and Terraform plans. For how to use them together, see the [user guide](user-guide.md). `preflight-cli <command> --help` prints the options with examples.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `esc-preflight scan [PATHS]...` | Checks templates, CDK cloud assemblies and Terraform plans for the target, and fixes templates with `--fix` |
-| `esc-preflight plan [PATH]` | Runs the scan on one input, then says how each resource reaches the target, in waves |
-| `esc-preflight compare --from <FROM>` | Lists what one Region offers and another does not; needs no IaC |
-| `esc-preflight --version` | Prints the version |
+| `preflight-cli scan [PATHS]...` | Checks templates, CDK cloud assemblies and Terraform plans for the target, and fixes templates with `--fix` |
+| `preflight-cli plan [PATH]` | Runs the scan on one input, then says how each resource reaches the target, in waves |
+| `preflight-cli compare --from <FROM>` | Lists what one Region offers and another does not; needs no IaC |
+| `preflight-cli discover --from <FROM> --out <DIR>` | Writes the IaC of an AWS account: the templates of its stacks, and for the resources no stack manages, one CloudFormation template and CDK stack per workload; then scans them |
+| `preflight-cli --version` | Prints the version |
 
 The target is the Region you move to, `--to`, by default `eusc-de-east-1`, the Region of the AWS European Sovereign Cloud (ESC) in Germany. Its partition decides which user guide and which literals apply.
 
 ## scan
 
-`esc-preflight scan [OPTIONS] [PATHS]...`
+`preflight-cli scan [OPTIONS] [PATHS]...`
 
 Each path is a template (JSON or YAML), a CDK `cdk.out` directory, `terraform show -json` output, or a directory to search for them; `-` reads stdin. Without a path, `scan` reads stdin when stdin is not a terminal and not empty, and the current directory otherwise. In scripts and CI jobs, name the path, for example `.`.
 
@@ -86,7 +87,7 @@ The kinds of `--fail-on`:
 
 ## plan
 
-`esc-preflight plan [OPTIONS] [PATH]`
+`preflight-cli plan [OPTIONS] [PATH]`
 
 `PATH` is one input: a template, a CDK `cdk.out` directory, `terraform show -json` output, or a directory. In a directory, `plan` takes its `cdk.out`, else the one template or plan at its top level; it does not search subdirectories, and several templates there are an error. Without a path, it reads stdin as `scan` does.
 
@@ -103,7 +104,7 @@ The kinds of `--fail-on`:
 
 ## compare
 
-`esc-preflight compare --from <FROM> [OPTIONS]`
+`preflight-cli compare --from <FROM> [OPTIONS]`
 
 | Option | Default | Description |
 |---|---|---|
@@ -116,6 +117,56 @@ The kinds of `--fail-on`:
 | `--out <OUT>`, `--pretty`, `-q`, `--quiet` | | As for `plan` |
 | `--data-out <FILE>`, `--data <FILE>`, `--timeout <TIMEOUT>` | | As for `scan` |
 
+## discover
+
+`preflight-cli discover --from <FROM> --out <DIR> [OPTIONS]`
+
+`discover` is in preview: review its templates before you deploy them. It reads the account in the `--from` Region with the credentials given, the account the workload runs in today, and writes into `<DIR>`:
+
+| Path | Content |
+|---|---|
+| `stacks/` | The template of every deployed stack, by stack name |
+| `workloads/` | One CloudFormation template per workload, for the resources no stack manages, which the [CloudFormation IaC generator](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/generate-IaC.html) models |
+| `cdk/` | A TypeScript AWS CDK app with one stack per workload template |
+| `preflight-report.json` | The scan of `stacks/` and `workloads/` for `--to` |
+| `discovery.json` | What was read, grouped and left out, following [`schema/discovery.schema.json`](../schema/discovery.schema.json); after an error, also what was written until then, with `error` |
+
+| Option | Default | Description |
+|---|---|---|
+| `--from <FROM>` | required | The Region to read |
+| `--out <DIR>` | required | A new or empty directory |
+| `--to <TO>` | `eusc-de-east-1` | The Region to move to, for the scan |
+| `--profile <PROFILE>` | default credential chain | AWS profile for the account to read |
+| `--role-arn <ROLE_ARN>` | | Role to assume in the account, on top of the profile or the default credentials |
+| `--tag <KEY[=VALUE]>` | | Only stacks that carry this tag or manage a resource with it, resources with it, and the resources the IaC generator relates to them directly, such as the role of a tagged function |
+| `--group-by <KEY>` | | Workloads whose first resources have the same value of this tag form one workload, such as `awsApplication` |
+| `--fix` | | Apply the scan's `fix` changes to the written templates before the CDK app is written from them; not with `--no-scan` |
+| `--no-cdk` | | Write no CDK app |
+| `--no-scan` | | Do not scan the written templates |
+| `--wait <WAIT>` | `60` | Minutes to wait for the resource scan and for each generated template, 1 to 1440 |
+| `--timeout <TIMEOUT>` | `60` | Per-request timeout in seconds, 1 to 3600 |
+| `-q`, `--quiet` | | No summaries or progress line on stderr |
+
+**Resource scan and templates.** A full scan of the account in the Region takes about 10 minutes per 1,000 resources. `discover` reuses a completed full scan of the last 24 hours, because an account can start 10 scans a day, or 1 for more than 10,000 resources, and one at a time; CloudFormation keeps a scan for 30 days. The IaC generator then models the resources no stack manages, other than the stacks themselves, filtered by `--tag`, and the resources it relates to them, 100 per generated template and four templates at a time. `discover` reads each generated template, named `preflight-cli-<time>-<n>`, and deletes it from CloudFormation; one it could not delete is listed under `not_generated` in `discovery.json`, to delete in the IaC generator of the CloudFormation console. A generated template fails as a whole where one of its resources was deleted after the scan; `discover` generates its resources again in halves, down to single resources, and `not_generated` names each resource whose template still fails: a deleted one, or one that names a deleted one. The IaC generator covers only the resource types the Cloud Control API supports in the Region; the [resource type support](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/resource-import-supported-resources.html) table lists them.
+
+**What is left out.** Resources AWS provides or creates itself, because no template creates them and the service creates them again in the target: service-linked and IAM Identity Center roles, by their reserved name prefixes; service defaults such as the `default` event bus, `default` parameter groups, `CodeDeployDefault` configurations, the ElastiCache `default` users, the X-Ray `Default` group and sampling rule, the Athena `primary` workgroup, the EventBridge Scheduler `default` group, the `FARGATE` capacity providers, the S3 Storage Lens default dashboard and the primary billing view; Config and EventBridge rules AWS Control Tower and EC2 Auto Scaling create; AWS AppConfig extensions named `AWS.`; SSM documents and RAM permissions Amazon owns, and SSM documents other accounts share; AWS managed KMS keys and their `aws/` aliases, a setting outside policies that names such a key taking the alias instead, or left out where it takes an ARN, so the service uses its own key in the target; CloudFront's managed cache, origin request and response headers policies, named `Managed-`; network interfaces a service manages, such as those of EFS mount targets and Lambda functions, attachments to no instance, and Elastic IP associations to such an interface or to one the templates do not hold; the association of a VPC's primary CIDR block, which EC2 makes with the VPC; and log streams, which hold data. A resource a kept one refers to stays in the template where it is a literal name. The scan does not always list Lambda layer versions, CloudFront functions or origin access identities; a note names each layer of the account that a function uses, each CloudFront function a distribution associates, and each origin access identity a policy names, that the templates do not hold, to create in the target before the template that uses it deploys. A volume whose device an instance's block device mappings name is left out with its attachment, because the mapping creates it at launch with the same settings, and every mapping loses its snapshot, which the image supplies; the scan flags the image and snapshot IDs that stay, whose copies in the target the templates must name. `discovery.json` lists everything left out under `aws_managed`. The scan also lists an Aurora or RDS database, with its parameter and subnet groups, as an Amazon Neptune and Amazon DocumentDB resource, because these services share an API; `discover` keeps the type that matches the engine or parameter group family the RDS API reports, and lists the others under `duplicates`. The default security group of a VPC, which EC2 creates with the VPC, is the VPC's `DefaultSecurityGroup` attribute in the templates that hold the VPC, and is left out where they do not, with a note for the rules that keep its ID; its rules other than the ones EC2 adds become rules of their own, and a note names a default group whose EC2 rules were removed, including the IPv6 allow-all egress rule of an IPv6 VPC, since EC2 adds them in the target. A `Ref` the IaC generator wrote to a resource that went to another template becomes an import where that template deploys first, else the resource's literal ID.
+
+**Cleaning.** The IaC generator writes some settings as read that CloudFormation does not accept, and `discover` removes them: empty objects and empty tag lists, outside JSON documents such as policies; a security group's name where its ID is set, since a rule takes one of them; the zone ID of a subnet or volume where its zone is set, and of an instance in a subnet; the throughput of an instance's block device mapping, which its volume sets; an instance's address, subnet and security groups next to network interfaces, which take them instead; an Elastic IP association's address where its allocation ID is set; a role's `MaxSigninSessionDuration` of 3600, the default not every partition accepts; the standard attributes of a Cognito user pool's schema that are not required, which Cognito creates itself, and `UnusedAccountValidityDays` where `TemporaryPasswordValidityDays` is set; the certificate settings of a CloudFront distribution on the default certificate, which takes no other; and an empty `DestinationResourceArn` or Quick Setup `Name`. SSM document content written as a JSON string becomes the object it holds, and the root resource of an API Gateway REST API, which API Gateway creates with the API, becomes the API's `RootResourceId`. A security group's inline rules that name a security group become `SecurityGroupIngress` and `SecurityGroupEgress` resources, so a group that allows itself, or two that allow each other, form no cycle. A group's egress rules that name a group stay inline where it has no other egress rule, since a group without inline egress rules gets EC2's allow-all rule; two groups that allow each other only in such rules keep one literal ID.
+
+**Other Regions.** The scan of a Region also lists the account's S3 buckets and global resources, such as IAM roles and CloudFront distributions, wherever they are deployed. `discover` leaves out the buckets of other Regions, and the global resources that a stack in another enabled Region manages; `discovery.json` lists them under `resource_scan.other_regions`. A Region where the role is denied, such as by a service control policy, is skipped with a note; so is a Region whose stacks cannot be read, whose global resources then stay in.
+
+**Workloads.** A resource refers to another when one of its property values is the other's identifier, or an ARN that ends with it. A resource whose identifier names another, such as a bucket policy, an API stage, a Lambda permission or a log group `/aws/lambda/<function>`, belongs to it, and resources that refer to each other, such as a role and its managed policies, stay together. A workload is a resource nothing refers to and everything it refers to. A resource that more than one workload refers to goes to the `shared` template. A single resource with no references, or with references only to shared resources, goes to `standalone-<service>`. With `--group-by`, the workloads whose first resources, those nothing refers to, have the same tag value form one workload. A workload over the quotas of a template, 500 resources less one for the CDK metadata, 200 outputs, 200 parameters less one for the CDK bootstrap version, or about 600 KB, is split into `<workload>-1`, `<workload>-2` and so on, with the resources referred to first, so each piece imports only from the pieces before it.
+
+**References.** Within a template, a literal ID that AWS generated, such as `vpc-0a1b2c3d`, becomes a `Ref`, or for an Elastic IP its `AllocationId`, and a literal name or ARN gets a `DependsOn` where no `Ref` or `Fn::GetAtt` of the same resource orders it already, unless it would close a cycle. A generated ID that refers to a resource of the `shared` template or of an earlier piece becomes an `Fn::ImportValue` of an export that template adds, named `discovered-<logical id>`, or `discovered-<logical id>-<attribute>` for an attribute such as `RootResourceId`. The IDs of API Gateway APIs and resources, of Amazon Cognito user pools, app clients and identity pools, and of CloudFront distributions, origin access controls and origin access identities are recognized by their resource type; IDs of other shapes stay literal. A bucket's Regional domain name, `<bucket>.s3.<region>.amazonaws.com`, becomes the bucket's `RegionalDomainName`. A generated ID inside an ARN, such as a distribution's in a bucket policy's `AWS:SourceArn`, becomes a variable of an `Fn::Sub` that takes the resource's ID, its `Ref` or for an Elastic IP its `AllocationId`, or the import of it, and the canonical user of an origin access identity that a policy names as a principal takes the identity's `Ref`. A `Ref` or `Fn::GetAtt` the IaC generator wrote to a resource of another template becomes an import of its ID or attribute in the same way. Where that template does not deploy first, a `Ref` becomes the resource's literal ID and an `Arn` its ARN; any other attribute, and an ID inside an ARN, stays as it is with a note to set it once that template has deployed. So does an ID inside an ARN whose reference would close a cycle within its template. The source account's ID becomes `${AWS::AccountId}` in every template, so ARNs and policies name the account the template deploys to. An Availability Zone of the source Region, such as `eu-west-1b`, becomes the zone at the same place in the list of [`Fn::GetAZs`](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/intrinsic-function-reference-getavailabilityzones.html) in the Region the template deploys to, which holds only the zones with a default subnet where any has one and whose order is not guaranteed; a place past the end of the list fails the deployment, so set the zone where a resource needs a given one. The S3 domain name of a bucket the templates do not hold takes `${AWS::Region}` and `${AWS::URLSuffix}`. Deploy the templates imported from first; the CDK app adds the dependencies. A template over 51,200 bytes deploys from an S3 bucket, as `cdk deploy` does for the CDK app.
+
+**CDK app.** Each stack is named after its workload, such as `SharedStack` for `shared`; a workload's name comes from the identifier, `Name` tag or name of its first resource, not from the IaC generator's logical IDs, which can change from one run to the next. A stack consists of L1 constructs, converted with [cdk-from-cfn](https://github.com/cdklabs/cdk-from-cfn). A property newer than the converter's resource specification, or one with nested settings newer than it, is set with `addPropertyOverride`, and empty objects and empty tag lists are left out, so `cdk synth` writes the same resources as the workload template. A stack prop without a default, such as a write-only value, is read from the CDK context as `<workload>.<prop>`; `discovery.json` names them under `cdk.stacks[].context`. A write-only parameter that defaults to empty stays a CloudFormation parameter of the stack, given at deployment, such as `cdk deploy --parameters <stack>:<parameter>=<value>`. The app needs `npm install` before `cdk synth`. Templates of deployed stacks are not converted; their IaC exists.
+
+**What the templates leave out.** `discover` compares the resource scan with the default view of [AWS Resource Explorer](https://docs.aws.amazon.com/resource-explorer/latest/userguide/welcome.html) in the Region, or, where that call fails, with the Resource Groups Tagging API, which lists only resources that have or had a tag. With `--tag`, it asks the Tagging API first, which lists exactly the tagged resources, and Resource Explorer second, which can filter by tag only where its view includes tags. `discovery.json` lists what no scanned resource matches under `coverage.not_covered`, by resource type, which includes resources the role could not read, and the DNS record sets of the hosted zones selected, which the IaC generator does not model.
+
+**Writes and permissions.** Besides List, Describe and Get calls, `discover` calls `StartResourceScan`, `CreateGeneratedTemplate` and `DeleteGeneratedTemplate`, which create and delete CloudFormation's own records of the scan and the templates and change no resource. [`iam/preflight-cli-discover.json`](../iam/preflight-cli-discover.json) lists the permissions `discover` itself needs. The IaC generator also needs read access to the services in the account, such as the AWS managed `ReadOnlyAccess` policy; resources the role cannot read are left out of the scan without an error.
+
+**Write-only values.** Properties such as passwords and the code of a Lambda function cannot be read: they become template parameters or are left out, and `discovery.json` lists them under `write_only` with the IaC generator's warning type. Where several parameters stand for settings of which one is used, such as a Lambda function's code from S3, a container image or inline, each defaults to empty and its setting is left out unless given, so you give only the ones you use. Every other value is written as read, such as the environment variables of a Lambda function, so review the templates before you commit them. Data in databases and buckets is not part of any template; `plan` says how it moves.
+
 ## Exit Codes
 
 | Code | Meaning |
@@ -124,10 +175,11 @@ The kinds of `--fail-on`:
 | `1` | Invalid arguments or input; no input scanned; an input that could not be read or fixed; a missing `--accept` file; with `--fail-on`, an input that still needs producing |
 | `2` | `scan`: a `--fail-on` finding exists; this wins over `1` |
 | `3` | A data source failed, for example a host the network blocks |
-| `4` | Live-mode authentication failed, including a profile that does not exist |
+| `4` | Live-mode or `discover` authentication failed, including a profile that does not exist |
 
 ## Reports
 
+- **discover.** `discovery.json` follows [`schema/discovery.schema.json`](../schema/discovery.schema.json) with its own `schema_version`, 1. `notes` lists steps that fell back or were skipped, such as stacks selected by their own tag only because the Tagging API failed.
 - **JSON.** `scan`, `plan` and `compare` write compact JSON that follows the schemas in [`schema/`](../schema) (`schema_version` 3). Keys whose value is null or an empty list are left out. A new `schema_version` means a field was removed or renamed or changed its meaning. For automation, read codes and counts, not prose.
 - **Findings and required changes.** `findings` holds one verdict per resource; `required_changes` holds what to change, each with its tier and the resources it applies to, its `targets`. `inputs` lists every input with its `status`: `scanned`, `needs_input` (with the `command` that produces it) or `error`.
 - **Finding ids.** Each target of a required change has an `id`, `PF-` and 8 hex digits. It stays the same while the target Region, the input's path under the most specific scanned path that contains it, the resource, the cause and the property paths stay the same. Another scanned path that does not contain the input does not change it, unless two inputs under different scanned paths have the same path under them; both paths then start with their scanned directory. A scanned path inside another one changes the ids of the inputs under it.
@@ -136,7 +188,7 @@ The kinds of `--fail-on`:
 
 ## Live Mode Permissions
 
-Use a read-only role in an account in the target. It needs [`iam/esc-preflight-readonly.json`](../iam/esc-preflight-readonly.json) plus read access to the services in your input, such as the AWS managed `ReadOnlyAccess` policy. The policy allows `iam:ListAttachedRolePolicies` on every role, so the scanner can see whether its own role has `ReadOnlyAccess`. To narrow it, set its `Resource` to the Amazon Resource Name (ARN) of the scanning role; that narrows the role only if no other policy attached to it, such as `ReadOnlyAccess`, grants `iam:List*`.
+Use a read-only role in an account in the target. It needs [`iam/preflight-cli-readonly.json`](../iam/preflight-cli-readonly.json) plus read access to the services in your input, such as the AWS managed `ReadOnlyAccess` policy. The policy allows `iam:ListAttachedRolePolicies` on every role, so the scanner can see whether its own role has `ReadOnlyAccess`. To narrow it, set its `Resource` to the Amazon Resource Name (ARN) of the scanning role; that narrows the role only if no other policy attached to it, such as `ReadOnlyAccess`, grants `iam:List*`.
 
 Service control policies can only be read from the management account or a delegated administrator; a check the role cannot read is skipped with a warning. Where a service's host name does not resolve, live mode reports the service as not offered only in ESC, where every service has a host of the Region; elsewhere, and for the few ESC services on other hosts, the result is `unverified`.
 

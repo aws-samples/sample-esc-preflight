@@ -23,7 +23,7 @@ pub fn facts(target_region: &str) -> Result<PartitionFacts> {
         .find(|p| p["regions"].get(target_region).is_some())
         .ok_or_else(|| {
             ScanError::Input(format!(
-                "unknown region {target_region}; a Region newer than this release needs a newer esc-preflight"
+                "unknown region {target_region}; a Region newer than this release needs a newer Preflight CLI"
             ))
         })?;
     let target_id = target["id"].as_str().unwrap_or_default().to_string();

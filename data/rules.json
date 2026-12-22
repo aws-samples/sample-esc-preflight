@@ -1173,7 +1173,7 @@
       "source": {
         "guide": {
           "page": "documentdb",
-          "text": "Engine versions 3.6 and 8.0 are not available"
+          "text": "Engine version 3.6 is not available"
         }
       },
       "types": [
@@ -1188,14 +1188,6 @@
         {
           "path": "engine_version",
           "prefix": "3.6"
-        },
-        {
-          "path": "EngineVersion",
-          "prefix": "8.0"
-        },
-        {
-          "path": "engine_version",
-          "prefix": "8.0"
         }
       ]
     },
@@ -5229,7 +5221,9 @@
         "aws_cloudwatch_metric_alarm",
         "aws_ssm_parameter",
         "aws_s3_bucket_policy",
-        "aws_lambda_permission"
+        "aws_lambda_permission",
+        "AWS::EC2::VolumeAttachment",
+        "aws_volume_attachment"
       ],
       "mechanism": {
         "boundary": "regional",
@@ -5580,6 +5574,37 @@
         "fallback": {
           "path": "restore",
           "via": "store an AMI of the instance in Amazon S3, copy it, and restore it in the target",
+          "data": "migrate",
+          "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-store-restore.html",
+          "quote": "By storing and restoring an AMI using S3 buckets, you can copy AMIs from one AWS partition to another"
+        }
+      }
+    },
+    {
+      "id": "move-volume",
+      "kind": "mechanism",
+      "scope": {},
+      "source": {
+        "doc": {
+          "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-copy-snapshot.html",
+          "quote": "If the source snapshot is in a Region, you can copy it within that Region, to another Region"
+        }
+      },
+      "types": [
+        "AWS::EC2::Volume",
+        "aws_ebs_volume"
+      ],
+      "mechanism": {
+        "boundary": "zonal",
+        "content": "data",
+        "path": "restore",
+        "via": "copy a snapshot of the volume to the target and create the volume from it (SnapshotId)",
+        "data": "migrate",
+        "crosses_partition": null,
+        "layer": "workload",
+        "fallback": {
+          "path": "restore",
+          "via": "create an AMI of an instance the volume is attached to (attach it to one first if it is detached), store the AMI in Amazon S3 (up to 5,000 GB per AMI), copy the object to the target partition, restore the AMI there, and create the volume from the AMI's snapshot of it (SnapshotId)",
           "data": "migrate",
           "url": "https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-store-restore.html",
           "quote": "By storing and restoring an AMI using S3 buckets, you can copy AMIs from one AWS partition to another"
@@ -12261,36 +12286,6 @@
       ]
     },
     {
-      "id": "cn-gamelift-windows-2022",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-cn"
-        ]
-      },
-      "source": {
-        "guide": {
-          "page": "gamelift",
-          "text": "Windows Server 2022 is not available for Amazon GameLift Servers managed hosting",
-          "partition": "aws-cn"
-        }
-      },
-      "types": [
-        "AWS::GameLift::Build",
-        "aws_gamelift_build"
-      ],
-      "when": [
-        {
-          "path": "OperatingSystem",
-          "equals": "WINDOWS_2022"
-        },
-        {
-          "path": "operating_system",
-          "equals": "WINDOWS_2022"
-        }
-      ]
-    },
-    {
       "id": "cn-glue-cloudwatch-encryption-ningxia",
       "kind": "deviation",
       "scope": {
@@ -18375,25 +18370,6 @@
           "path": "logging_info.broker_logs.firehose.enabled",
           "equals": "true"
         }
-      ]
-    },
-    {
-      "id": "gov-mwaa-provisioned",
-      "kind": "deviation",
-      "scope": {
-        "partitions": [
-          "aws-us-gov"
-        ]
-      },
-      "source": {
-        "guide": {
-          "partition": "aws-us-gov",
-          "page": "govcloud-mwaa",
-          "text": "MWAA Provisioned is not available"
-        }
-      },
-      "types": [
-        "aws_mwaa_environment"
       ]
     },
     {
