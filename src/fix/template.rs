@@ -10,36 +10,9 @@ use std::collections::BTreeMap;
 
 use saphyr::{LoadableYamlNode, MarkedYaml, Scalar, YamlData};
 
+use super::{Applied, Rewritten, Skipped};
 use crate::error::{Result, ScanError};
 use crate::remediation::{Edit, RequiredChange, Tier};
-
-/// An edit that was made.
-#[derive(Debug)]
-pub struct Applied {
-    pub logical_id: String,
-    pub path: String,
-    pub before: String,
-}
-
-/// An edit that was not made, and why.
-#[derive(Debug)]
-pub struct Skipped {
-    pub logical_id: String,
-    pub path: String,
-    pub find: String,
-    pub reason: String,
-    /// The value cannot be edited in the template at all, so the owner decides: it
-    /// is reported as a flag, not as a skipped edit.
-    pub flag: bool,
-}
-
-/// The new text and what happened to each edit.
-#[derive(Debug)]
-pub struct Rewritten {
-    pub text: String,
-    pub applied: Vec<Applied>,
-    pub skipped: Vec<Skipped>,
-}
 
 /// One edit with the change it came from and the text that replaces `find`.
 struct Planned<'a> {
@@ -289,55 +262,6 @@ fn offsets_in(original: &str, indented: &str) -> Option<Vec<usize>> {
     }
     map.push(j);
     (j == o.len()).then_some(map)
-}
-
-/// A unified diff of `old` and `new`, which have the same lines but for values edited
-/// in place, with three lines of context.
-pub fn diff(path: &str, old: &str, new: &str) -> String {
-    let (a, b): (Vec<&str>, Vec<&str>) = (
-        old.split_inclusive('\n').collect(),
-        new.split_inclusive('\n').collect(),
-    );
-    if a.len() != b.len() || a == b {
-        return String::new();
-    }
-    let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
-    // Git's `a/` and `b/` prefixes for a relative path, so `git apply` takes it; an
-    // absolute path as it is, for `patch -p0`.
-    let rel = path.trim_start_matches("./");
-    let mut out = if rel.starts_with('/') {
-        format!("--- {rel}\n+++ {rel}\n")
-    } else {
-        format!("--- a/{rel}\n+++ b/{rel}\n")
-    };
-    let mut i = 0;
-    while i < changed.len() {
-        let start = changed[i].saturating_sub(3);
-        let mut last = changed[i];
-        while i + 1 < changed.len() && changed[i + 1] <= last + 7 {
-            i += 1;
-            last = changed[i];
-        }
-        let end = (last + 4).min(a.len());
-        let n = end - start;
-        out.push_str(&format!("@@ -{},{n} +{},{n} @@\n", start + 1, start + 1));
-        for k in start..end {
-            let line = |s: &str| {
-                let mut l = s.to_string();
-                if !l.ends_with('\n') {
-                    l.push_str("\n\\ No newline at end of file\n");
-                }
-                l
-            };
-            if a[k] == b[k] {
-                out.push_str(&format!(" {}", line(a[k])));
-            } else {
-                out.push_str(&format!("-{}+{}", line(a[k]), line(b[k])));
-            }
-        }
-        i += 1;
-    }
-    out
 }
 
 /// A change to the text: the span `start..end` becomes `text`.
@@ -1093,17 +1017,5 @@ Resources:
             "{}",
             out.text
         );
-    }
-
-    #[test]
-    fn a_diff_names_a_relative_path_as_git_does_and_an_absolute_one_as_it_is() {
-        let d = diff("./t/a.yaml", "k: 1\nv: x\n", "k: 1\nv: y\n");
-        assert_eq!(
-            d,
-            "--- a/t/a.yaml\n+++ b/t/a.yaml\n@@ -1,2 +1,2 @@\n k: 1\n-v: x\n+v: y\n"
-        );
-        assert!(diff("/t/a.yaml", "x", "y").starts_with("--- /t/a.yaml\n+++ /t/a.yaml\n"));
-        assert!(diff("/t/a.yaml", "x", "y").ends_with("+y\n\\ No newline at end of file\n"));
-        assert_eq!(diff("a", "x\n", "x\n"), "");
     }
 }

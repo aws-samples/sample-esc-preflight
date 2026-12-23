@@ -160,18 +160,40 @@ pub fn inputs_summary(scan: &Scan, st: Style, run: &Run) -> String {
     f.render(&format!("preflight-cli {}", clean(&scan.run.tool_version)))
 }
 
-/// What `--fix` (`written`) or `--diff` did, in one line after the summary.
+/// What `--fix` (`written`) or `--diff` did, in one line after the summary, and for
+/// inputs fixed in their source the command that makes the input again.
 pub fn fix_line(scan: &Scan, written: bool, to: Option<&std::path::Path>) -> String {
-    let fixed: Vec<usize> = scan
+    use crate::model::InputKind;
+    let from_source = |i: &&crate::output::InputOut| {
+        matches!(
+            i.kind,
+            Some(InputKind::TerraformPlan | InputKind::CdkAssembly)
+        )
+    };
+    let (sources, templates): (Vec<_>, Vec<_>) = scan.inputs.iter().partition(from_source);
+    let edited = |list: &[&crate::output::InputOut]| -> Vec<usize> {
+        list.iter()
+            .filter_map(|i| i.fixed)
+            .filter(|&n| n > 0)
+            .collect()
+    };
+    let hint = |n: &&crate::output::NotFixed| n.reason == crate::fix::cdk::SUPPRESSION;
+    let hints = scan
         .inputs
         .iter()
-        .filter_map(|i| i.fixed)
-        .filter(|&n| n > 0)
-        .collect();
+        .flat_map(|i| &i.not_fixed)
+        .filter(hint)
+        .count();
+    let left: usize = scan
+        .inputs
+        .iter()
+        .map(|i| i.not_fixed.iter().filter(|n| !hint(n)).count())
+        .sum();
+    let mut parts = Vec::new();
+    let fixed = edited(&templates);
     let values: usize = fixed.iter().sum();
-    let left: usize = scan.inputs.iter().map(|i| i.not_fixed.len()).sum();
-    let copies = scan.inputs.iter().filter(|i| i.written.is_some()).count();
-    let mut out = match (values, written, to) {
+    let copies = templates.iter().filter(|i| i.written.is_some()).count();
+    let template_part = match (values, written, to) {
         (n, _, Some(dir)) => format!(
             "Wrote {} to {}, {} edited in {}; the originals are unchanged and the summary above is of the copies",
             plural_n(copies, "template"),
@@ -191,13 +213,99 @@ pub fn fix_line(scan: &Scan, written: bool, to: Option<&std::path::Path>) -> Str
             plural_n(fixed.len(), "template")
         ),
     };
+    let source_edits = edited(&sources);
+    let source_values: usize = source_edits.iter().sum();
+    let source_copies = sources.iter().filter(|i| i.written.is_some()).count();
+    // Inputs fixed in their source are stale afterwards, so the summary is of the plans
+    // and assemblies as scanned.
+    let stale = "the summary above is of the inputs as scanned";
+    let source_part = match (source_values, written, to) {
+        (_, _, Some(dir)) if source_copies > 0 => Some(format!(
+            "Wrote {} to {}, {} edited in the source of {}; the originals are unchanged and {stale}",
+            plural_n(source_copies, "source directory"),
+            clean(&dir.display().to_string()),
+            plural_n(source_values, "value"),
+            plural_n(source_edits.len(), "input")
+        )),
+        (0, ..) => None,
+        (n, true, _) => Some(format!(
+            "Fixed {} in the source of {}; {stale}",
+            plural_n(n, "value"),
+            plural_n(source_edits.len(), "input")
+        )),
+        (n, false, _) => Some(format!(
+            "The diff on stdout edits {} in the source of {}; nothing was written, and {stale}",
+            plural_n(n, "value"),
+            plural_n(source_edits.len(), "input")
+        )),
+    };
+    if !templates.is_empty() || source_part.is_none() {
+        parts.push(if templates.is_empty() && source_part.is_none() {
+            "No input had a fix to apply".to_string()
+        } else {
+            template_part
+        });
+    }
+    parts.extend(source_part);
+    let mut out = parts.join(". ");
     if left > 0 {
         out.push_str(&format!(
             ". {} not made, see `not_fixed` in the JSON report",
             plural_n(left, "edit")
         ));
+        let library = scan
+            .inputs
+            .iter()
+            .flat_map(|i| &i.not_fixed)
+            .filter(|n| n.reason == crate::fix::cdk::LIBRARY_STRING)
+            .count();
+        if library > 0 {
+            out.push_str(&format!(
+                ". {} written by the CDK library: set `@aws-cdk/core:enablePartitionLiterals` to false in cdk.json and synthesize again, and check `cdk diff` before you deploy",
+                if library == 1 {
+                    "1 string was".to_string()
+                } else {
+                    format!("{library} strings were")
+                }
+            ));
+        }
+    }
+    let also: usize = scan.inputs.iter().map(|i| i.also_edited.len()).sum();
+    if also > 0 {
+        out.push_str(&format!(
+            ". {} with the same string, in no place of the report, {} edited; check {}, see `also_edited` in the JSON report",
+            plural_n(also, "literal"),
+            if also == 1 { "was" } else { "were" },
+            if also == 1 { "it" } else { "them" },
+        ));
+    }
+    if hints > 0 {
+        out.push_str(&format!(
+            ". {} the text an edit replaced and will not match after it; update {} before the next `cdk synth`, see `not_fixed`",
+            if hints == 1 {
+                "1 cdk-nag suppression holds".to_string()
+            } else {
+                format!("{hints} cdk-nag suppressions hold")
+            },
+            if hints == 1 { "it" } else { "them" }
+        ));
     }
     out.push_str(".\n");
+    let commands: Vec<&str> = sources
+        .iter()
+        .filter(|i| i.fixed.is_some_and(|n| n > 0))
+        .filter_map(|i| i.regenerate.as_deref())
+        .collect();
+    if !commands.is_empty() {
+        out.push_str(if to.is_none() && !written {
+            "After applying the diff, make the input again, then scan it:\n"
+        } else {
+            "Make the input again from the edited source, then scan it:\n"
+        });
+        for c in commands {
+            out.push_str(&format!("  {}\n", clean(c)));
+        }
+    }
     out
 }
 

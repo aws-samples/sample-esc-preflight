@@ -191,6 +191,13 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
             .iter()
             .chain(all_envs.iter().filter(|e| Some(*e) != r.env.as_ref()))
             .collect();
+        // A plan whose Region is not known (the provider's Region comes from a local, and
+        // the provider writes none into resources) still names its partition when it read
+        // an `aws_partition` data source.
+        let plan_partition = template
+            .plan_partition
+            .as_ref()
+            .filter(|_| envs.iter().all(|e| e.region.is_none()));
         walk(&props, root, &mut |path, s| {
             let mut found = scan_literal(s, facts);
             if is_account_position(path) && is_account_id(s) {
@@ -229,6 +236,12 @@ pub fn hazards(template: &Template, facts: &PartitionFacts) -> Scan {
                 }
                 // A plan resolves references and lookups to ids; only typed ones count.
                 if *kind == HazardKind::ResourceId && r.origin != Origin::Cfn && !hand_written(lit)
+                {
+                    return false;
+                }
+                if let Some(p) = plan_partition
+                    && !hand_written(lit)
+                    && from_env(*kind, lit, &DeployEnv::default(), Some(p), facts)
                 {
                     return false;
                 }
@@ -1296,5 +1309,45 @@ pub(crate) mod tests {
             1,
             "a constant in the configuration is hand-written"
         );
+    }
+
+    /// A plan of aws provider below 6 whose provider Region is a local: no resource
+    /// carries a Region, the plan names none.
+    fn plan_without_region(prior: &str, config: &str) -> Template {
+        reader::parse_text(&format!(
+            r#"{{"format_version":"1.2","planned_values":{{"root_module":{{"resources":[
+            {{"address":"aws_iam_role_policy_attachment.a","mode":"managed",
+             "type":"aws_iam_role_policy_attachment",
+             "provider_name":"registry.terraform.io/hashicorp/aws",
+             "values":{{"policy_arn":"arn:aws:iam::aws:policy/P"}}}}]}}}},
+            "prior_state":{{"values":{{"root_module":{{"resources":[{prior}]}}}}}},
+            "configuration":{{"provider_config":{{"aws":{{"expressions":{{"region":{{"references":["local.region"]}}}}}}}},
+              "root_module":{{"resources":[{{"address":"aws_iam_role_policy_attachment.a",
+                "expressions":{{"policy_arn":{config}}}}}]}}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_plan_without_a_region_takes_its_partition_from_a_partition_data_source() {
+        let data = r#"{"address":"data.aws_partition.current","mode":"data","type":"aws_partition",
+            "values":{"partition":"aws"}}"#;
+        let refs = r#"{"references":["data.aws_partition.current.partition"]}"#;
+        let typed = r#"{"constant_value":"arn:aws:iam::aws:policy/P"}"#;
+        // Resolved from the data source: not typed by hand.
+        let t = plan_without_region(data, refs);
+        assert_eq!(t.plan_partition.as_deref(), Some("aws"));
+        let s = hazards(&t, &facts());
+        assert!(s.hazards.is_empty(), "{:?}", s.hazards);
+        // Typed in the configuration: still a hazard.
+        let s = hazards(&plan_without_region(data, typed), &facts());
+        assert_eq!(s.hazards.len(), 1);
+        // No data source, so nothing says the value was not typed.
+        let s = hazards(&plan_without_region("", refs), &facts());
+        assert_eq!(s.hazards.len(), 1);
+        // A data source of another partition does not excuse the literal.
+        let other = data.replace("\"aws\"", "\"aws-cn\"");
+        let s = hazards(&plan_without_region(&other, refs), &facts());
+        assert_eq!(s.hazards.len(), 1);
     }
 }

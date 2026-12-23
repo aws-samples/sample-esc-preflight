@@ -15,7 +15,7 @@ It runs locally, edits files only when you ask it to, and makes no AI model call
 ## What Is It Good For?
 
 * Find out whether the infrastructure as code (IaC) behind your landing zone and workloads deploys in ESC, before you build anything there.
-* Fix hardcoded partitions, Regions and DNS suffixes in your templates with one command, and review the result as a diff.
+* Fix hardcoded partitions, Regions and DNS suffixes in your templates, TypeScript CDK source and Terraform source with one command, and review the result as a diff.
 * Turn an account built without IaC into CloudFormation templates and a CDK app, one stack per workload, with `discover` (preview) and the CloudFormation IaC generator.
 * Give your coding agent a deterministic check through the [agent skill](#agent-skill), instead of trial and error.
 * Fail a continuous integration (CI) pipeline on what the target does not offer, and show the findings in code scanning.
@@ -36,7 +36,7 @@ Then, in your project:
 ```bash
 preflight-cli scan                                    # what breaks in ESC, and why
 preflight-cli scan --from eu-central-1 --diff         # the safe fixes, as a diff
-preflight-cli scan --from eu-central-1 --fix          # apply them
+preflight-cli scan --from eu-central-1 --fix          # apply them, also in the source of a cdk.out or a plan
 preflight-cli scan --to eu-west-1                     # another target Region
 preflight-cli scan . --fail-on blocker -q --out esc-report.json   # fail a pipeline on what ESC does not offer
 ```
@@ -59,6 +59,7 @@ For resources without IaC, `discover --from <region> --out <dir>` writes templat
 
 * [User guide](docs/user-guide.md): scan, read the report, fix, accept gaps, gate CI, plan, compare and troubleshoot
 * [Analyze and remediate repositories with AWS Transform](docs/aws-transform.md): the AWS Transform transformation definitions
+* [How fixing works](docs/fix-flow.md): the flow of `--fix`, `--diff` and `--fix-to`, with a diagram
 * [CLI reference](docs/reference.md): every command and option, exit codes, network access and permissions
 * [Developer guide](docs/developer-guide.md): build, test and add rules
 

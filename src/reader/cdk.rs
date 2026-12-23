@@ -118,6 +118,12 @@ impl Walk {
         let text = super::read_bounded(&path, super::MAX_INPUT_BYTES)?;
         let doc: Value = serde_json::from_str(&text)
             .map_err(|e| ScanError::Input(format!("{}: {e}", path.display())))?;
+        // A stack that holds no resource, for example when every construct is behind a
+        // flag that is off, has a template without `Resources`. It has nothing to scan
+        // and is not a reason to refuse the other stacks.
+        if doc.get("Resources").is_none() && doc.is_object() {
+            return Ok(());
+        }
         let parsed = super::from_value(&doc, env.clone())?;
         self.t
             .sources
@@ -249,6 +255,34 @@ mod tests {
     }
 
     const ONE_STACK: &str = r#"{"artifacts":{"S":{"type":"aws:cloudformation:stack","properties":{"templateFile":"S.template.json"}}}}"#;
+
+    #[test]
+    fn a_stack_without_resources_is_skipped_and_the_others_are_read() {
+        let manifest = r#"{"artifacts":{
+            "Full":{"type":"aws:cloudformation:stack","properties":{"templateFile":"full.json"}},
+            "Empty":{"type":"aws:cloudformation:stack","properties":{"templateFile":"empty.json"}}}}"#;
+        let full = r#"{"Resources":{"B":{"Type":"AWS::S3::Bucket","Properties":{}}}}"#;
+        let empty = r#"{"Parameters":{"BootstrapVersion":{"Type":"String"}}}"#;
+        let d = assembly(
+            "empty-stack",
+            manifest,
+            &[("full.json", full), ("empty.json", empty)],
+        );
+        let t = read_assembly(&d).unwrap();
+        assert_eq!(t.resources.keys().collect::<Vec<_>>(), ["Full/B"]);
+        // Only empty stacks: nothing to scan, said as before.
+        let d = assembly(
+            "only-empty",
+            manifest,
+            &[("full.json", empty), ("empty.json", empty)],
+        );
+        assert!(
+            read_assembly(&d)
+                .unwrap_err()
+                .to_string()
+                .contains("no stack resources")
+        );
+    }
 
     #[test]
     fn self_referencing_nested_stack_is_rejected() {

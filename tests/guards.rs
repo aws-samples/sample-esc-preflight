@@ -179,3 +179,81 @@ fn no_model_endpoints_or_llm_clients() {
         "Cargo.toml must not depend on a Bedrock client"
     );
 }
+
+/// The source of a file of `src/fix/` without its tests.
+fn fix_source(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/fix")
+        .join(name);
+    let text = fs::read_to_string(&path).unwrap();
+    let end = text.find("\n#[cfg(test)]\nmod tests").unwrap_or(text.len());
+    text[..end].to_string()
+}
+
+/// Every reason the source fix gives for an edit it does not make (`not_fixed`) or a file
+/// it leaves out of a copy is in the user guide or the reference. A reason is a constant
+/// of `terraform.rs`, `cdk.rs`, `copy.rs` or `mod.rs`, a string given to `no(..)`,
+/// `owner(..)`, `reject(..)` or `skip(..)`, or a text of `source.rs` that says why a plan
+/// has no source directory.
+#[test]
+fn every_reason_the_source_fix_gives_is_in_the_docs() {
+    use regex_lite::Regex;
+    let docs = ["docs/user-guide.md", "docs/reference.md"]
+        .iter()
+        .map(|d| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(d)).unwrap())
+        .collect::<String>();
+    // Constants that are not reasons.
+    let not_reasons = [
+        "LIBRARY",
+        "PARTITION_FLAG",
+        "COMPANION",
+        "MARKER",
+        "TOO_DEEP",
+    ];
+    let constant = Regex::new(r#"const ([A-Z_]+): &str =\s*"([^"]+)";"#).unwrap();
+    let calls = [
+        r#"\b(?:no|owner)\(\s*"([^"]+)"\s*\)"#,
+        r#"\breject\(&c,\s*"([^"]+)""#,
+        r#"\bskip\(\s*"([^"]+)""#,
+        r#""([^"\n]+)"\s*\.into\(\)"#,
+    ]
+    .map(|r| Regex::new(r).unwrap());
+    let mut reasons: Vec<(String, String)> = Vec::new();
+    for file in ["terraform.rs", "cdk.rs", "copy.rs", "mod.rs", "source.rs"] {
+        let text = fix_source(file);
+        for c in constant.captures_iter(&text) {
+            if !not_reasons.contains(&&c[1]) {
+                reasons.push((file.into(), c[2].to_string()));
+            }
+        }
+        for re in &calls {
+            for c in re.captures_iter(&text) {
+                reasons.push((file.into(), c[1].to_string()));
+            }
+        }
+    }
+    // Reasons that are built with a directory name, by their fixed text.
+    reasons.push((
+        "source.rs".into(),
+        "has no .tf file; name the root module's directory with --source".into(),
+    ));
+    reasons.push((
+        "source.rs".into(),
+        "has no cdk.json; name the app's directory with --source".into(),
+    ));
+    assert!(
+        reasons.len() > 40,
+        "the patterns found {} reasons",
+        reasons.len()
+    );
+    let missing: Vec<String> = reasons
+        .into_iter()
+        .filter(|(_, r)| !docs.contains(r.as_str()))
+        .map(|(f, r)| format!("{f}: {r}"))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "reasons that are not in docs/user-guide.md or docs/reference.md:\n{}",
+        missing.join("\n")
+    );
+}

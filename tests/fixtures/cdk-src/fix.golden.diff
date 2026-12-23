@@ -1,0 +1,32 @@
+--- a/app/lib/app-stack.ts
++++ b/app/lib/app-stack.ts
+@@ -1,9 +1,9 @@
+-import { Stack } from 'aws-cdk-lib';
++import { Stack, Aws } from 'aws-cdk-lib';
+ import * as lambda from 'aws-cdk-lib/aws-lambda';
+ import { Construct } from 'constructs';
+ 
+ // One constant, used by two constructs.
+-const SHARED_ROLE = 'arn:aws:iam::111122223333:role/shared';
++const SHARED_ROLE = `arn:${Aws.PARTITION}:iam::111122223333:role/shared`;
+ 
+ export class AppStack extends Stack {
+   constructor(scope: Construct, id: string) {
+@@ -14,7 +14,7 @@
+     // A literal in one place: edited.
+     new lambda.CfnFunction(this, 'Unique', {
+       code: { zipFile: 'x' },
+-      role: 'arn:aws:iam::111122223333:role/unique',
++      role: `arn:${Aws.PARTITION}:iam::111122223333:role/unique`,
+     });
+ 
+     // The constant is one literal and two constructs: one edit clears both.
+@@ -24,7 +24,7 @@
+     // A literal with an interpolation of its own: the `${` is escaped.
+     new lambda.CfnFunction(this, 'Interpolated', {
+       code: { zipFile: 'x' },
+-      role: 'arn:aws:iam::111122223333:role/${bucket}',
++      role: `arn:${Aws.PARTITION}:iam::111122223333:role/\${bucket}`,
+     });
+ 
+     // The value comes from cdk.json, not from the source.

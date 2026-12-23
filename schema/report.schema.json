@@ -42,6 +42,29 @@
       },
       "type": "object"
     },
+    "AlsoEdited": {
+      "description": "A literal the identical-copies rule edited that no place of the report accounts for:\nthe report names fewer places than the source has literals of the same string.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "find": {
+          "description": "The text of the literal.",
+          "type": "string"
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "line",
+        "find"
+      ],
+      "type": "object"
+    },
     "Cause": {
       "description": "`ids` names what fired: hazard kinds, the depth kind, or the guide rule.",
       "properties": {
@@ -424,6 +447,24 @@
       ],
       "type": "object"
     },
+    "EditLine": {
+      "description": "A file and a 1-based line.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "line"
+      ],
+      "type": "object"
+    },
     "Evidence": {
       "description": "What each source said about one resource.",
       "properties": {
@@ -451,6 +492,44 @@
       },
       "required": [
         "public"
+      ],
+      "type": "object"
+    },
+    "FixedPlace": {
+      "description": "A place of a `fix` change that the edits resolve.",
+      "properties": {
+        "edits": {
+          "description": "Where each edit that resolves the place is: a template, or a source file of a CDK\napp or Terraform configuration, named as the scan names it.",
+          "items": {
+            "$ref": "#/$defs/EditLine"
+          },
+          "type": "array"
+        },
+        "find": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The id of the finding the place belongs to, as the report of the input before\nthe fix names it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "logical_id": {
+          "type": "string"
+        },
+        "path": {
+          "description": "The place's `path`, as in `required_changes[].targets[].places[]`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_id",
+        "path",
+        "edits"
       ],
       "type": "object"
     },
@@ -527,6 +606,20 @@
     "InputOut": {
       "description": "One input found under the scanned paths.",
       "properties": {
+        "also_edited": {
+          "description": "With a source fix: literals that were edited because they hold the same string\nas places the report names, but that no place accounts for (the report names\nfewer places than the source has literals). They are not in `fixed_places`, and\nmay be text that only looks like the resource; review each.",
+          "items": {
+            "$ref": "#/$defs/AlsoEdited"
+          },
+          "type": "array"
+        },
+        "apply_from": {
+          "description": "With `--diff`: the directory `git apply` takes the diff from, as an absolute\npath. Every input of one run names the same directory.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "available": {
           "additionalProperties": {
             "items": {
@@ -567,6 +660,13 @@
             "null"
           ]
         },
+        "fixed_places": {
+          "description": "With `--fix`, `--diff` or `--fix-to`: every place the edits resolve, each once,\nso a rescan can be checked against it. `fixed` counts edits, and one edit can\nresolve several places.",
+          "items": {
+            "$ref": "#/$defs/FixedPlace"
+          },
+          "type": "array"
+        },
         "fixes": {
           "description": "Required changes by tier, as `summary` counts them.",
           "format": "uint",
@@ -605,6 +705,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "regenerate": {
+          "description": "For a plan or cloud assembly fixed in its source: the command that produces the\ninput again. The entry is of the input as scanned, so scan the new one again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "status": {
           "$ref": "#/$defs/InputStatus"
         },
@@ -620,7 +727,7 @@
           "description": "For `scanned`."
         },
         "written": {
-          "description": "With `--fix-to`: the copy of the template, edited or as it was.",
+          "description": "With `--fix-to`: the copy of the template, edited or as it was; for a plan or\ncloud assembly fixed in its source, the copy of the source directory.",
           "type": [
             "string",
             "null"
@@ -1683,6 +1790,13 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "legacy_id": {
+          "description": "Scan: the id the finding had before property paths were cut at an intrinsic\nfunction, present only where it differs from `id`. `--accept` reads it too, so a\nregister written earlier keeps working.",
+          "type": [
+            "string",
             "null"
           ]
         },

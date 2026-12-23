@@ -1,5 +1,41 @@
 //! Small test inputs, kept inline so they need no files.
 
+/// A directory of its own for one test, under the system temporary directory, empty at the
+/// start and removed with the value, also when the test panics.
+pub struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    pub fn new(prefix: &str) -> Self {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("esc-{prefix}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temporary directory can be created");
+        // The path the system names, so a test compares paths it gets back.
+        Self(dir.canonicalize().unwrap_or(dir))
+    }
+}
+
+impl std::ops::Deref for TempDir {
+    type Target = std::path::Path;
+
+    fn deref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl AsRef<std::path::Path> for TempDir {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub const GUIDE_GENERIC: &str = r#"<html><body><h2 id="how_differs">How the service differs</h2>
 <ul><li><p>HTTP API is not available.</p></li><li><p>Global Tables and Cross-Region Restore.</p></li><li><p>S3 Express One Zone is not available.</p></li><li><p>EKS support for Fargate is not available.</p></li><li><p>Multi-Region secrets are not available.</p></li></ul>
 <h2 id="_documentation">Documentation</h2></body></html>"#;
