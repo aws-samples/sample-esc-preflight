@@ -1,0 +1,88 @@
+{
+  "Resources": {
+    "First": {
+      "Metadata": {
+        "aws:cdk:path": "AppStack/First/Resource"
+      },
+      "Properties": {
+        "Code": {
+          "ZipFile": "x"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::111122223333:role/shared",
+        "Runtime": "nodejs22.x"
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "FromContext": {
+      "Metadata": {
+        "aws:cdk:path": "AppStack/FromContext/Resource"
+      },
+      "Properties": {
+        "Code": {
+          "ZipFile": "x"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::111122223333:role/context",
+        "Runtime": "nodejs22.x"
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "Guarded": {
+      "Metadata": {
+        "aws:cdk:path": "AppStack/Guarded/Resource"
+      },
+      "Properties": {
+        "Code": {
+          "ZipFile": "x"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::111122223333:role/guard",
+        "Runtime": "nodejs22.x"
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "Interpolated": {
+      "Metadata": {
+        "aws:cdk:path": "AppStack/Interpolated/Resource"
+      },
+      "Properties": {
+        "Code": {
+          "ZipFile": "x"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::111122223333:role/${bucket}",
+        "Runtime": "nodejs22.x"
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "Second": {
+      "Metadata": {
+        "aws:cdk:path": "AppStack/Second/Resource"
+      },
+      "Properties": {
+        "Code": {
+          "ZipFile": "x"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::111122223333:role/shared",
+        "Runtime": "nodejs22.x"
+      },
+      "Type": "AWS::Lambda::Function"
+    },
+    "Unique": {
+      "Metadata": {
+        "aws:cdk:path": "AppStack/Unique/Resource"
+      },
+      "Properties": {
+        "Code": {
+          "ZipFile": "x"
+        },
+        "Handler": "index.handler",
+        "Role": "arn:aws:iam::111122223333:role/unique",
+        "Runtime": "nodejs22.x"
+      },
+      "Type": "AWS::Lambda::Function"
+    }
+  }
+}

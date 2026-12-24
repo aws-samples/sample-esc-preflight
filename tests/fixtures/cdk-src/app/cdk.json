@@ -1,0 +1,7 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/app.ts",
+  "context": {
+    "contextRole": "arn:aws:iam::111122223333:role/context",
+    "guardRole": "arn:aws:iam::111122223333:role/guard"
+  }
+}

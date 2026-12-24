@@ -1,0 +1,59 @@
+--- /dev/null
++++ b/app/esc_data.tf
+@@ -0,0 +1,5 @@
++# Data sources that esc-preflight's replacements read. Move them if you like.
++
++data "aws_partition" "current" {}
++
++data "aws_region" "current" {}
+--- a/app/main.tf
++++ b/app/main.tf
+@@ -19,18 +19,18 @@
+ # One literal in one attribute.
+ resource "aws_codebuild_project" "unique" {
+   name         = "unique"
+-  service_role = "arn:aws:iam::111122223333:role/unique" # the build role
++  service_role = "arn:${data.aws_partition.current.partition}:iam::111122223333:role/unique" # the build role
+ }
+ 
+ # The same literal in two resources: it is in each block once.
+ resource "aws_lambda_function" "first" {
+   function_name = "first"
+-  role          = "arn:aws:iam::111122223333:role/shared"
++  role          = "arn:${data.aws_partition.current.partition}:iam::111122223333:role/shared"
+ }
+ 
+ resource "aws_lambda_function" "second" {
+   function_name = "second"
+-  role          = "arn:aws:iam::111122223333:role/shared"
++  role          = "arn:${data.aws_partition.current.partition}:iam::111122223333:role/shared"
+ }
+ 
+ # The value comes from a variable: the owner decides.
+@@ -44,7 +44,7 @@
+ resource "aws_ssm_parameter" "escaped" {
+   name  = "escaped"
+   type  = "String"
+-  value = "arn:aws:s3:::bucket/$${aws:username}/*"
++  value = "arn:${data.aws_partition.current.partition}:s3:::bucket/$${aws:username}/*"
+ }
+ 
+ # One edit for both instances.
+@@ -52,7 +52,7 @@
+   count                = 2
+   name                 = "counted"
+   redrive_allow_policy = "x"
+-  kms_master_key_id    = "arn:aws:kms:eusc-de-east-1:111122223333:alias/q"
++  kms_master_key_id    = "arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:111122223333:alias/q"
+ }
+ 
+ module "net" {
+--- a/app/modules/net/main.tf
++++ b/app/modules/net/main.tf
+@@ -2,5 +2,5 @@
+ 
+ resource "aws_s3_bucket_policy" "logs" {
+   bucket = "net-logs"
+-  policy = "arn:aws:s3:::net-logs"
++  policy = "arn:${data.aws_partition.current.partition}:s3:::net-logs"
+ }

@@ -183,6 +183,7 @@ impl PlanArgs {
             fix: false,
             diff: false,
             fix_to: None,
+            source: None,
             accept: None,
             format: Format::Json,
             data_out: self.data_out.clone(),
@@ -312,8 +313,9 @@ struct ScanArgs {
     #[arg(long)]
     all: bool,
     /// Edit CloudFormation and AWS SAM template files in place with the `fix` changes,
-    /// then report on the edited templates. CDK and Terraform inputs and stdin are not
-    /// edited; the agent skill applies their fixes in the source.
+    /// then report on the edited templates. For a Terraform plan, the `.tf` files of its
+    /// configuration are edited instead, and the plan must be made again. Stdin is not
+    /// edited.
     #[arg(long)]
     fix: bool,
     /// As --fix, but print the edits as a unified diff to stdout and write nothing; the
@@ -325,6 +327,11 @@ struct ScanArgs {
     /// path, and leave the originals unchanged. For files without version control.
     #[arg(long, value_name = "DIR", conflicts_with_all = ["fix", "diff"])]
     fix_to: Option<PathBuf>,
+    /// With --fix, --diff or --fix-to: the directory of the Terraform root module or CDK
+    /// app a plan or cloud assembly was made from, when the scan does not find it next
+    /// to the plan.
+    #[arg(long, value_name = "DIR")]
+    source: Option<PathBuf>,
     /// Accept the findings whose ids (`PF-` and 8 lowercase hex digits) this file names:
     /// in Markdown, the ids under a heading that starts with "Accepted"; in a file
     /// without headings, every id. They stay in the report, marked accepted, and do not
@@ -491,6 +498,11 @@ fn run_scan(args: &ScanArgs) -> Result<i32> {
             d.display()
         )));
     }
+    if args.source.is_some() && !(args.fix || args.diff || args.fix_to.is_some()) {
+        return Err(ScanError::Input(
+            "--source needs --fix, --diff or --fix-to".into(),
+        ));
+    }
     data_start(args.data.as_deref(), args.data_out.as_deref(), &[&args.to])?;
     tui::start(&format!("Scanning for {}", args.to), !args.quiet);
     let assessed = assess_inputs(args, &fetch);
@@ -574,6 +586,13 @@ fn run_scan(args: &ScanArgs) -> Result<i32> {
                 crate::summary::fix_line(&scan, args.fix, args.fix_to.as_deref())
             );
         }
+        if let Some(from) = inputs
+            .iter()
+            .filter_map(|i| i.fixed.as_ref()?.diff_from.as_ref())
+            .next()
+        {
+            eprintln!("Apply the diff with `git apply` from {from}.");
+        }
         if args.accept.is_some() {
             eprint!("{}", crate::summary::accept_line(&scan));
         }
@@ -610,11 +629,38 @@ fn write_json(out: Option<&std::path::Path>, json: &str) -> Result<tui::Destinat
     })
 }
 
+/// How `write_file` put the text in the file.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// Through a new file in the directory, renamed over the file, or to a stream.
+    Replaced,
+    /// Over the file itself, which is not atomic: a reader or a crash can see part of it.
+    InPlace,
+}
+
 /// Writes `p` through a new file in the same directory, renamed over it. The rename
 /// replaces a symlink at `p` instead of writing through it, so a planted link cannot
 /// point the report at another file, and readers never see a partial report. An
-/// existing file keeps its permissions.
-fn replace_file(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
+/// existing file keeps its permissions, and its owner and group where the process may
+/// give them to a new file. When the directory takes no new file (a read-only directory,
+/// a bind mount), a regular file is written in place, and a warning says so.
+pub(crate) fn replace_file(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    if write_file(p, contents, true)? == Written::InPlace {
+        eprintln!(
+            "warning: {} was written in place, not through a new file, because its directory takes no new file; a reader or a crash can see part of it",
+            printable(&p.display().to_string())
+        );
+    }
+    Ok(())
+}
+
+/// `replace_file` that never writes in place: for a set of files that is written as a
+/// whole or not at all, where a truncate-and-write would break that.
+pub(crate) fn replace_atomic(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    write_file(p, contents, false).map(|_| ())
+}
+
+fn write_file(p: &std::path::Path, contents: &str, in_place_ok: bool) -> std::io::Result<Written> {
     // This process's own stdout or stderr (`--out /dev/stdout > file`) is written
     // through its handle: reopening the path would truncate a file opened with `>>`.
     // So `--out f >> f` appends, as the redirection asks.
@@ -622,23 +668,35 @@ fn replace_file(p: &std::path::Path, contents: &str) -> std::io::Result<()> {
     // the link or device with a regular file.
     if let Ok(m) = std::fs::metadata(p) {
         if let Some(s) = std_stream(&m) {
-            return s.write(contents);
+            return s.write(contents).map(|()| Written::Replaced);
         }
         if is_stream(&m) {
-            return std::fs::write(p, contents);
+            return std::fs::write(p, contents).map(|()| Written::Replaced);
         }
     }
     // An existing regular file that is not a link may still be rewritten in place when
-    // its directory takes no new file (read-only directory, bind mount).
+    // its directory takes no new file.
     let plain = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
-    replace_via_rename(p, contents).or_else(|e| {
-        if plain {
-            std::fs::write(p, contents)
-        } else {
-            Err(e)
-        }
-    })
+    match replace_via_rename(p, contents) {
+        Ok(()) => Ok(Written::Replaced),
+        Err(_) if plain && in_place_ok => std::fs::write(p, contents).map(|()| Written::InPlace),
+        Err(e) => Err(e),
+    }
 }
+
+/// Gives `new` the owner and group of the file it replaces, as far as the process may:
+/// the owner only as root, else the group when the process is in it. What it may not
+/// give stays the process's own.
+#[cfg(unix)]
+fn keep_owner(new: &std::path::Path, old: &std::fs::Metadata) {
+    use std::os::unix::fs::{MetadataExt, chown};
+    if chown(new, Some(old.uid()), Some(old.gid())).is_err() {
+        let _ = chown(new, None, Some(old.gid()));
+    }
+}
+
+#[cfg(not(unix))]
+fn keep_owner(_: &std::path::Path, _: &std::fs::Metadata) {}
 
 #[cfg(unix)]
 fn is_stream(m: &std::fs::Metadata) -> bool {
@@ -735,14 +793,15 @@ fn replace_via_rename(p: &std::path::Path, contents: &str) -> std::io::Result<()
             Err(e) => return Err(e),
         }
     };
-    let written = file
-        .write_all(contents.as_bytes())
-        .and_then(|()| file.sync_all())
-        .and_then(|()| match &existing {
-            Some(m) => std::fs::set_permissions(&tmp, m.permissions()),
-            None => Ok(()),
-        })
-        .and_then(|()| std::fs::rename(&tmp, p));
+    let written =
+        file.write_all(contents.as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| match &existing {
+                Some(m) => std::fs::set_permissions(&tmp, m.permissions())
+                    .inspect(|()| keep_owner(&tmp, m)),
+                None => Ok(()),
+            })
+            .and_then(|()| std::fs::rename(&tmp, p));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -817,6 +876,13 @@ fn assess_inputs(args: &ScanArgs, fetch: Fetch<'_>) -> Result<Vec<output::InputS
         [] => vec![".".to_string()],
         p => p.to_vec(),
     };
+    // Where a Terraform module outside its configuration directory may be edited.
+    let reach: Vec<PathBuf> = paths
+        .iter()
+        .filter(|p| *p != "-")
+        .map(PathBuf::from)
+        .chain(args.source.clone())
+        .collect();
     tui::phase(format!("finding inputs in {}", paths.join(", ")));
     let found = crate::discover::discover_with(&paths, &args.to, piped);
     if found.is_empty() {
@@ -841,6 +907,34 @@ fn assess_inputs(args: &ScanArgs, fetch: Fetch<'_>) -> Result<Vec<output::InputS
     };
     let mut out = Vec::new();
     let ids = output::id_paths(found.iter().map(|f| f.path.as_str()), &paths);
+    let fixing = args.fix || args.diff || args.fix_to.is_some();
+    // The source of each plan that is fixed there.
+    let sources: Vec<Option<std::result::Result<crate::fix::source::Source, String>>> = found
+        .iter()
+        .enumerate()
+        .map(|(i, f)| {
+            use crate::model::InputKind;
+            if !(fixing && matches!(f.status, Status::Read(_))) {
+                return None;
+            }
+            match f.kind {
+                Some(InputKind::TerraformPlan) => Some(crate::fix::source::terraform_dir(
+                    &found,
+                    i,
+                    &ids,
+                    args.source.as_deref(),
+                    &args.to,
+                )),
+                Some(InputKind::CdkAssembly) => Some(crate::fix::source::cdk_dir(
+                    &found,
+                    i,
+                    args.source.as_deref(),
+                    &args.to,
+                )),
+                _ => None,
+            }
+        })
+        .collect();
     for (i, f) in found.into_iter().enumerate() {
         let mut fixed = None;
         let scanned = match f.status {
@@ -863,11 +957,23 @@ fn assess_inputs(args: &ScanArgs, fetch: Fetch<'_>) -> Result<Vec<output::InputS
                 let (mut report, _) = evaluate(args, &t, fetched, depth.clone(), &f.path, part);
                 let mut template = t;
                 let id_path = ids[i].clone();
-                let fixing = args.fix || args.diff || args.fix_to.is_some();
+                // The ids, files and lines of the places as the report before the fix
+                // names them, so the places a fix resolves can be named.
+                let index = fixing.then(|| {
+                    let mut r = report.clone();
+                    if !args.all {
+                        report::gaps_only(&mut r);
+                    }
+                    output::place_index(&r, &template, &id_path)
+                });
                 if fixing && f.path == "-" {
                     fixed = Some(output::Fixed::none(
                         "standard input is not a file to edit; scan the file instead".into(),
                         false,
+                    ));
+                } else if let Some(source) = &sources[i] {
+                    fixed = Some(fix_source(
+                        args, &f.path, f.kind, source, &report, &template, &reach,
                     ));
                 } else if fixing
                     && matches!(
@@ -897,8 +1003,11 @@ fn assess_inputs(args: &ScanArgs, fetch: Fetch<'_>) -> Result<Vec<output::InputS
                             }
                             fixed = Some(done);
                         }
-                        Err(e) => fixed = Some(output::Fixed::none(e.to_string(), true)),
+                        Err(e) => fixed = Some(output::Fixed::none(fix_failure(&e), true)),
                     }
+                }
+                if let (Some(f), Some(index)) = (fixed.as_mut(), &index) {
+                    f.name_places(index);
                 }
                 // The summary, which the exit code and stderr read, covers every finding.
                 if !args.all {
@@ -920,7 +1029,69 @@ fn assess_inputs(args: &ScanArgs, fetch: Fetch<'_>) -> Result<Vec<output::InputS
             fixed,
         });
     }
+    if args.diff {
+        let mut fixes: Vec<&mut output::Fixed> =
+            out.iter_mut().filter_map(|i| i.fixed.as_mut()).collect();
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        crate::fix::settle(&mut fixes, &cwd);
+    }
     Ok(out)
+}
+
+/// `--fix`, `--diff` or `--fix-to` on a plan: the edits in the source of its input. The
+/// report stays that of the plan as scanned, which the edits do not change.
+fn fix_source(
+    args: &ScanArgs,
+    path: &str,
+    kind: Option<crate::model::InputKind>,
+    source: &std::result::Result<crate::fix::source::Source, String>,
+    report: &Report,
+    template: &Template,
+    reach: &[PathBuf],
+) -> output::Fixed {
+    use crate::fix::source::{Delivery, Kind};
+    let source = match source {
+        Ok(s) => s,
+        Err(reason) => {
+            let fixable = report
+                .required_changes
+                .iter()
+                .any(|c| c.tier == remediation::Tier::Fix);
+            return if fixable {
+                output::Fixed::none(reason.clone(), false)
+            } else {
+                output::Fixed::default()
+            };
+        }
+    };
+    let delivery = match (&args.fix_to, args.diff) {
+        (Some(d), _) => Delivery::Copy(d),
+        (None, true) => Delivery::Diff,
+        (None, false) => Delivery::InPlace,
+    };
+    let leaf = |id: &str, at: &str| {
+        // An output's value is its properties, at `Value...`.
+        let r = template
+            .resources
+            .get(id)
+            .or_else(|| template.outputs.get(id))?;
+        crate::fix::cdk::string_at(&r.properties, at)
+    };
+    let kind = match kind {
+        Some(crate::model::InputKind::CdkAssembly) => Kind::Cdk(&leaf),
+        _ => Kind::Terraform(path, reach),
+    };
+    crate::fix::source::fix(kind, source, &report.required_changes, delivery)
+        .unwrap_or_else(|e| output::Fixed::none(fix_failure(&e), true))
+}
+
+/// The reason an input could not be fixed: the text of the failure, without the
+/// `invalid input:` of the error that carries it.
+fn fix_failure(e: &ScanError) -> String {
+    match e {
+        ScanError::Input(m) => m.clone(),
+        other => other.to_string(),
+    }
 }
 
 /// `--fix` or `--diff` on one template: what was edited and, when anything was, the
@@ -1001,6 +1172,17 @@ fn fix_input(
     let done = crate::fix::apply(&text, &report.required_changes)?;
     let mut out = output::Fixed {
         applied: done.applied.len(),
+        places: done
+            .applied
+            .iter()
+            .map(|a| output::FixedPlace {
+                id: None,
+                logical_id: a.logical_id.clone(),
+                path: a.path.clone(),
+                find: (!a.before.is_empty()).then(|| a.before.clone()),
+                edits: Vec::new(),
+            })
+            .collect(),
         not_fixed: done
             .skipped
             .iter()
@@ -1012,9 +1194,7 @@ fn fix_input(
                 owner_decides: s.flag,
             })
             .collect(),
-        diff: String::new(),
-        written: None,
-        failed: false,
+        ..output::Fixed::default()
     };
     if done.applied.is_empty() {
         out.written = copy(Some(&text))?;
@@ -1033,7 +1213,12 @@ fn fix_input(
     } else if dest.is_some() {
         out.written = copy(Some(&done.text))?;
     } else {
-        out.diff = crate::fix::diff(path, &text, &done.text);
+        out.edits_in.insert(PathBuf::from(path), done.applied.len());
+        out.files.push(crate::fix::FileChange {
+            path: PathBuf::from(path),
+            old: Some(text.clone()),
+            new: done.text.clone(),
+        });
     }
     let shown = at.display().to_string();
     let (after, _) = evaluate(args, &edited, fetched, depth, &shown, part);
@@ -1567,6 +1752,7 @@ fn run_discover(args: &DiscoverArgs) -> Result<i32> {
         fix,
         diff: false,
         fix_to: None,
+        source: None,
         accept: None,
         format: Format::Json,
         data_out: data_out.then(|| data.clone()),
@@ -2058,6 +2244,38 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_file_in_a_directory_that_takes_no_new_file_is_written_in_place_only_when_allowed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Scratch::new("in-place");
+        let file = dir.0.join("f.txt");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let before = std::fs::metadata(&file).unwrap();
+        // A new file in the directory: replaced, with the mode and owner of the old one.
+        assert_eq!(write_file(&file, "one", false).unwrap(), Written::Replaced);
+        let after = std::fs::metadata(&file).unwrap();
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(after.permissions().mode() & 0o777, 0o640);
+            assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
+        }
+        // A directory that takes no new file.
+        std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let root = std::fs::write(dir.0.join("probe"), "").is_ok();
+        if root {
+            eprintln!("skipped: the process ignores directory modes (root)");
+        } else {
+            assert!(write_file(&file, "two", false).is_err());
+            assert!(replace_atomic(&file, "two").is_err());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "one");
+            assert_eq!(write_file(&file, "two", true).unwrap(), Written::InPlace);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
+        }
+        std::fs::set_permissions(&dir.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// A pipe is written to, not replaced.
     #[cfg(target_os = "linux")]
     #[test]
@@ -2399,7 +2617,9 @@ mod tests {
         assert_eq!(text, before, "--diff leaves the file as it was");
         let f = i.fixed.as_ref().unwrap();
         assert!(
-            f.diff.starts_with("--- /") && f.diff.contains("\n@@ -"),
+            f.diff
+                .starts_with("--- a/template.yaml\n+++ b/template.yaml\n")
+                && f.diff.contains("\n@@ -"),
             "{}",
             f.diff
         );
@@ -2416,17 +2636,24 @@ mod tests {
         );
         // The diff applied to the file gives what --fix writes.
         let (_, written, _) = fixed("fix-template.yaml", &["--from", "eu-central-1"]);
-        let mut lines: Vec<String> = before.split_inclusive('\n').map(String::from).collect();
+        let mut lines: Vec<String> = Vec::new();
+        let old: Vec<&str> = before.split_inclusive('\n').collect();
         let mut at = 0;
         for l in f.diff.lines().skip(2) {
             if let Some(h) = l.strip_prefix("@@ -") {
-                at = h.split(',').next().unwrap().parse::<usize>().unwrap() - 1;
+                let start = h.split(',').next().unwrap().parse::<usize>().unwrap() - 1;
+                lines.extend(old[at..start].iter().map(|s| s.to_string()));
+                at = start;
             } else if let Some(new) = l.strip_prefix('+') {
-                lines[at - 1] = format!("{new}\n");
-            } else if l.starts_with(' ') || l.starts_with('-') {
-                at += usize::from(l.starts_with(' ') || l.starts_with('-'));
+                lines.push(format!("{new}\n"));
+            } else if l.starts_with('-') {
+                at += 1;
+            } else {
+                lines.push(old[at].to_string());
+                at += 1;
             }
         }
+        lines.extend(old[at..].iter().map(|s| s.to_string()));
         assert_eq!(lines.concat(), written);
         assert!(
             fixes_left(report_of(&i)).is_empty(),
@@ -2596,12 +2823,1501 @@ mod tests {
     }
 
     #[test]
-    fn fix_leaves_cdk_and_terraform_inputs_alone() {
+    fn a_plan_without_a_configuration_next_to_it_is_reported_not_edited() {
         let inputs = assess_inputs(&scan_with(&[&fixture("tf-plan.json"), "--fix"]), &|_, t| {
             Ok(offline(t))
         })
         .unwrap();
-        assert!(inputs[0].fixed.is_none());
+        let f = inputs[0].fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 0);
+        assert!(
+            f.not_fixed[0].reason.contains("--source"),
+            "{:?}",
+            f.not_fixed
+        );
+    }
+
+    fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            if e.file_type().unwrap().is_dir() {
+                copy_dir(&e.path(), &to.join(e.file_name()));
+            } else {
+                std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+    }
+
+    /// A copy of the Terraform fixture's configuration and its plan, in a directory of
+    /// their own: `app` and `plans/root.json`.
+    fn tf_copy(name: &str) -> (Scratch, String, String) {
+        let dir = Scratch::new(name);
+        let base = std::path::Path::new(&dir.0);
+        copy_dir(
+            std::path::Path::new(&fixture("tf-src/app")),
+            &base.join("app"),
+        );
+        std::fs::create_dir_all(base.join("plans")).unwrap();
+        std::fs::copy(
+            fixture("tf-src/plans/root.json"),
+            base.join("plans/root.json"),
+        )
+        .unwrap();
+        let (app, plan) = (dir.file("app"), dir.file("plans/root.json"));
+        (dir, app, plan)
+    }
+
+    /// The Terraform fixture with its `net` module moved next to the configuration, so
+    /// the module call is `../shared/net`.
+    fn tf_outside(name: &str) -> (Scratch, String, String, String) {
+        let (dir, app, plan) = tf_copy(name);
+        let base = std::path::Path::new(&dir.0);
+        std::fs::create_dir_all(base.join("shared")).unwrap();
+        std::fs::rename(base.join("app/modules/net"), base.join("shared/net")).unwrap();
+        let text = std::fs::read_to_string(&plan).unwrap();
+        std::fs::write(&plan, text.replace("./modules/net", "../shared/net")).unwrap();
+        let main = base.join("app/main.tf");
+        let text = std::fs::read_to_string(&main).unwrap();
+        std::fs::write(&main, text.replace("./modules/net", "../shared/net")).unwrap();
+        let shared = dir.file("shared");
+        (dir, app, plan, shared)
+    }
+
+    /// The reason a resource is not fixed, if it is not.
+    fn why_not(f: &output::Fixed, id: &str) -> Option<String> {
+        f.not_fixed
+            .iter()
+            .find(|n| n.logical_id == id)
+            .map(|n| n.reason.clone())
+    }
+
+    #[test]
+    fn a_module_outside_the_configuration_is_edited_in_place_when_it_is_scanned() {
+        let net = "module.net.aws_s3_bucket_policy.logs";
+        let (dir, app, plan, shared) = tf_outside("tf-outside-fix");
+        // Not under a scanned path: refused as before, nothing is written.
+        let before = read_tree(&shared);
+        let inputs = tf_scan(&[&app, &plan, "--diff"]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(
+            why_not(f, net).as_deref(),
+            Some("module is outside the configuration directory")
+        );
+        assert_eq!(read_tree(&shared), before);
+        // Under a scanned path: edited where it is, and the rest as before.
+        let inputs = tf_scan(&[&app, &plan, &shared, "--source", &app, "--fix"]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!((f.applied, f.failed), (7, false), "{:?}", f.not_fixed);
+        assert_eq!(why_not(f, net), None);
+        let after = read_tree(&shared);
+        assert!(
+            after["net/main.tf"]
+                .contains("\"arn:${data.aws_partition.current.partition}:s3:::net-logs\"")
+        );
+        drop(dir);
+    }
+
+    /// The files whose text differs between the directory `base` and the copy of it that
+    /// `--fix-to` wrote under `copy`, by their path under both.
+    fn changed_in(base: &str, copy: &str) -> BTreeSet<String> {
+        let (before, after) = (read_tree(base), read_tree(copy));
+        after
+            .iter()
+            .filter(|(k, v)| before.get(*k) != Some(*v))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
+    /// The files a diff names, by their path under `base`.
+    fn diffed(diff: &str, base: &str) -> BTreeSet<String> {
+        diff.lines()
+            .filter_map(|l| l.strip_prefix("+++ "))
+            .map(|p| {
+                let p = p.trim_start_matches("b/");
+                p.strip_prefix(&format!("{base}/")).unwrap_or(p).to_string()
+            })
+            .collect()
+    }
+
+    /// What is not fixed and why, without the links a copy leaves out.
+    fn reasons(f: &output::Fixed) -> Vec<(String, Option<String>, String, bool)> {
+        f.not_fixed
+            .iter()
+            .filter(|n| n.logical_id != "*")
+            .map(|n| {
+                (
+                    n.logical_id.clone(),
+                    n.path.clone(),
+                    n.reason.clone(),
+                    n.owner_decides,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_module_outside_the_configuration_is_in_the_diff_and_in_a_copy() {
+        let net = "module.net.aws_s3_bucket_policy.logs";
+        let (dir, app, plan, shared) = tf_outside("tf-outside-diff");
+        let base = dir.0.display().to_string();
+        let before = read_tree(&shared);
+        let inputs = tf_scan(&[&app, &plan, &shared, "--source", &app, "--diff"]);
+        let d = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(read_tree(&shared), before, "--diff writes nothing");
+        assert_eq!(why_not(d, net), None);
+        assert_eq!(d.applied, 7);
+        assert!(
+            d.diff.contains("shared/net/main.tf"),
+            "the module is in the diff"
+        );
+        // A copy holds the module where the original has it, and edits it.
+        let out = std::path::Path::new(&dir.0)
+            .join("out")
+            .display()
+            .to_string();
+        let inputs = tf_scan(&[&app, &plan, &shared, "--source", &app, "--fix-to", &out]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(why_not(f, net), None);
+        assert_eq!(f.applied, 7);
+        assert_eq!(
+            f.written.as_deref(),
+            Some(format!("{out}/app/app").as_str())
+        );
+        assert_eq!(reasons(f), reasons(d));
+        let copy = read_tree(&format!("{out}/app"));
+        assert!(
+            copy["shared/net/main.tf"]
+                .contains("\"arn:${data.aws_partition.current.partition}:s3:::net-logs\"")
+        );
+        assert!(!copy.keys().any(|k| k.starts_with("plans/")), "{copy:?}");
+        // The diff and the copy change the same files, and the originals stay.
+        let mut want = changed_in(&base, &format!("{out}/app"));
+        want.retain(|k| !k.starts_with("out/"));
+        assert_eq!(want, diffed(&d.diff, &base), "{}", d.diff);
+        assert_eq!(read_tree(&shared), before);
+        // The module of --diff that no scanned path holds is refused with the reason of
+        // a copy that does not hold it, and the same text for every mode.
+        let inputs = tf_scan(&[&app, &plan, "--diff"]);
+        let d = plan_of(&inputs).fixed.as_ref().unwrap();
+        let out2 = std::path::Path::new(&dir.0)
+            .join("out2")
+            .display()
+            .to_string();
+        let inputs = tf_scan(&[&app, &plan, "--fix-to", &out2]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(
+            why_not(f, net).as_deref(),
+            Some("module is outside the configuration directory")
+        );
+        assert_eq!(reasons(f), reasons(d));
+        assert_eq!((f.applied, d.applied), (6, 6));
+        assert!(!std::path::Path::new(&out2).join("app/shared").exists());
+        assert_eq!(read_tree(&shared), before);
+    }
+
+    /// The process working directory set for one test and restored with the value, also on
+    /// a panic. A test that changes it starts with `isolated!()`, so it runs alone in a
+    /// process of its own and no other test reads the directory while it is changed.
+    struct InDir {
+        old: PathBuf,
+    }
+
+    impl InDir {
+        fn new(dir: &std::path::Path) -> Self {
+            let old = std::env::current_dir().unwrap();
+            std::env::set_current_dir(dir).unwrap();
+            Self { old }
+        }
+    }
+
+    impl Drop for InDir {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.old);
+        }
+    }
+
+    /// Runs the test it is called from again, alone, in a process of its own, and says
+    /// whether this is that process (so the test goes on). In the first process it checks
+    /// the result of the second and returns false.
+    fn run_isolated(function: &str) -> bool {
+        const MARK: &str = "ESC_TEST_ISOLATED";
+        if std::env::var_os(MARK).is_some() {
+            return true;
+        }
+        let name = function.trim_end_matches("::probe");
+        let name = name.split_once("::").map_or(name, |(_, rest)| rest);
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--test-threads=1", "--nocapture"])
+            .env(MARK, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{name} failed alone:\n{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        false
+    }
+
+    macro_rules! isolated {
+        () => {{
+            fn probe() {}
+            if !run_isolated(std::any::type_name_of_val(&probe)) {
+                return;
+            }
+        }};
+    }
+
+    const OUTSIDE: &str = "module is outside the configuration directory";
+
+    #[test]
+    fn a_relative_dot_root_does_not_edit_a_module_outside_the_scanned_paths() {
+        isolated!();
+        // The same layout as `tf_outside`, scanned from inside the configuration
+        // directory: the root is `.`, and a scan without a path is the same scan.
+        for (n, mode) in [("fix", "--fix"), ("diff", "--diff")] {
+            let (dir, app, plan, shared) = tf_outside(&format!("tf-dot-{n}"));
+            let before = (read_tree(&shared), read_tree(&app));
+            let net = "module.net.aws_s3_bucket_policy.logs";
+            let inputs = {
+                let _cwd = InDir::new(std::path::Path::new(&app));
+                tf_scan(&[".", "../plans/root.json", mode])
+            };
+            let f = plan_of(&inputs).fixed.as_ref().unwrap();
+            assert_eq!(why_not(f, net).as_deref(), Some(OUTSIDE), "{mode}");
+            assert!(!f.diff.contains("shared/net"), "{mode}: {}", f.diff);
+            assert_eq!(
+                read_tree(&shared),
+                before.0,
+                "{mode}: nothing outside changes"
+            );
+            if mode == "--diff" {
+                assert_eq!(read_tree(&app), before.1);
+            }
+            drop(dir);
+            assert!(!std::path::Path::new(&plan).exists());
+        }
+    }
+
+    #[test]
+    fn a_scan_without_a_path_does_not_edit_a_module_outside_the_directory() {
+        isolated!();
+        // A scan without a path reads `.`; the plan sits in the configuration directory.
+        let (dir, app, plan, shared) = tf_outside("tf-nopath");
+        std::fs::copy(&plan, std::path::Path::new(&app).join("root.json")).unwrap();
+        let before = read_tree(&shared);
+        let inputs = {
+            let _cwd = InDir::new(std::path::Path::new(&app));
+            tf_scan(&[".", "--fix"])
+        };
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(
+            why_not(f, "module.net.aws_s3_bucket_policy.logs").as_deref(),
+            Some(OUTSIDE)
+        );
+        assert_eq!(read_tree(&shared), before);
+        drop(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_module_directory_that_is_a_link_to_outside_the_scanned_paths_is_not_edited() {
+        let (dir, app, plan) = tf_copy("tf-dirlink");
+        let base = std::path::Path::new(&dir.0);
+        std::fs::create_dir_all(base.join("ext")).unwrap();
+        std::fs::rename(base.join("app/modules/net"), base.join("ext/net")).unwrap();
+        std::os::unix::fs::symlink("../../ext/net", base.join("app/modules/net")).unwrap();
+        let ext = dir.file("ext");
+        let before = read_tree(&ext);
+        for mode in ["--diff", "--fix"] {
+            let inputs = tf_scan(&[&app, &plan, mode]);
+            let f = plan_of(&inputs).fixed.as_ref().unwrap();
+            assert_eq!(
+                why_not(f, "module.net.aws_s3_bucket_policy.logs").as_deref(),
+                Some(OUTSIDE),
+                "{mode}"
+            );
+            assert_eq!(
+                read_tree(&ext),
+                before,
+                "{mode}: the link target is not edited"
+            );
+        }
+        // Scanned, the target is edited where it is.
+        let inputs = tf_scan(&[&app, &plan, &ext, "--source", &app, "--diff"]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(why_not(f, "module.net.aws_s3_bucket_policy.logs"), None);
+    }
+
+    /// The moved module calls the registry module, as the configuration of a repository
+    /// whose examples use its root does.
+    fn tf_nested(name: &str) -> (Scratch, String, String, String) {
+        let (dir, app, plan, shared) = tf_outside(name);
+        let mut v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&plan).unwrap()).unwrap();
+        let calls = v["configuration"]["root_module"]["module_calls"]
+            .as_object_mut()
+            .unwrap();
+        let registry = calls.remove("registry").unwrap();
+        calls["net"]["module"]["module_calls"] = serde_json::json!({ "registry": registry });
+        for m in v["planned_values"]["root_module"]["child_modules"]
+            .as_array_mut()
+            .unwrap()
+        {
+            if m["address"] == "module.registry" {
+                m["address"] = "module.net.module.registry".into();
+                for r in m["resources"].as_array_mut().unwrap() {
+                    let a = r["address"]
+                        .as_str()
+                        .unwrap()
+                        .replace("module.registry.", "module.net.module.registry.");
+                    r["address"] = a.into();
+                }
+            }
+        }
+        std::fs::write(&plan, serde_json::to_string(&v).unwrap()).unwrap();
+        (dir, app, plan, shared)
+    }
+
+    #[test]
+    fn diff_and_fix_to_give_the_same_reasons_for_a_module_that_calls_a_registry_module() {
+        let nested = "module.net.module.registry.aws_iam_role.this";
+        for (n, scanned) in [("in", true), ("out", false)] {
+            let (dir, app, plan, shared) = tf_nested(&format!("tf-nested-{n}"));
+            let out = std::path::Path::new(&dir.0)
+                .join("out")
+                .display()
+                .to_string();
+            let mut args = vec![app.as_str(), plan.as_str()];
+            if scanned {
+                args.extend([shared.as_str(), "--source", app.as_str()]);
+            }
+            let mut diff = args.clone();
+            diff.push("--diff");
+            let d = tf_scan(&diff);
+            let d = plan_of(&d).fixed.as_ref().unwrap();
+            let mut copy = args.clone();
+            copy.extend(["--fix-to", out.as_str()]);
+            let f = tf_scan(&copy);
+            let f = plan_of(&f).fixed.as_ref().unwrap();
+            assert_eq!(reasons(f), reasons(d), "scanned: {scanned}");
+            assert_eq!(f.applied, d.applied, "scanned: {scanned}");
+            let want = if scanned {
+                "module source is not local"
+            } else {
+                "module is outside the configuration directory"
+            };
+            assert_eq!(why_not(f, nested).as_deref(), Some(want));
+            assert_eq!(why_not(d, nested).as_deref(), Some(want));
+        }
+    }
+
+    #[test]
+    fn a_finding_has_the_same_id_before_and_after_fix_to_and_in_its_copy() {
+        let (dir, app, plan, shared) = tf_outside("tf-copy-ids");
+        let before = change_ids(&tf_scan(&[&app, &plan, &shared, "--source", &app]));
+        let out = std::path::Path::new(&dir.0)
+            .join("out")
+            .display()
+            .to_string();
+        let args = [
+            app.as_str(),
+            plan.as_str(),
+            shared.as_str(),
+            "--source",
+            app.as_str(),
+        ];
+        let mut with = args.to_vec();
+        with.extend(["--fix-to", out.as_str()]);
+        let done = tf_scan(&with);
+        assert_eq!(change_ids(&done), before, "--fix-to leaves the report");
+        // The plan of the copy is scanned from the larger copy: the same ids.
+        let copy = format!("{out}/app/app");
+        let copy_root = format!("{out}/app");
+        assert!(!before.is_empty());
+        assert_eq!(change_ids(&tf_scan(&[&copy, &plan])), before);
+        assert_eq!(change_ids(&tf_scan(&[&copy_root, &plan])), before);
+    }
+
+    /// A copy of the CDK fixture's app, with its cloud assembly in `cdk.out`.
+    fn cdk_copy(name: &str) -> (Scratch, String) {
+        let dir = Scratch::new(name);
+        copy_dir(
+            std::path::Path::new(&fixture("cdk-src/app")),
+            &std::path::Path::new(&dir.0).join("app"),
+        );
+        let app = dir.file("app");
+        (dir, app)
+    }
+
+    fn read_tree(dir: &str) -> BTreeMap<String, String> {
+        fn walk(base: &std::path::Path, at: &std::path::Path, out: &mut BTreeMap<String, String>) {
+            for e in std::fs::read_dir(at).unwrap() {
+                let e = e.unwrap();
+                if e.file_type().unwrap().is_dir() {
+                    walk(base, &e.path(), out);
+                } else {
+                    let rel = e.path().strip_prefix(base).unwrap().display().to_string();
+                    out.insert(rel, std::fs::read_to_string(e.path()).unwrap());
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(
+            std::path::Path::new(dir),
+            std::path::Path::new(dir),
+            &mut out,
+        );
+        out
+    }
+
+    /// The ids of the changes a scan reports, as `--accept` reads them.
+    fn change_ids(inputs: &[output::InputScan]) -> BTreeSet<String> {
+        let scan = output::scan_inputs(
+            inputs,
+            output::Run {
+                tool_version: "0".into(),
+                mode: output::Mode::Public,
+                input_kind: None,
+                source_region: None,
+                target_region: "eusc-de-east-1".into(),
+                target_account: None,
+                crosses_partition: None,
+            },
+        );
+        scan.required_changes
+            .iter()
+            .flat_map(|g| &g.targets)
+            .filter_map(|t| t.id.clone())
+            .collect()
+    }
+
+    /// The places of the fix-tier targets of a scan, by logical id, path and literal,
+    /// with the target's id.
+    fn fix_places(inputs: &[output::InputScan]) -> BTreeSet<(String, String, String, String)> {
+        let scan = output::scan_inputs(
+            inputs,
+            output::Run {
+                tool_version: "0".into(),
+                mode: output::Mode::Public,
+                input_kind: None,
+                source_region: None,
+                target_region: "eusc-de-east-1".into(),
+                target_account: None,
+                crosses_partition: None,
+            },
+        );
+        scan.required_changes
+            .iter()
+            .filter(|g| g.tier == remediation::Tier::Fix)
+            .flat_map(|g| &g.targets)
+            .flat_map(|t| {
+                t.places.iter().map(|p| {
+                    (
+                        t.id.clone().unwrap_or_default(),
+                        t.logical_id.clone(),
+                        p.path.clone(),
+                        p.find.clone().unwrap_or_default(),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// Each place of `f` once, each named by an id and place of the scan before the
+    /// fix, each with an edit on a line; returns the places.
+    fn checked_places(
+        f: &output::Fixed,
+        before: &BTreeSet<(String, String, String, String)>,
+    ) -> BTreeSet<(String, String, String, String)> {
+        let keys: Vec<(String, String, String, String)> = f
+            .places
+            .iter()
+            .map(|p| {
+                (
+                    p.id.clone().unwrap_or_default(),
+                    p.logical_id.clone(),
+                    p.path.clone(),
+                    p.find.clone().unwrap_or_default(),
+                )
+            })
+            .collect();
+        let set: BTreeSet<_> = keys.iter().cloned().collect();
+        assert_eq!(set.len(), keys.len(), "each place once: {keys:?}");
+        for k in &set {
+            assert!(
+                before.contains(k),
+                "{k:?} is not a place of the scan before"
+            );
+        }
+        assert!(
+            f.places
+                .iter()
+                .all(|p| !p.edits.is_empty() && p.edits.iter().all(|e| e.line > 0)),
+            "{:?}",
+            f.places
+        );
+        set
+    }
+
+    #[test]
+    fn fixed_places_of_a_template_are_its_edits_with_the_line_of_each() {
+        let (i, ..) = fixed("fix-template.yaml", &["--diff", "--from", "eu-central-1"]);
+        let f = i.fixed.as_ref().unwrap();
+        let dir = Scratch::new("fix-places-template");
+        let copy = dir.file("template.yaml");
+        std::fs::copy(fixture("fix-template.yaml"), &copy).unwrap();
+        let plain = assess_inputs(
+            &scan_with(&[copy.as_str(), "--quiet", "--from", "eu-central-1"]),
+            &|_, t| Ok(offline(t)),
+        )
+        .unwrap();
+        let places = checked_places(f, &fix_places(&plain));
+        // A template edit is one place, so every value `fixed` counts is listed once.
+        assert_eq!(places.len(), f.applied);
+        assert!(f.applied > 0);
+        assert!(
+            f.places
+                .iter()
+                .all(|p| p.edits.len() == 1 && p.edits[0].file.ends_with("template.yaml"))
+        );
+    }
+
+    #[test]
+    fn fixed_places_of_a_terraform_plan_name_the_tf_line_of_each_edit() {
+        let (_dir, app, plan) = tf_copy("tf-places");
+        let before = fix_places(&tf_scan(&[&app, &plan]));
+        let inputs = tf_scan(&[&app, &plan, "--diff"]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        let places = checked_places(f, &before);
+        assert!(places.len() >= f.applied, "{places:?}");
+        let edits: BTreeSet<(&str, usize)> = f
+            .places
+            .iter()
+            .flat_map(|p| p.edits.iter().map(|e| (e.file.as_str(), e.line)))
+            .collect();
+        assert!(
+            edits.iter().all(|(file, _)| file.ends_with(".tf")),
+            "{edits:?}"
+        );
+        // Two edits can share a line, one string with a partition and a Region.
+        assert!(!edits.is_empty() && edits.len() <= f.applied, "{edits:?}");
+        accounted(f, &before);
+        // Places that were not made are not listed as fixed.
+        for n in &f.not_fixed {
+            assert!(
+                !f.places
+                    .iter()
+                    .any(|p| p.logical_id == n.logical_id && Some(&p.path) == n.path.as_ref()),
+                "{n:?}"
+            );
+        }
+    }
+
+    /// Every fix-tier place of the scan before is in `fixed_places` or `not_fixed`, and
+    /// none is in both.
+    fn accounted(f: &output::Fixed, before: &BTreeSet<(String, String, String, String)>) {
+        let fixed: BTreeSet<(String, String)> = f
+            .places
+            .iter()
+            .map(|p| (p.logical_id.clone(), p.path.clone()))
+            .collect();
+        let left: BTreeSet<(String, String)> = f
+            .not_fixed
+            .iter()
+            .filter_map(|n| Some((n.logical_id.clone(), n.path.clone()?)))
+            .collect();
+        assert!(fixed.is_disjoint(&left), "{fixed:?} {left:?}");
+        for (_, l, p, _) in before {
+            let k = (l.clone(), p.clone());
+            assert!(
+                fixed.contains(&k) || left.contains(&k),
+                "{k:?} is in no list"
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_places_of_a_cdk_app_account_for_every_place_with_not_fixed() {
+        let (_dir, app) = cdk_copy("cdk-places");
+        let before = fix_places(&tf_scan(&[&app]));
+        let inputs = tf_scan(&[&app, "--diff"]);
+        let f = cdk_input(&inputs).fixed.as_ref().unwrap();
+        let places = checked_places(f, &before);
+        assert!(places.len() >= f.applied && f.applied > 0, "{places:?}");
+        assert!(
+            f.places
+                .iter()
+                .flat_map(|p| &p.edits)
+                .all(|e| e.file.ends_with(".ts"))
+        );
+        accounted(f, &before);
+        // The shared constant is one edit for two places.
+        let shared: Vec<&output::FixedPlace> = f
+            .places
+            .iter()
+            .filter(|p| p.logical_id == "AppStack/First" || p.logical_id == "AppStack/Second")
+            .collect();
+        assert_eq!(shared.len(), 2);
+        assert_eq!(shared[0].edits, shared[1].edits);
+    }
+
+    fn tf_scan(args: &[&str]) -> Vec<output::InputScan> {
+        assess_inputs(&scan_with(args), &|_, t| Ok(offline(t))).unwrap()
+    }
+
+    fn plan_of(inputs: &[output::InputScan]) -> &output::InputScan {
+        inputs
+            .iter()
+            .find(|i| i.path.ends_with("root.json"))
+            .unwrap()
+    }
+
+    #[test]
+    fn fix_edits_the_source_of_a_terraform_plan() {
+        let (dir, app, plan) = tf_copy("tf-fix");
+        let before = read_tree(&app);
+        let inputs = tf_scan(&[&app, &plan, "--fix"]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!((f.applied, f.failed), (7, false), "{:?}", f.not_fixed);
+        let reasons: Vec<(&str, &str, bool)> = f
+            .not_fixed
+            .iter()
+            .map(|n| (n.logical_id.as_str(), n.reason.as_str(), n.owner_decides))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                (
+                    "aws_sns_topic_subscription.from_variable",
+                    "value comes from a variable or local",
+                    true
+                ),
+                (
+                    "module.registry.aws_iam_role.this",
+                    "module source is not local",
+                    true
+                ),
+            ]
+        );
+        assert!(
+            f.regenerate
+                .as_deref()
+                .is_some_and(|c| c.contains("terraform show -json") && c.contains("/root.json"))
+        );
+        let after = read_tree(&app);
+        let main = &after["main.tf"];
+        let part = "${data.aws_partition.current.partition}";
+        assert_eq!(main.matches(part).count(), 5, "{main}");
+        assert!(main.contains("# the build role\n"));
+        assert!(main.contains(&format!("\"arn:{part}:s3:::bucket/$${{aws:username}}/*\"")));
+        assert!(main.contains("${data.aws_region.current.region}:111122223333:alias/q"));
+        // The variable and the registry module are as they were.
+        assert!(main.contains("endpoint  = var.queue_arn"));
+        // The data sources are new where the module has none, and reused where it has.
+        let data = &after["esc_data.tf"];
+        assert!(
+            data.contains("data \"aws_partition\" \"current\" {}"),
+            "{data}"
+        );
+        assert!(data.contains("data \"aws_region\" \"current\" {}"));
+        assert!(!after.contains_key("modules/net/esc_data.tf"));
+        assert!(
+            after["modules/net/main.tf"]
+                .contains("\"arn:${data.aws_partition.current.partition}:s3:::net-logs\"")
+        );
+        let changed: Vec<&String> = after
+            .iter()
+            .filter(|(k, v)| before.get(*k) != Some(*v))
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(changed, ["esc_data.tf", "main.tf", "modules/net/main.tf"]);
+        // The plan is only read, and the other input says what it still needs.
+        assert_eq!(
+            std::fs::read_to_string(&plan).unwrap(),
+            std::fs::read_to_string(fixture("tf-src/plans/root.json")).unwrap()
+        );
+        assert!(
+            inputs
+                .iter()
+                .any(|i| i.path.ends_with("/app") && i.fixed.is_none())
+        );
+        drop(dir);
+    }
+
+    #[test]
+    fn the_json_names_the_directory_git_apply_runs_in_only_for_a_diff() {
+        let json = |args: &[&str]| {
+            let inputs = tf_scan(args);
+            let scan = output::scan_inputs(
+                &inputs,
+                output::Run {
+                    tool_version: "0".into(),
+                    mode: output::Mode::Public,
+                    input_kind: None,
+                    source_region: None,
+                    target_region: "eusc-de-east-1".into(),
+                    target_account: None,
+                    crosses_partition: None,
+                },
+            );
+            let v: serde_json::Value =
+                serde_json::from_str(&output::to_json(&scan, false)).unwrap();
+            (inputs, v)
+        };
+        let (dir, app, plan) = tf_copy("tf-apply-from");
+        let (inputs, v) = json(&[&app, &plan, "--diff", "--quiet"]);
+        let want = plan_of(&inputs)
+            .fixed
+            .as_ref()
+            .unwrap()
+            .diff_from
+            .clone()
+            .unwrap();
+        let entry = v["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["path"].as_str().unwrap().ends_with("root.json"))
+            .unwrap();
+        assert_eq!(entry["apply_from"].as_str(), Some(want.as_str()), "{entry}");
+        let (_, v) = json(&[&app, &plan, "--fix", "--quiet"]);
+        assert!(
+            v["inputs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|i| i.get("apply_from").is_none())
+        );
+        drop(dir);
+    }
+
+    #[test]
+    fn diff_of_terraform_source_matches_golden_applies_with_git_and_gives_what_fix_writes() {
+        isolated!();
+        let (dir, ..) = tf_copy("tf-diff");
+        let before = read_tree(&dir.file("app"));
+        // The scan runs where the repository is, as the paths are relative to it.
+        let inputs = {
+            let _cwd = InDir::new(&dir.0);
+            tf_scan(&["app", "plans/root.json", "--diff"])
+        };
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(read_tree(&dir.file("app")), before, "--diff writes nothing");
+        golden("tf-src/fix.golden.diff", &f.diff);
+        // The diff applies to the original, from the directory it names, and gives what
+        // --fix writes.
+        let (dir2, app2, plan2) = tf_copy("tf-diff-fix");
+        tf_scan(&[&app2, &plan2, "--fix"]);
+        let want = std::fs::canonicalize(&dir.0).unwrap().display().to_string();
+        assert_eq!(f.diff_from.as_deref(), Some(want.as_str()));
+        match crate::fix::git_apply(&dir.0, &f.diff, true) {
+            None => eprintln!("skipped: git is not installed, so git apply is not run"),
+            Some(checked) => {
+                checked.unwrap_or_else(|e| panic!("git apply --check: {e}\n{}", f.diff));
+                crate::fix::git_apply(&dir.0, &f.diff, false)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(read_tree(&dir.file("app")), read_tree(&app2));
+            }
+        }
+        drop(dir2);
+    }
+
+    /// A repository where `modules/net` is a configuration of its own (`modules/net`,
+    /// with its plan) and the local module of another (`envs/prod`, with its plan).
+    fn tf_shared(name: &str) -> Scratch {
+        let dir = Scratch::new(name);
+        let base = std::path::Path::new(&dir.0);
+        let from = fixture("tf-src");
+        let prod = base.join("envs/prod");
+        copy_dir(&std::path::Path::new(&from).join("app"), &prod);
+        std::fs::create_dir_all(base.join("modules")).unwrap();
+        std::fs::rename(prod.join("modules/net"), base.join("modules/net")).unwrap();
+        let main = prod.join("main.tf");
+        let text = std::fs::read_to_string(&main).unwrap();
+        std::fs::write(&main, text.replace("./modules/net", "../../modules/net")).unwrap();
+        let plan = std::fs::read_to_string(format!("{from}/plans/root.json")).unwrap();
+        std::fs::write(
+            prod.join("root.json"),
+            plan.replace("./modules/net", "../../modules/net"),
+        )
+        .unwrap();
+        // The module's own plan: its resources are the root's.
+        let v: serde_json::Value = serde_json::from_str(&plan).unwrap();
+        let net = v["configuration"]["root_module"]["module_calls"]["net"]["module"].clone();
+        let mut resources = v["planned_values"]["root_module"]["child_modules"][0].clone();
+        for r in resources["resources"].as_array_mut().unwrap() {
+            let a = r["address"].as_str().unwrap().replace("module.net.", "");
+            r["address"] = a.into();
+        }
+        let own = serde_json::json!({
+            "format_version": "1.2",
+            "terraform_version": "1.9.0",
+            "configuration": { "root_module": net },
+            "planned_values": { "root_module": { "resources": resources["resources"] } },
+        });
+        std::fs::write(
+            base.join("modules/net/root.json"),
+            serde_json::to_string(&own).unwrap(),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_module_that_is_also_a_configuration_is_in_the_diff_once_and_counted_once() {
+        isolated!();
+        let dir = tf_shared("tf-shared");
+        let tree = read_tree(&dir.file(""));
+        let scan = |mode: &str| {
+            let _cwd = InDir::new(&dir.0);
+            tf_scan(&["envs/prod", "modules/net", mode])
+        };
+        let inputs = scan("--diff");
+        assert_eq!(read_tree(&dir.file("")), tree, "--diff writes nothing");
+        let diff = inputs
+            .iter()
+            .filter_map(|i| i.fixed.as_ref())
+            .map(|f| f.diff.as_str())
+            .collect::<String>();
+        let sections = |file: &str| {
+            diff.matches(&format!("--- a/{file}\n+++ b/{file}\n"))
+                .count()
+        };
+        assert_eq!(sections("modules/net/main.tf"), 1, "{diff}");
+        assert_eq!(sections("envs/prod/main.tf"), 1, "{diff}");
+        assert!(!diff.contains("../"), "{diff}");
+        // One edit seen through two inputs is one fixed value.
+        let counted: usize = inputs
+            .iter()
+            .filter_map(|i| i.fixed.as_ref())
+            .map(|f| f.applied)
+            .sum();
+        let fixed = scan("--fix");
+        let written: usize = fixed
+            .iter()
+            .filter_map(|i| i.fixed.as_ref())
+            .map(|f| f.applied)
+            .sum();
+        assert_eq!(counted, written, "--diff and --fix count the same values");
+        // The diff is what --fix wrote, and git takes it from the directory it names.
+        let after = read_tree(&dir.file(""));
+        assert_ne!(after, tree);
+        let again = tf_shared("tf-shared-apply");
+        let from = inputs
+            .iter()
+            .find_map(|i| i.fixed.as_ref()?.diff_from.clone())
+            .unwrap();
+        assert_eq!(
+            from,
+            std::fs::canonicalize(&dir.0).unwrap().display().to_string()
+        );
+        match crate::fix::git_apply(&again.0, &diff, true) {
+            None => eprintln!("skipped: git is not installed, so git apply is not run"),
+            Some(checked) => {
+                checked.unwrap_or_else(|e| panic!("git apply --check: {e}\n{diff}"));
+                crate::fix::git_apply(&again.0, &diff, false)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(read_tree(&again.file("")), after);
+            }
+        }
+    }
+
+    #[test]
+    fn a_diff_of_a_module_outside_the_directory_and_of_a_path_with_a_space_applies_with_git() {
+        isolated!();
+        // `../shared/net` is in the diff when the scan holds it, by a path under the
+        // directory that holds both, and a space in a path is quoted as git reads it.
+        let (dir, ..) = tf_outside("tf-diff-outside");
+        let spaced = dir.0.join("my app");
+        std::fs::rename(dir.0.join("app"), &spaced).unwrap();
+        let inputs = {
+            let _cwd = InDir::new(&spaced);
+            tf_scan(&[
+                ".",
+                "../plans/root.json",
+                "../shared",
+                "--source",
+                ".",
+                "--diff",
+            ])
+        };
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 7, "{:?}", f.not_fixed);
+        assert!(
+            f.diff
+                .contains("--- \"a/my app/main.tf\"\n+++ \"b/my app/main.tf\"\n"),
+            "{}",
+            f.diff
+        );
+        assert!(f.diff.contains("--- a/shared/net/main.tf\n"), "{}", f.diff);
+        assert!(!f.diff.contains("../"), "{}", f.diff);
+        match crate::fix::git_apply(&dir.0, &f.diff, true) {
+            None => eprintln!("skipped: git is not installed, so git apply is not run"),
+            Some(checked) => {
+                checked.unwrap_or_else(|e| panic!("git apply --check: {e}\n{}", f.diff))
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fix_to_copies_links_and_hidden_directories_the_build_needs() {
+        use std::os::unix::fs::symlink;
+        let (dir, app, plan) = tf_copy("tf-copy-links");
+        let base = std::path::Path::new(&dir.0);
+        let a = base.join("app");
+        for (d, f) in [
+            (".config/steering", "rules.md"),
+            (".git", "HEAD"),
+            ("node_modules/p", "x.js"),
+            ("docs", "a.md"),
+        ] {
+            std::fs::create_dir_all(a.join(d)).unwrap();
+            std::fs::write(a.join(d).join(f), "x").unwrap();
+        }
+        std::fs::create_dir_all(base.join("shared")).unwrap();
+        std::fs::create_dir_all(base.join("private")).unwrap();
+        std::fs::write(base.join("shared/vars.tf"), "# shared\n").unwrap();
+        std::fs::write(base.join("private/key.tf"), "# private\n").unwrap();
+        symlink("docs/a.md", a.join("inside.md")).unwrap();
+        symlink("docs", a.join("docs-link")).unwrap();
+        symlink("../shared/vars.tf", a.join("vars.tf")).unwrap();
+        symlink("../private/key.tf", a.join("key.tf")).unwrap();
+        symlink("node_modules/p", a.join("deps")).unwrap();
+        symlink("../gone.tf", a.join("gone.tf")).unwrap();
+        let shared = dir.file("shared");
+        let out = base.join("out").display().to_string();
+        let inputs = tf_scan(&[&app, &plan, &shared, "--source", &app, "--fix-to", &out]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 7, "{:?}", f.not_fixed);
+        // The copy is laid out as the originals are: the configuration and what it
+        // links to, under their common directory.
+        let copy = base.join("out/app/app");
+        assert_eq!(f.written.as_deref(), Some(copy.to_str().unwrap()));
+        // Hidden directories are copied, except the repository and Terraform's own.
+        assert!(copy.join(".config/steering/rules.md").is_file());
+        assert!(!copy.join(".git").exists());
+        assert!(!copy.join(".terraform").exists());
+        assert!(!copy.join("node_modules").exists());
+        // A link whose target is in the copy stays a relative link, and works.
+        for l in ["inside.md", "docs-link", "vars.tf"] {
+            let meta = std::fs::symlink_metadata(copy.join(l)).unwrap();
+            assert!(meta.is_symlink(), "{l}");
+        }
+        assert_eq!(
+            std::fs::read_link(copy.join("inside.md")).unwrap(),
+            std::path::Path::new("docs/a.md")
+        );
+        assert_eq!(
+            std::fs::read_link(copy.join("vars.tf")).unwrap(),
+            std::path::Path::new("../shared/vars.tf")
+        );
+        assert!(copy.join("docs-link/a.md").is_file());
+        assert_eq!(
+            std::fs::read_to_string(copy.join("vars.tf")).unwrap(),
+            "# shared\n"
+        );
+        // Only the linked file of the neighbor is copied, not the neighbor.
+        assert!(!base.join("out/app/private").exists());
+        // A link to an unscanned file, to a skipped directory or to nothing is left out,
+        // and the report names it with its reason.
+        for gone in ["key.tf", "deps", "gone.tf"] {
+            assert!(
+                std::fs::symlink_metadata(copy.join(gone)).is_err(),
+                "{gone}"
+            );
+        }
+        let left: Vec<(&str, &str)> = f
+            .not_fixed
+            .iter()
+            .filter(|n| n.logical_id == "*")
+            .map(|n| (n.path.as_deref().unwrap(), n.reason.as_str()))
+            .collect();
+        assert_eq!(
+            left,
+            [
+                ("deps", "link points outside the copy"),
+                ("gone.tf", "link points to nothing"),
+                ("key.tf", "link points outside the copy"),
+            ]
+        );
+        // The originals are as they were.
+        assert!(
+            std::fs::symlink_metadata(a.join("vars.tf"))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_and_fix_to_agree_when_the_configuration_has_linked_tf_files() {
+        let (dir, app, plan) = tf_copy("tf-links");
+        let base = std::path::Path::new(&dir.0);
+        std::fs::create_dir_all(base.join("shared")).unwrap();
+        std::fs::write(
+            base.join("shared/vars.tf"),
+            "variable \"unused\" {\n  default = 1\n}\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("../shared/vars.tf", base.join("app/vars.tf")).unwrap();
+        std::os::unix::fs::symlink("../gone/backend.tf", base.join("app/backend.tf")).unwrap();
+        let shared = dir.file("shared");
+        let before = read_tree(&shared);
+        let inputs = tf_scan(&[&app, &plan, &shared, "--source", &app, "--diff"]);
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!((f.applied, f.failed), (7, false), "{:?}", f.not_fixed);
+        assert!(f.diff.contains("main.tf"), "an empty diff is the defect");
+        assert_eq!(read_tree(&shared), before);
+        // --fix-to makes the same edits.
+        let out = base.join("out").display().to_string();
+        let inputs = tf_scan(&[&app, &plan, &shared, "--source", &app, "--fix-to", &out]);
+        let g = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(g.applied, f.applied);
+        // The copy names the links it leaves out; the edits and their reasons are as
+        // in the diff.
+        let edits = |x: &output::Fixed| {
+            x.not_fixed
+                .iter()
+                .filter(|n| n.logical_id != "*")
+                .map(|n| (n.logical_id.clone(), n.reason.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(edits(g), edits(f));
+        let copy = read_tree(&base.join("out/app/app").display().to_string());
+        assert!(copy["main.tf"].contains("${data.aws_partition.current.partition}"));
+        // A link to a file outside every scanned path stops the module.
+        let inputs = tf_scan(&[&app, &plan, "--fix"]);
+        let h = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(h.applied, 1, "only the module of its own directory");
+        assert_eq!(
+            why_not(h, "aws_codebuild_project.unique").as_deref(),
+            Some("a .tf file is a link to a file outside the scanned paths")
+        );
+        assert_eq!(read_tree(&shared), before);
+    }
+
+    #[test]
+    fn fix_to_copies_the_configuration_without_dependencies_and_edits_the_copy() {
+        let (dir, app, plan) = tf_copy("tf-fix-to");
+        let base = std::path::Path::new(&dir.0);
+        for d in ["node_modules/p", ".terraform/modules", "build"] {
+            std::fs::create_dir_all(base.join("app").join(d)).unwrap();
+            std::fs::write(base.join("app").join(d).join("x.tf"), "x").unwrap();
+        }
+        std::fs::write(base.join("app/terraform.tfstate"), "{}").unwrap();
+        let before = read_tree(&app);
+        let out = base.join("out").display().to_string();
+        let inputs = tf_scan(&[&app, &plan, "--fix-to", &out]);
+        assert_eq!(read_tree(&app), before, "the original stays");
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 7);
+        assert_eq!(f.written.as_deref(), Some(format!("{out}/app").as_str()));
+        let copy = read_tree(&format!("{out}/app"));
+        assert_eq!(
+            copy.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["esc_data.tf", "main.tf", "modules/net/main.tf"]
+        );
+        assert!(copy["main.tf"].contains("${data.aws_partition.current.partition}"));
+    }
+
+    #[test]
+    fn a_regenerated_plan_has_no_fix_left_but_the_ones_not_made_and_keeps_every_other_id() {
+        let (dir, app, plan) = tf_copy("tf-rescan");
+        let first = tf_scan(&[&app, &plan]);
+        let ids_before = change_ids(&first);
+        let fixes_before = fixes_left(report_of(plan_of(&first))).len();
+        tf_scan(&[&app, &plan, "--fix"]);
+        // The plan the edited source gives, at the same path.
+        std::fs::copy(fixture("tf-src/plans/root-after.json"), &plan).unwrap();
+        let again = tf_scan(&[&app, &plan]);
+        let left: Vec<&str> = fixes_left(report_of(plan_of(&again)))
+            .iter()
+            .map(|c| c.logical_id.as_str())
+            .collect();
+        assert_eq!(
+            left,
+            [
+                "aws_sns_topic_subscription.from_variable",
+                "module.registry.aws_iam_role.this"
+            ],
+            "was {fixes_before}"
+        );
+        // No finding has a new id, and the ones the fix did not resolve have theirs.
+        let ids_after = change_ids(&again);
+        assert!(
+            !ids_after.is_empty() && ids_after.is_subset(&ids_before),
+            "{ids_after:?} {ids_before:?}"
+        );
+        drop(dir);
+    }
+
+    #[test]
+    fn a_plan_without_its_configuration_is_not_fixed_and_source_names_it() {
+        let (dir, app, plan) = tf_copy("tf-source");
+        // The plan alone: no directory to pair with.
+        let alone = tf_scan(&[&plan, "--diff"]);
+        let f = alone[0].fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 0);
+        assert!(
+            f.not_fixed[0].reason.contains("--source"),
+            "{:?}",
+            f.not_fixed
+        );
+        // A plan under another name is paired by --source.
+        let named = dir.file("plans/other.json");
+        std::fs::rename(&plan, &named).unwrap();
+        let inputs = tf_scan(&[&named, "--diff", "--source", &app]);
+        let f = inputs[0].fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 7, "{:?}", f.not_fixed);
+        assert!(f.diff.contains("esc_data.tf"));
+        assert!(
+            f.regenerate
+                .as_deref()
+                .is_some_and(|c| c.contains("/other.json"))
+        );
+        let e = run_scan(&scan_with(&[&named, "--source", &app, "--quiet"]))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("--source needs"), "{e}");
+    }
+
+    #[test]
+    fn a_failure_to_fix_is_reported_without_the_prefix_of_the_error() {
+        assert_eq!(
+            fix_failure(&ScanError::Input("cannot write a: full".into())),
+            "cannot write a: full"
+        );
+        assert!(fix_failure(&ScanError::DataSource("x".into())).contains("data source"));
+    }
+
+    #[test]
+    fn a_configuration_that_cannot_be_written_is_reported_and_left_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, app, plan) = tf_copy("tf-ro");
+        let base = std::path::Path::new(&dir.0);
+        let before = read_tree(&app);
+        let net = base.join("app/modules/net");
+        std::fs::set_permissions(&net, std::fs::Permissions::from_mode(0o555)).unwrap();
+        std::fs::set_permissions(net.join("main.tf"), std::fs::Permissions::from_mode(0o444))
+            .unwrap();
+        let inputs = assess_inputs(&scan_with(&[&app, &plan, "--fix"]), &|_, t| Ok(offline(t)));
+        std::fs::set_permissions(&net, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let inputs = inputs.unwrap();
+        let f = plan_of(&inputs).fixed.as_ref().unwrap();
+        // Root can write anywhere; the check is only meaningful as a normal user.
+        if f.failed {
+            assert!(
+                f.not_fixed[0].reason.starts_with("cannot write"),
+                "{:?}",
+                f.not_fixed
+            );
+            // Nothing is half edited.
+            assert_eq!(read_tree(&app), before);
+        }
+    }
+
+    fn cdk_input(inputs: &[output::InputScan]) -> &output::InputScan {
+        inputs.iter().find(|i| i.path.ends_with("cdk.out")).unwrap()
+    }
+
+    #[test]
+    fn identical_copies_beyond_the_report_are_listed_apart_and_a_log_line_is_not_edited() {
+        let (_dir, app) = cdk_copy("cdk-extra");
+        let head = "import { Stack } from 'aws-cdk-lib';\n";
+        let arn = "'arn:aws:iam::111122223333:role/unique'";
+        std::fs::write(
+            std::path::Path::new(&app).join("lib/log.ts"),
+            format!("{head}console.log({arn});\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            std::path::Path::new(&app).join("lib/extra.ts"),
+            format!("{head}export const other = {arn};\n"),
+        )
+        .unwrap();
+        let inputs = tf_scan(&[&app, "--fix"]);
+        let f = cdk_input(&inputs).fixed.as_ref().unwrap();
+        assert!(
+            f.not_fixed.iter().all(|n| n.logical_id != "Unique"),
+            "{:?}",
+            f.not_fixed
+        );
+        let log = std::fs::read_to_string(std::path::Path::new(&app).join("lib/log.ts")).unwrap();
+        assert!(log.contains(arn), "a log line keeps its text: {log}");
+        let extra =
+            std::fs::read_to_string(std::path::Path::new(&app).join("lib/extra.ts")).unwrap();
+        assert!(extra.contains("${Aws.PARTITION}"), "{extra}");
+        assert_eq!(f.also_edited.len(), 1, "{:?}", f.also_edited);
+        assert!(f.also_edited[0].file.ends_with("lib/extra.ts"));
+        assert_eq!(f.also_edited[0].line, 2);
+        // They are not places the edits resolve.
+        assert!(
+            f.places
+                .iter()
+                .flat_map(|p| &p.edits)
+                .all(|e| !e.file.ends_with("lib/extra.ts"))
+        );
+        let scan = output::scan_inputs(
+            &inputs,
+            output::Run {
+                tool_version: "0".into(),
+                mode: output::Mode::Public,
+                input_kind: None,
+                source_region: None,
+                target_region: "eusc-de-east-1".into(),
+                target_account: None,
+                crosses_partition: None,
+            },
+        );
+        let json = serde_json::to_value(&scan).unwrap();
+        let listed = &json["inputs"][0]["also_edited"];
+        assert_eq!(listed[0]["line"], 2, "{json}");
+        let text = crate::summary::fix_line(&scan, true, None);
+        assert!(
+            text.contains("1 literal with the same string, in no place of the report, was edited"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn fix_edits_the_source_of_a_cdk_app() {
+        let (_dir, app) = cdk_copy("cdk-fix");
+        let before = read_tree(&app);
+        let inputs = tf_scan(&[&app, "--fix"]);
+        let f = cdk_input(&inputs).fixed.as_ref().unwrap();
+        assert_eq!((f.applied, f.failed), (3, false), "{:?}", f.not_fixed);
+        let reasons: Vec<(&str, &str, bool)> = f
+            .not_fixed
+            .iter()
+            .map(|n| (n.logical_id.as_str(), n.reason.as_str(), n.owner_decides))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                ("AppStack/FromContext", "not found in source", true),
+                (
+                    "AppStack/Guarded",
+                    "value used in a condition or key",
+                    false
+                ),
+            ]
+        );
+        assert!(
+            f.regenerate
+                .as_deref()
+                .is_some_and(|c| c.ends_with("npx cdk synth"))
+        );
+        let after = read_tree(&app);
+        let stack = &after["lib/app-stack.ts"];
+        assert!(
+            stack.contains("import { Stack, Aws } from 'aws-cdk-lib';\n"),
+            "{stack}"
+        );
+        assert!(
+            stack.contains("role: `arn:${Aws.PARTITION}:iam::111122223333:role/unique`,"),
+            "{stack}"
+        );
+        assert!(
+            stack.contains("role: `arn:${Aws.PARTITION}:iam::111122223333:role/\\${bucket}`,"),
+            "{stack}"
+        );
+        assert!(
+            stack.contains(
+                "const SHARED_ROLE = `arn:${Aws.PARTITION}:iam::111122223333:role/shared`;"
+            ),
+            "{stack}"
+        );
+        assert!(stack.contains("guard === 'arn:aws:iam::111122223333:role/guard'"));
+        // The test, the context and the assembly are as they were.
+        let changed: Vec<&String> = after
+            .iter()
+            .filter(|(k, v)| before.get(*k) != Some(*v))
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(changed, ["lib/app-stack.ts"]);
+    }
+
+    #[test]
+    fn a_library_string_has_its_own_reason_when_the_cdk_flag_is_true() {
+        let (_dir, app) = cdk_copy("cdk-flag");
+        let json = std::path::Path::new(&app).join("cdk.json");
+        let text = std::fs::read_to_string(&json).unwrap();
+        let text = text.replacen(
+            "\"context\": {",
+            r#""context": {"@aws-cdk/core:enablePartitionLiterals": true,"#,
+            1,
+        );
+        std::fs::write(&json, text).unwrap();
+        let inputs = tf_scan(&[&app, "--diff"]);
+        let f = cdk_input(&inputs).fixed.as_ref().unwrap();
+        let from_context = f
+            .not_fixed
+            .iter()
+            .find(|n| n.logical_id == "AppStack/FromContext")
+            .unwrap();
+        assert_eq!(
+            (from_context.reason.as_str(), from_context.owner_decides),
+            (crate::fix::cdk::LIBRARY_STRING, true)
+        );
+    }
+
+    #[test]
+    fn diff_of_cdk_source_matches_golden_and_applies_with_git() {
+        isolated!();
+        let (dir, app) = cdk_copy("cdk-diff");
+        let before = read_tree(&app);
+        let inputs = {
+            let _cwd = InDir::new(&dir.0);
+            tf_scan(&["app", "--diff"])
+        };
+        let f = cdk_input(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(read_tree(&app), before, "--diff writes nothing");
+        golden("cdk-src/fix.golden.diff", &f.diff);
+        let (_dir2, app2) = cdk_copy("cdk-diff-fix");
+        tf_scan(&[&app2, "--fix"]);
+        match crate::fix::git_apply(&dir.0, &f.diff, false) {
+            None => eprintln!("skipped: git is not installed, so git apply is not run"),
+            Some(done) => {
+                done.unwrap_or_else(|e| panic!("git apply: {e}\n{}", f.diff));
+                assert_eq!(read_tree(&app), read_tree(&app2));
+            }
+        }
+    }
+
+    #[test]
+    fn fix_to_copies_the_app_without_dependencies_or_output() {
+        let (dir, app) = cdk_copy("cdk-fix-to");
+        let base = std::path::Path::new(&dir.0);
+        std::fs::create_dir_all(base.join("app/node_modules/p")).unwrap();
+        std::fs::write(base.join("app/node_modules/p/i.ts"), "x").unwrap();
+        let before = read_tree(&app);
+        let out = base.join("out").display().to_string();
+        let inputs = tf_scan(&[&app, "--fix-to", &out]);
+        assert_eq!(read_tree(&app), before, "the original stays");
+        let f = cdk_input(&inputs).fixed.as_ref().unwrap();
+        assert_eq!(f.written.as_deref(), Some(format!("{out}/app").as_str()));
+        let copy = read_tree(&format!("{out}/app"));
+        assert_eq!(
+            copy.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "bin/app.ts",
+                "cdk.json",
+                "lib/app-stack.ts",
+                "package.json",
+                "test/app.test.ts"
+            ]
+        );
+        assert!(copy["lib/app-stack.ts"].contains("${Aws.PARTITION}"));
+    }
+
+    #[test]
+    fn a_resynthesized_app_has_no_fix_left_but_the_ones_not_made_and_keeps_every_other_id() {
+        let (_dir, app) = cdk_copy("cdk-rescan");
+        let first = tf_scan(&[&app]);
+        let ids_before = change_ids(&first);
+        tf_scan(&[&app, "--fix"]);
+        std::fs::copy(
+            fixture("cdk-src/after/AppStack.template.json"),
+            std::path::Path::new(&app).join("cdk.out/AppStack.template.json"),
+        )
+        .unwrap();
+        let again = tf_scan(&[&app]);
+        let left: Vec<&str> = fixes_left(report_of(cdk_input(&again)))
+            .iter()
+            .map(|c| c.logical_id.as_str())
+            .collect();
+        assert_eq!(
+            left,
+            [
+                "AppStack/First",
+                "AppStack/FromContext",
+                "AppStack/Guarded",
+                "AppStack/Second"
+            ]
+        );
+        let ids_after = change_ids(&again);
+        assert!(
+            !ids_after.is_empty() && ids_after.is_subset(&ids_before),
+            "{ids_after:?} {ids_before:?}"
+        );
+    }
+
+    #[test]
+    fn an_assembly_without_its_app_is_not_fixed_and_source_names_it() {
+        let (dir, app) = cdk_copy("cdk-source");
+        let asm = dir.file("asm");
+        copy_dir(
+            &std::path::Path::new(&app).join("cdk.out"),
+            std::path::Path::new(&asm),
+        );
+        let alone = tf_scan(&[&asm, "--diff"]);
+        let f = alone[0].fixed.as_ref().unwrap();
+        assert_eq!(f.applied, 0);
+        assert!(
+            f.not_fixed[0].reason.contains("--source"),
+            "{:?}",
+            f.not_fixed
+        );
+        let inputs = tf_scan(&[&asm, "--diff", "--source", &app]);
+        assert_eq!(inputs[0].fixed.as_ref().unwrap().applied, 3);
+    }
+
+    #[test]
+    fn the_summary_of_a_cdk_fix_says_to_synthesize_again() {
+        let (_dir, app) = cdk_copy("cdk-summary");
+        let inputs = tf_scan(&[&app, "--fix"]);
+        let scan = output::scan_inputs(
+            &inputs,
+            output::Run {
+                tool_version: "0".into(),
+                mode: output::Mode::Public,
+                input_kind: None,
+                source_region: None,
+                target_region: "eusc-de-east-1".into(),
+                target_account: None,
+                crosses_partition: None,
+            },
+        );
+        let line = crate::summary::fix_line(&scan, true, None);
+        assert!(
+            line.starts_with("Fixed 3 values in the source of 1 input;"),
+            "{line}"
+        );
+        assert!(line.contains("npx cdk synth"), "{line}");
+    }
+
+    #[test]
+    fn the_summary_of_a_source_fix_says_to_make_the_plan_again() {
+        let (_dir, app, plan) = tf_copy("tf-summary");
+        let inputs = tf_scan(&[&app, &plan, "--fix"]);
+        let scan = output::scan_inputs(
+            &inputs,
+            output::Run {
+                tool_version: "0".into(),
+                mode: output::Mode::Public,
+                input_kind: None,
+                source_region: None,
+                target_region: "eusc-de-east-1".into(),
+                target_account: None,
+                crosses_partition: None,
+            },
+        );
+        let line = crate::summary::fix_line(&scan, true, None);
+        assert!(
+            line.starts_with("Fixed 7 values in the source of 1 input;"),
+            "{line}"
+        );
+        assert!(
+            line.contains("2 edits not made") && line.contains("terraform show -json"),
+            "{line}"
+        );
+        assert!(!line.contains("template"));
     }
 
     /// Fixes a copy of a public AWS Solutions template against the live sources. Run

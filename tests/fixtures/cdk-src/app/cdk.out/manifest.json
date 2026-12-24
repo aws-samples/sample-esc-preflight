@@ -1,0 +1,12 @@
+{
+  "artifacts": {
+    "AppStack": {
+      "environment": "aws://111122223333/eu-central-1",
+      "properties": {
+        "templateFile": "AppStack.template.json"
+      },
+      "type": "aws:cloudformation:stack"
+    }
+  },
+  "version": "48.0.0"
+}

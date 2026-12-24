@@ -5,7 +5,7 @@ A move to a new Region or partition usually spans the landing zone and every wor
 | Definition | What it does |
 |---|---|
 | `esc-readiness-analysis` | Scans every input of a repository and reports each open finding with its file, line, severity and finding id. Changes no file |
-| `esc-readiness-remediation` | Applies the `fix` changes (`preflight-cli scan --fix` for templates, the agent for CDK and Terraform source), applies the `propose` changes that carry a replacement and need no decision, and records every decision left to the owner by its finding id in `PREFLIGHT-GAPS.md` |
+| `esc-readiness-remediation` | Applies the `fix` changes (`preflight-cli scan --fix` for templates and for the TypeScript CDK and Terraform source it can edit, the agent for the rest), applies the `propose` changes that carry a replacement and need no decision, and records every decision left to the owner by its finding id in `PREFLIGHT-GAPS.md` |
 
 ## How It Works
 
@@ -72,6 +72,7 @@ The transformations read their options from the environment of the machine that 
 - Remediation is validated with `--local` runs.
 - A Terraform configuration that needs credentials or variables it does not get to plan is reported as an input that could not be produced. Remediation lists it under "Not checked" in `PREFLIGHT-GAPS.md`.
 - Findings that need a person stay open until the owner changes the code or accepts the gap.
+- `--fix` edits CDK source only in TypeScript, and Terraform source only for plain literals in the root module or a local module. Values from variables, locals, registry modules and CDK context stay with the agent or the owner. The edits to CDK and Terraform source are made in the repository from a diff, so the inputs the run produced are not edited.
 
 ## See Also
 

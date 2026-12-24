@@ -42,7 +42,7 @@ A run finds its inputs, reads each into one model, maps its resources to what th
 | Write the CDK app from the workload templates | `src/cdk_app.rs` |
 | Find resources the templates leave out | `src/coverage.rs` |
 | Build `plan` and `compare` | `src/plan.rs`, `src/compare.rs` |
-| Apply the `fix` edits to templates | `src/fix.rs` |
+| Apply the `fix` edits to templates, CDK source and Terraform source, and print the diff | `src/fix/` (`template`, `terraform` with `hcl`, `cdk` with `ts`, `source` for the source directory and the copy) |
 | Find each change's file and line | `src/locate.rs` |
 | Render the summaries, the JSON and SARIF | `src/summary.rs`, `src/summary/`, `src/tui.rs`, `src/output.rs`, `src/sarif.rs` |
 | Errors and their exit codes | `src/error.rs` |
@@ -50,7 +50,7 @@ A run finds its inputs, reads each into one model, maps its resources to what th
 | AWS Transform transformation definitions | `transform/` |
 | Agent skill | `skills/preflight-cli/` |
 
-`--fix` splices only single-line values, so the line count stays the same and `--diff` compares line by line. The YAML reader retries a template with `reader::indent_flow_continuations` when a flow collection spans several lines. In live mode, a host name that does not resolve means "not offered" only in ESC; `ESC_OTHER_HOSTS` and `GLOBAL_ENDPOINTS` in `src/provider/aws_call.rs` list the exceptions.
+`--fix` splices values in place, and `--diff` is a line diff of the old and the new text (`src/fix/mod.rs`). The YAML reader retries a template with `reader::indent_flow_continuations` when a flow collection spans several lines. In live mode, a host name that does not resolve means "not offered" only in ESC; `ESC_OTHER_HOSTS` and `GLOBAL_ENDPOINTS` in `src/provider/aws_call.rs` list the exceptions.
 
 Four design rules hold throughout:
 

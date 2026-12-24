@@ -12,11 +12,12 @@ Each entry of a target's `places` names the property `path`, the literal to `fin
 
 ## CDK
 
+- A string with `${var.x}` in it is edited like any other, in its fixed text. A literal inside the `${...}` is a flag: change the expression by hand.
 - Put `replace` into the string as a template literal (`` `arn:${Aws.PARTITION}:...` ``). Escape a `${` already in the string as `\${`. Import `Aws` or `Stack` from `aws-cdk-lib` if missing.
 - The replacements are TypeScript. In Python, Java, C# or Go use the same members (`Aws.PARTITION`, `Stack.of(this).availabilityZones`) in that language's string formatting.
 - Prefer a helper that derives the value: `Stack.of(this).formatArn`, `Arn.format`, `Stack.of(this).region`.
 - `Aws.*` values are tokens until deployment. If the literal feeds a branch (`if (region === ...)`), a map key, a lookup or a property validated at construct time, do not edit; flag it.
-- One construct used in several stacks clears several entries with one edit.
+- One construct used in several stacks clears several entries with one edit. `--fix` makes this edit for a TypeScript app when the literal is in the source exactly as often as constructs have it, and also when a helper or a constant feeds several constructs and every literal that can produce the place needs the identical replacement; a literal in a condition, a key or an index, places that need different replacements, and a value from `cdk.json` come back in `not_fixed`.
 - `cdk_path` is absent for outputs, for `*` and when path metadata is disabled; find the literal by searching the source.
 - A literal equal to the input's own Region, zone or account is counted as an environment literal, not a hazard. To find hand-typed ones, synthesize without `env` if the app allows it and scan again. Without `env`, a stack sees two zones; `availabilityZones[2]` and later need an explicit account and Region.
 

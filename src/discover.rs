@@ -42,6 +42,9 @@ pub struct Input {
     pub path: String,
     pub kind: Option<InputKind>,
     pub status: Status,
+    /// For a Terraform configuration that needs its plan: the name the plan's file
+    /// must have, which pairs the plan with the configuration's directory.
+    pub plan_name: Option<String>,
 }
 
 /// The command, run in a Terraform configuration's directory, that produces its plan's
@@ -53,6 +56,16 @@ pub fn tf_plan(name: &str) -> String {
     format!(
         "d=$(mktemp -d) && terraform init && terraform plan -out \"$d/tfplan\" && terraform show -json \"$d/tfplan\" > \"$d/{name}.json\" && echo \"$d/{name}.json\""
     )
+}
+
+/// `tf_plan` with the note of the Region the scan is for.
+pub fn terraform_command(name: &str, target: &str) -> String {
+    format!("{}   # provider Region {target}", tf_plan(name))
+}
+
+/// The command, run in a CDK app's directory, that synthesizes its cloud assembly.
+pub fn cdk_synth(target: &str) -> String {
+    format!("AWS_REGION={target} npx cdk synth")
 }
 
 /// The plan file name for a configuration at `rel` under its scanned directory: the
@@ -116,6 +129,7 @@ pub fn discover_with(
                 path: p.clone(),
                 kind: None,
                 status: Status::Error(e.to_string()),
+                plan_name: None,
             }),
         }
     }
@@ -129,6 +143,7 @@ pub fn discover_with(
             status: Status::Error(format!(
                 "the search stopped after {MAX_INPUTS} inputs or {MAX_ENTRIES} directory entries; scan the subdirectories separately"
             )),
+            plan_name: None,
         });
     }
     w.out
@@ -164,6 +179,7 @@ impl Walk<'_> {
             path: path.display().to_string(),
             kind,
             status,
+            plan_name: None,
         });
     }
 
@@ -191,8 +207,9 @@ impl Walk<'_> {
                     path: dir.display().to_string(),
                     kind: Some(InputKind::CdkAssembly),
                     status: Status::NeedsInput {
-                        command: format!("AWS_REGION={} npx cdk synth", self.target),
+                        command: cdk_synth(self.target),
                     },
+                    plan_name: None,
                 });
             }
             return;
@@ -299,16 +316,14 @@ impl Walk<'_> {
             if planned || self.local_modules.contains(&key) {
                 continue;
             }
+            let name = plan_name(dir.strip_prefix(&root).unwrap_or(&dir));
             self.out.push(Input {
                 path: dir.display().to_string(),
                 kind: Some(InputKind::TerraformPlan),
                 status: Status::NeedsInput {
-                    command: format!(
-                        "{}   # provider Region {}",
-                        tf_plan(&plan_name(dir.strip_prefix(&root).unwrap_or(&dir))),
-                        self.target
-                    ),
+                    command: terraform_command(&name, self.target),
                 },
+                plan_name: Some(name),
             });
         }
     }

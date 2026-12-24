@@ -124,6 +124,11 @@ pub struct Template {
     /// Terraform only: every string written as a constant in the configuration. A
     /// literal found here was typed by hand, even when the plan's environment matches.
     pub constants: std::collections::BTreeSet<String>,
+    /// Terraform only: the partition the plan was made in, from an `aws_partition` data
+    /// source the plan read. It tells the planning partition's resolved ARNs and hosts
+    /// from typed ones when no Region is known (a provider Region from `local.*` and an
+    /// aws provider below 6, which writes no Region into resources).
+    pub plan_partition: Option<String>,
     /// Transforms that rewrite resources at deployment, from `Transform` and from
     /// `Fn::Transform` in resource properties; SAM and language extensions excluded.
     pub macros: Vec<String>,

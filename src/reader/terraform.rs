@@ -96,6 +96,9 @@ pub fn from_value(doc: &Value) -> Result<Template> {
         false,
         &mut t.constants,
     );
+    t.plan_partition = doc
+        .pointer("/prior_state/values/root_module")
+        .and_then(partition_read);
     t.out_of_scope.sort();
     references(&doc["configuration"]["root_module"], &mut t);
     variable_accounts(doc, &mut t);
@@ -836,6 +839,26 @@ fn state_account(module: &Value, typed: &BTreeSet<String>) -> Option<String> {
     count(module, typed, &mut n);
     let max = *n.values().max()?;
     n.into_iter().find(|(_, c)| *c == max).map(|(a, _)| a)
+}
+
+/// The partition an `aws_partition` data source of the plan read.
+fn partition_read(module: &Value) -> Option<String> {
+    let own = module["resources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|r| {
+            (r["mode"] == "data" && r["type"] == "aws_partition")
+                .then(|| r["values"]["partition"].as_str().map(str::to_string))
+                .flatten()
+        });
+    own.or_else(|| {
+        module["child_modules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(partition_read)
+    })
 }
 
 /// The default aws provider's region, as a constant or a root variable reference.

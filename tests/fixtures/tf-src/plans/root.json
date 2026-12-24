@@ -1,0 +1,335 @@
+{
+  "configuration": {
+    "provider_config": {
+      "aws": {
+        "expressions": {
+          "region": {
+            "constant_value": "eusc-de-east-1"
+          }
+        },
+        "full_name": "registry.terraform.io/hashicorp/aws",
+        "name": "aws",
+        "version_constraint": "~> 6.0"
+      }
+    },
+    "root_module": {
+      "module_calls": {
+        "net": {
+          "module": {
+            "resources": [
+              {
+                "address": "aws_s3_bucket_policy.logs",
+                "expressions": {
+                  "bucket": {
+                    "constant_value": "net-logs"
+                  },
+                  "policy": {
+                    "constant_value": "arn:aws:s3:::net-logs"
+                  }
+                },
+                "mode": "managed",
+                "name": "logs",
+                "provider_config_key": "aws",
+                "schema_version": 0,
+                "type": "aws_s3_bucket_policy"
+              }
+            ]
+          },
+          "source": "./modules/net"
+        },
+        "registry": {
+          "module": {
+            "resources": [
+              {
+                "address": "aws_iam_role.this",
+                "expressions": {
+                  "name": {
+                    "constant_value": "registry"
+                  },
+                  "permissions_boundary": {
+                    "constant_value": "arn:aws:iam::111122223333:role/boundary"
+                  }
+                },
+                "mode": "managed",
+                "name": "this",
+                "provider_config_key": "aws",
+                "schema_version": 0,
+                "type": "aws_iam_role"
+              }
+            ]
+          },
+          "source": "terraform-aws-modules/iam/aws"
+        }
+      },
+      "resources": [
+        {
+          "address": "aws_codebuild_project.unique",
+          "expressions": {
+            "name": {
+              "constant_value": "unique"
+            },
+            "service_role": {
+              "constant_value": "arn:aws:iam::111122223333:role/unique"
+            }
+          },
+          "mode": "managed",
+          "name": "unique",
+          "provider_config_key": "aws",
+          "schema_version": 0,
+          "type": "aws_codebuild_project"
+        },
+        {
+          "address": "aws_lambda_function.first",
+          "expressions": {
+            "function_name": {
+              "constant_value": "first"
+            },
+            "role": {
+              "constant_value": "arn:aws:iam::111122223333:role/shared"
+            }
+          },
+          "mode": "managed",
+          "name": "first",
+          "provider_config_key": "aws",
+          "schema_version": 0,
+          "type": "aws_lambda_function"
+        },
+        {
+          "address": "aws_lambda_function.second",
+          "expressions": {
+            "function_name": {
+              "constant_value": "second"
+            },
+            "role": {
+              "constant_value": "arn:aws:iam::111122223333:role/shared"
+            }
+          },
+          "mode": "managed",
+          "name": "second",
+          "provider_config_key": "aws",
+          "schema_version": 0,
+          "type": "aws_lambda_function"
+        },
+        {
+          "address": "aws_sns_topic_subscription.from_variable",
+          "expressions": {
+            "endpoint": {
+              "references": [
+                "var.queue_arn"
+              ]
+            },
+            "protocol": {
+              "constant_value": "sqs"
+            },
+            "topic_arn": {
+              "constant_value": "topic"
+            }
+          },
+          "mode": "managed",
+          "name": "from_variable",
+          "provider_config_key": "aws",
+          "schema_version": 0,
+          "type": "aws_sns_topic_subscription"
+        },
+        {
+          "address": "aws_ssm_parameter.escaped",
+          "expressions": {
+            "name": {
+              "constant_value": "escaped"
+            },
+            "type": {
+              "constant_value": "String"
+            },
+            "value": {
+              "constant_value": "arn:aws:s3:::bucket/${aws:username}/*"
+            }
+          },
+          "mode": "managed",
+          "name": "escaped",
+          "provider_config_key": "aws",
+          "schema_version": 0,
+          "type": "aws_ssm_parameter"
+        },
+        {
+          "address": "aws_sqs_queue.counted",
+          "count_expression": {
+            "constant_value": 2
+          },
+          "expressions": {
+            "kms_master_key_id": {
+              "constant_value": "arn:aws:kms:eusc-de-east-1:111122223333:alias/q"
+            },
+            "name": {
+              "constant_value": "counted"
+            },
+            "redrive_allow_policy": {
+              "constant_value": "x"
+            }
+          },
+          "mode": "managed",
+          "name": "counted",
+          "provider_config_key": "aws",
+          "schema_version": 0,
+          "type": "aws_sqs_queue"
+        }
+      ],
+      "variables": {
+        "queue_arn": {
+          "default": "arn:aws:sqs:eusc-de-east-1:111122223333:from-variable"
+        }
+      }
+    }
+  },
+  "format_version": "1.2",
+  "planned_values": {
+    "root_module": {
+      "child_modules": [
+        {
+          "address": "module.net",
+          "resources": [
+            {
+              "address": "module.net.aws_s3_bucket_policy.logs",
+              "mode": "managed",
+              "name": "logs",
+              "provider_name": "registry.terraform.io/hashicorp/aws",
+              "schema_version": 0,
+              "sensitive_values": {},
+              "type": "aws_s3_bucket_policy",
+              "values": {
+                "bucket": "net-logs",
+                "policy": "arn:aws:s3:::net-logs",
+                "region": "eusc-de-east-1"
+              }
+            }
+          ]
+        },
+        {
+          "address": "module.registry",
+          "resources": [
+            {
+              "address": "module.registry.aws_iam_role.this",
+              "mode": "managed",
+              "name": "this",
+              "provider_name": "registry.terraform.io/hashicorp/aws",
+              "schema_version": 0,
+              "sensitive_values": {},
+              "type": "aws_iam_role",
+              "values": {
+                "name": "registry",
+                "permissions_boundary": "arn:aws:iam::111122223333:role/boundary",
+                "region": "eusc-de-east-1"
+              }
+            }
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "address": "aws_codebuild_project.unique",
+          "mode": "managed",
+          "name": "unique",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_codebuild_project",
+          "values": {
+            "name": "unique",
+            "region": "eusc-de-east-1",
+            "service_role": "arn:aws:iam::111122223333:role/unique"
+          }
+        },
+        {
+          "address": "aws_lambda_function.first",
+          "mode": "managed",
+          "name": "first",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_lambda_function",
+          "values": {
+            "function_name": "first",
+            "region": "eusc-de-east-1",
+            "role": "arn:aws:iam::111122223333:role/shared"
+          }
+        },
+        {
+          "address": "aws_lambda_function.second",
+          "mode": "managed",
+          "name": "second",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_lambda_function",
+          "values": {
+            "function_name": "second",
+            "region": "eusc-de-east-1",
+            "role": "arn:aws:iam::111122223333:role/shared"
+          }
+        },
+        {
+          "address": "aws_sns_topic_subscription.from_variable",
+          "mode": "managed",
+          "name": "from_variable",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_sns_topic_subscription",
+          "values": {
+            "endpoint": "arn:aws:sqs:eusc-de-east-1:111122223333:from-variable",
+            "protocol": "sqs",
+            "region": "eusc-de-east-1",
+            "topic_arn": "topic"
+          }
+        },
+        {
+          "address": "aws_ssm_parameter.escaped",
+          "mode": "managed",
+          "name": "escaped",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_ssm_parameter",
+          "values": {
+            "name": "escaped",
+            "region": "eusc-de-east-1",
+            "type": "String",
+            "value": "arn:aws:s3:::bucket/${aws:username}/*"
+          }
+        },
+        {
+          "address": "aws_sqs_queue.counted[0]",
+          "index": 0,
+          "mode": "managed",
+          "name": "counted",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_sqs_queue",
+          "values": {
+            "kms_master_key_id": "arn:aws:kms:eusc-de-east-1:111122223333:alias/q",
+            "name": "counted",
+            "redrive_allow_policy": "x",
+            "region": "eusc-de-east-1"
+          }
+        },
+        {
+          "address": "aws_sqs_queue.counted[1]",
+          "index": 1,
+          "mode": "managed",
+          "name": "counted",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "sensitive_values": {},
+          "type": "aws_sqs_queue",
+          "values": {
+            "kms_master_key_id": "arn:aws:kms:eusc-de-east-1:111122223333:alias/q",
+            "name": "counted",
+            "redrive_allow_policy": "x",
+            "region": "eusc-de-east-1"
+          }
+        }
+      ]
+    }
+  },
+  "terraform_version": "1.16.5"
+}

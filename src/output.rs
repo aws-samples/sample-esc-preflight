@@ -275,9 +275,66 @@ pub struct InputOut {
     /// in `required_changes`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_fixed: Vec<NotFixed>,
-    /// With `--fix-to`: the copy of the template, edited or as it was.
+    /// With `--fix`, `--diff` or `--fix-to`: every place the edits resolve, each once,
+    /// so a rescan can be checked against it. `fixed` counts edits, and one edit can
+    /// resolve several places.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fixed_places: Vec<FixedPlace>,
+    /// With a source fix: literals that were edited because they hold the same string
+    /// as places the report names, but that no place accounts for (the report names
+    /// fewer places than the source has literals). They are not in `fixed_places`, and
+    /// may be text that only looks like the resource; review each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also_edited: Vec<AlsoEdited>,
+    /// With `--fix-to`: the copy of the template, edited or as it was; for a plan or
+    /// cloud assembly fixed in its source, the copy of the source directory.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub written: Option<String>,
+    /// For a plan or cloud assembly fixed in its source: the command that produces the
+    /// input again. The entry is of the input as scanned, so scan the new one again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub regenerate: Option<String>,
+    /// With `--diff`: the directory `git apply` takes the diff from, as an absolute
+    /// path. Every input of one run names the same directory.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apply_from: Option<String>,
+}
+
+/// A place of a `fix` change that the edits resolve.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct FixedPlace {
+    /// The id of the finding the place belongs to, as the report of the input before
+    /// the fix names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub logical_id: String,
+    /// The place's `path`, as in `required_changes[].targets[].places[]`.
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub find: Option<String>,
+    /// Where each edit that resolves the place is: a template, or a source file of a CDK
+    /// app or Terraform configuration, named as the scan names it.
+    pub edits: Vec<EditLine>,
+}
+
+/// A literal the identical-copies rule edited that no place of the report accounts for:
+/// the report names fewer places than the source has literals of the same string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct AlsoEdited {
+    pub file: String,
+    pub line: usize,
+    /// The text of the literal.
+    pub find: String,
+}
+
+/// A file and a 1-based line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct EditLine {
+    pub file: String,
+    pub line: usize,
 }
 
 /// A `fix` edit `--fix` did not make.
@@ -300,12 +357,26 @@ pub struct NotFixed {
 pub struct Fixed {
     pub applied: usize,
     pub not_fixed: Vec<NotFixed>,
-    /// The unified diff of the edits; empty when nothing changed.
+    /// The places the edits resolve.
+    pub places: Vec<FixedPlace>,
+    /// The unified diff of the edits; empty when nothing changed. `--diff` fills it from
+    /// `files` once every input is fixed (`fix::settle`).
     pub diff: String,
+    /// With `--diff`: the files as the edits leave them.
+    pub files: Vec<crate::fix::FileChange>,
+    /// With `--diff`: how many of `applied` are in each file, by the path the scan sees.
+    pub edits_in: BTreeMap<std::path::PathBuf, usize>,
+    /// With `--diff`: the directory `git apply` takes the diff from.
+    pub diff_from: Option<String>,
+    /// Literals edited beyond the places the report names.
+    pub also_edited: Vec<AlsoEdited>,
     /// With `--fix-to`: where the copy went.
     pub written: Option<String>,
     /// The template could not be read or written; `not_fixed` says why.
     pub failed: bool,
+    /// The edits were made in the source of the input, so the input is stale: the
+    /// command that produces it again.
+    pub regenerate: Option<String>,
 }
 
 impl Fixed {
@@ -499,6 +570,11 @@ pub struct Target {
     /// while the input path, the resource and the cause stay. `--accept` reads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// Scan: the id the finding had before property paths were cut at an intrinsic
+    /// function, present only where it differs from `id`. `--accept` reads it too, so a
+    /// register written earlier keeps working.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_id: Option<String>,
     /// Scan: `--accept` names `id`, so the change does not count for `--fail-on`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub accepted: bool,
@@ -630,7 +706,19 @@ pub fn scan_inputs(inputs: &[InputScan], run: Run) -> Scan {
                 .as_ref()
                 .map(|f| f.not_fixed.clone())
                 .unwrap_or_default(),
+            fixed_places: input
+                .fixed
+                .as_ref()
+                .map(|f| f.places.clone())
+                .unwrap_or_default(),
+            also_edited: input
+                .fixed
+                .as_ref()
+                .map(|f| f.also_edited.clone())
+                .unwrap_or_default(),
             written: input.fixed.as_ref().and_then(|f| f.written.clone()),
+            regenerate: input.fixed.as_ref().and_then(|f| f.regenerate.clone()),
+            apply_from: input.fixed.as_ref().and_then(|f| f.diff_from.clone()),
         };
         let (r, template) = match &input.scanned {
             Scanned::Report { report, template } => (report.as_ref(), template.as_ref()),
@@ -717,18 +805,7 @@ pub fn scan_inputs(inputs: &[InputScan], run: Run) -> Scan {
         for t in groups.iter_mut().flat_map(|g| g.targets.iter_mut()) {
             t.input = Some(i);
         }
-        for g in &mut groups {
-            let cause = g.cause.clone();
-            for t in &mut g.targets {
-                let whole_account = cause.kind == CauseType::Account && t.logical_id == "*";
-                let path = if whole_account {
-                    ""
-                } else {
-                    input.id_path.as_str()
-                };
-                t.id = Some(finding_id(path, &out.run.target_region, &cause, t));
-            }
-        }
+        set_ids(&mut groups, &input.id_path, &out.run.target_region);
         merge_groups(&mut out.required_changes, groups);
         out.out_of_scope
             .extend(r.out_of_scope.iter().map(|o| OutOfScopeOut {
@@ -766,9 +843,14 @@ pub fn accept(scan: &mut Scan, ids: &std::collections::BTreeSet<String>) -> Vec<
     let (mut blocker, mut hazard) = (false, false);
     for g in &mut scan.required_changes {
         for t in &mut g.targets {
-            if let Some(id) = t.id.as_ref().filter(|i| ids.contains(*i)) {
+            let named: Vec<&String> = [&t.id, &t.legacy_id]
+                .into_iter()
+                .flatten()
+                .filter(|i| ids.contains(*i))
+                .collect();
+            if !named.is_empty() {
                 t.accepted = true;
-                seen.insert(id.clone());
+                seen.extend(named.into_iter().cloned());
                 continue;
             }
             if blocks(g.cause.kind) {
@@ -999,10 +1081,133 @@ fn merge_groups(into: &mut Vec<ChangeGroup>, groups: Vec<ChangeGroup>) {
     }
 }
 
+/// The keys that start an intrinsic function in a property path.
+const INTRINSIC_KEYS: &[&str] = &[
+    "Ref",
+    "Fn::Join",
+    "Fn::Sub",
+    "Fn::Select",
+    "Fn::Split",
+    "Fn::If",
+    "Fn::Base64",
+    "Fn::GetAtt",
+    "Fn::GetAZs",
+    "Fn::FindInMap",
+    "Fn::ImportValue",
+    "Fn::Cidr",
+    "Fn::Length",
+    "Fn::ToJsonString",
+    "Fn::Transform",
+];
+
+/// `path` up to, not including, its first segment that is an intrinsic function key:
+/// a fix that turns a string into an `Fn::Join` or `Fn::Sub` must not move the finding
+/// of a sibling literal in it. A path without one is returned as it is.
+fn id_path(path: &str) -> &str {
+    let mut at = 0;
+    for seg in path.split('.') {
+        let key = seg.split('[').next().unwrap_or(seg);
+        if INTRINSIC_KEYS.contains(&key) {
+            return &path[..at.max(1) - 1];
+        }
+        at += seg.len() + 1;
+    }
+    path
+}
+
 /// `PF-` and 8 hex digits of a hash of the input path, the resource, the cause and
-/// the property paths: the same in every run while those stay.
-fn finding_id(path: &str, target_region: &str, cause: &Cause, t: &Target) -> String {
-    let mut paths: Vec<&str> = t.places.iter().map(|p| p.path.as_str()).collect();
+/// the property paths: the same in every run while those stay. `cut` hashes the paths
+/// up to their first intrinsic function key; without it they are hashed whole, as ids
+/// were before.
+/// Gives every target of `groups` its finding id and, where it differs, its legacy id.
+fn set_ids(groups: &mut [ChangeGroup], id_path: &str, target_region: &str) {
+    for g in groups {
+        let cause = g.cause.clone();
+        for t in &mut g.targets {
+            let whole_account = cause.kind == CauseType::Account && t.logical_id == "*";
+            let path = if whole_account { "" } else { id_path };
+            let id = finding_id(path, target_region, &cause, t, true);
+            let legacy = finding_id(path, target_region, &cause, t, false);
+            t.legacy_id = (legacy != id).then_some(legacy);
+            t.id = Some(id);
+        }
+    }
+}
+
+/// The finding id, file and line of every place of `report`, by logical id, path and
+/// literal, as the JSON report of the input names them.
+pub fn place_index(
+    report: &Report,
+    template: &crate::model::Template,
+    id_path: &str,
+) -> PlaceIndex {
+    let p = &report.data_provenance;
+    let mut groups = groups(&report.required_changes, p.input_kind);
+    crate::locate::annotate(&mut groups, template);
+    set_ids(&mut groups, id_path, &p.target_region);
+    let mut out = PlaceIndex::new();
+    for t in groups.iter().flat_map(|g| &g.targets) {
+        for pl in &t.places {
+            let key = (
+                t.logical_id.clone(),
+                pl.path.clone(),
+                pl.find.clone().unwrap_or_default(),
+            );
+            out.entry(key).or_insert_with(|| {
+                (
+                    t.id.clone(),
+                    t.location.as_ref().and_then(|l| l.file.clone()),
+                    pl.line,
+                )
+            });
+        }
+    }
+    out
+}
+
+/// Id, file and line of a place, by logical id, path and literal.
+pub type PlaceIndex = std::collections::BTreeMap<
+    (String, String, String),
+    (Option<String>, Option<String>, Option<usize>),
+>;
+
+impl Fixed {
+    /// Names each place by its finding id, and gives a place of a template the line
+    /// the template has it on.
+    pub fn name_places(&mut self, index: &PlaceIndex) {
+        for p in &mut self.places {
+            let key = (
+                p.logical_id.clone(),
+                p.path.clone(),
+                p.find.clone().unwrap_or_default(),
+            );
+            if let Some((id, file, line)) = index.get(&key) {
+                p.id.clone_from(id);
+                if p.edits.is_empty()
+                    && let (Some(file), Some(line)) = (file, line)
+                {
+                    p.edits.push(EditLine {
+                        file: file.clone(),
+                        line: *line,
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn finding_id(path: &str, target_region: &str, cause: &Cause, t: &Target, cut: bool) -> String {
+    let mut paths: Vec<&str> = t
+        .places
+        .iter()
+        .map(|p| {
+            if cut {
+                id_path(&p.path)
+            } else {
+                p.path.as_str()
+            }
+        })
+        .collect();
     paths.sort_unstable();
     paths.dedup();
     let cause = serde_json::to_string(cause).unwrap_or_default();
@@ -1232,6 +1437,7 @@ fn target(c: &RequiredChange, kind: InputKind) -> Target {
     Target {
         input: None,
         id: None,
+        legacy_id: None,
         accepted: false,
         logical_id: c.logical_id.clone(),
         cdk_path: c.cdk_path.clone(),
@@ -1908,6 +2114,231 @@ mod tests {
         let mut none = base.clone();
         accept(&mut none, &["PF-12345678".to_string()].into());
         assert_eq!(none.outcome, base.outcome);
+    }
+
+    const ARN_LITERAL: &str = "arn:aws:iam::444455556666:role/Remote";
+
+    /// A function whose environment variable holds `value`.
+    fn function_with(value: serde_json::Value) -> String {
+        serde_json::json!({"Resources": {"Fn": {"Type": "AWS::Lambda::Function", "Properties": {
+            "Runtime": "nodejs20.x", "Handler": "index.handler",
+            "Role": {"Fn::GetAtt": ["R", "Arn"]}, "Code": {"ZipFile": "x"},
+            "Environment": {"Variables": {"REMOTE_ROLE_ARN": value}}}}}})
+        .to_string()
+    }
+
+    /// The (id, legacy id, place paths) of the target of `cause` in the template's scan.
+    fn target_of(template: &str, cause: &str) -> (String, Option<String>, Vec<String>) {
+        let s = scan(&crate::report::tests::fixed(template));
+        let t = s
+            .required_changes
+            .iter()
+            .filter(|g| g.cause.ids.join(",") == cause)
+            .flat_map(|g| &g.targets)
+            .next()
+            .unwrap_or_else(|| panic!("no {cause} finding"));
+        let paths = t.places.iter().map(|p| p.path.clone()).collect();
+        (t.id.clone().unwrap(), t.legacy_id.clone(), paths)
+    }
+
+    fn plain_target(paths: &[&str]) -> Target {
+        Target {
+            input: None,
+            id: None,
+            legacy_id: None,
+            accepted: false,
+            logical_id: "Fn".into(),
+            cdk_path: None,
+            resource_type: None,
+            roadmap: None,
+            reason: None,
+            places: paths
+                .iter()
+                .map(|p| Place {
+                    path: (*p).into(),
+                    find: None,
+                    replace: None,
+                    within: None,
+                    line: None,
+                })
+                .collect(),
+            location: None,
+        }
+    }
+
+    #[test]
+    fn id_paths_are_cut_at_the_first_intrinsic_function_key() {
+        for (path, want) in [
+            ("Properties.A.B", "Properties.A.B"),
+            ("Properties.A.Fn::Join[1][2]", "Properties.A"),
+            ("Properties.A.Fn::Sub", "Properties.A"),
+            ("Properties.A.Fn::If[1].Fn::Join[1][0]", "Properties.A"),
+            ("Properties.A[0].Ref", "Properties.A[0]"),
+            ("Properties.A.Fn::Select[1].Fn::Split[1]", "Properties.A"),
+            ("Fn::Sub", ""),
+            // Not intrinsic functions: policy conditions and keys that only look like one.
+            (
+                "Properties.P.Statement[0].Condition.StringEquals.kms:ViaService",
+                "Properties.P.Statement[0].Condition.StringEquals.kms:ViaService",
+            ),
+            ("Properties.Fn::Other", "Properties.Fn::Other"),
+            ("Properties.Reference.Joint", "Properties.Reference.Joint"),
+            ("values.tags.Ref_x", "values.tags.Ref_x"),
+            // A key named exactly like an intrinsic is cut too, in a plan as well.
+            ("values.tags.Ref", "values.tags"),
+            ("values.tags.Fn::Join[0]", "values.tags"),
+        ] {
+            assert_eq!(id_path(path), want, "{path}");
+        }
+    }
+
+    #[test]
+    fn ids_of_paths_without_an_intrinsic_function_are_the_ones_of_before() {
+        let hazard = Cause::new(CauseType::Hazard, ["account-id".to_string()]);
+        let availability = Cause::new(CauseType::Availability, []);
+        let cases = [
+            (
+                &hazard,
+                &["Properties.Environment.Variables.REMOTE_ROLE_ARN"][..],
+                "PF-fc73d19a",
+            ),
+            (
+                &hazard,
+                &[
+                    "Properties.Role",
+                    "Properties.Environment.Variables.A",
+                    "Properties.Role",
+                ],
+                "PF-cb5f75dc",
+            ),
+            (
+                &availability,
+                &["Properties.Policy.Condition.StringEquals[0].kms:ViaService"],
+                "PF-39a664f8",
+            ),
+        ];
+        for (cause, paths, want) in cases {
+            let t = plain_target(paths);
+            for cut in [false, true] {
+                let got = finding_id("app/stack.template.json", "eusc-de-east-1", cause, &t, cut);
+                assert_eq!(got, want, "{paths:?} cut={cut}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_intrinsic_function_in_a_path_changes_only_the_legacy_id() {
+        let hazard = Cause::new(CauseType::Hazard, ["account-id".to_string()]);
+        let plain = plain_target(&["Properties.Environment.Variables.REMOTE_ROLE_ARN"]);
+        let joined =
+            plain_target(&["Properties.Environment.Variables.REMOTE_ROLE_ARN.Fn::Join[1][2]"]);
+        let f = |t: &Target, cut| finding_id("a.json", "eusc-de-east-1", &hazard, t, cut);
+        assert_eq!(f(&plain, true), f(&joined, true));
+        assert_eq!(f(&plain, false), f(&plain, true));
+        assert_ne!(f(&plain, false), f(&joined, false));
+        assert_eq!(f(&joined, false), "PF-c767a266");
+        // Siblings in one value count once.
+        let two = plain_target(&["Properties.A.Fn::Join[1][0]", "Properties.A.Fn::Join[1][2]"]);
+        assert_eq!(f(&two, true), f(&plain_target(&["Properties.A"]), true));
+    }
+
+    #[test]
+    fn a_plan_path_that_holds_an_intrinsic_key_has_the_id_of_its_parent() {
+        let hazard = Cause::new(CauseType::Hazard, ["account-id".to_string()]);
+        let f = |paths: &[&str], cut| {
+            finding_id(
+                "p.json",
+                "eusc-de-east-1",
+                &hazard,
+                &plain_target(paths),
+                cut,
+            )
+        };
+        // The id of a finding whose path holds an intrinsic is the one of the path
+        // before it; the id the path had before the cut is the old one.
+        assert_eq!(
+            f(
+                &["values.policy.Statement[0].Resource.Fn::Join[1][0]"],
+                true
+            ),
+            f(&["values.policy.Statement[0].Resource"], true)
+        );
+        assert_eq!(f(&["values.tags.Ref"], true), f(&["values.tags"], true));
+        assert_ne!(
+            f(&["values.tags.Ref"], false),
+            f(&["values.tags.Ref"], true)
+        );
+    }
+
+    #[test]
+    fn a_fix_in_the_same_string_keeps_the_id_of_the_account_finding() {
+        let before = target_of(&function_with(serde_json::json!(ARN_LITERAL)), "account-id");
+        assert_eq!(before.1, None);
+        let join = serde_json::json!({"Fn::Join": ["", ["arn:", {"Ref": "AWS::Partition"}, ":iam::444455556666:role/Remote"]]});
+        let sub =
+            serde_json::json!({"Fn::Sub": "arn:${AWS::Partition}:iam::444455556666:role/Remote"});
+        for (after_value, suffix) in [(join, ".Fn::Join[1][2]"), (sub, ".Fn::Sub")] {
+            let after = target_of(&function_with(after_value), "account-id");
+            assert_eq!(
+                after.2,
+                [format!(
+                    "Properties.Environment.Variables.REMOTE_ROLE_ARN{suffix}"
+                )]
+            );
+            assert_eq!(after.0, before.0, "the id stays");
+            // Before the cut, this id was the finding's: the path gained a suffix.
+            let legacy = after.1.expect("the old id differs, so it is kept");
+            assert_ne!(legacy, before.0);
+        }
+    }
+
+    #[test]
+    fn a_cdk_fix_keeps_the_id_of_the_finding_it_did_not_resolve() {
+        // The scan of the compiled app before the partition fix and after it, re-synthesized:
+        // the string became an Fn::Join and its account id moved to `Fn::Join[1][2]`.
+        let before = target_of(
+            &function_with(serde_json::json!(ARN_LITERAL)),
+            "arn-partition",
+        );
+        let account = target_of(&function_with(serde_json::json!(ARN_LITERAL)), "account-id");
+        let fixed = function_with(serde_json::json!({"Fn::Join": ["", [
+            "arn:", {"Ref": "AWS::Partition"}, ":iam::444455556666:role/Remote"]]}));
+        let ts = scan(&crate::report::tests::fixed(&fixed));
+        assert!(
+            ts.required_changes
+                .iter()
+                .all(|g| g.cause.ids.join(",") != "arn-partition")
+        );
+        assert_eq!(target_of(&fixed, "account-id").0, account.0);
+        assert_ne!(before.0, account.0);
+    }
+
+    #[test]
+    fn an_old_register_still_accepts_the_finding() {
+        let fixed = function_with(
+            serde_json::json!({"Fn::Sub": "arn:${AWS::Partition}:iam::444455556666:role/Remote"}),
+        );
+        let (id, legacy, _) = target_of(&fixed, "account-id");
+        let legacy = legacy.unwrap();
+        for named in [&legacy, &id] {
+            let mut s = scan(&crate::report::tests::fixed(&fixed));
+            let ids: std::collections::BTreeSet<String> = [named.clone()].into();
+            assert!(accept(&mut s, &ids).is_empty(), "{named} is known");
+            let accepted: Vec<_> = s
+                .required_changes
+                .iter()
+                .flat_map(|g| &g.targets)
+                .filter(|t| t.accepted)
+                .collect();
+            assert_eq!(accepted.len(), 1);
+            assert_eq!(accepted[0].id.as_deref(), Some(id.as_str()));
+        }
+        let mut s = scan(&crate::report::tests::fixed(&fixed));
+        let ids: std::collections::BTreeSet<String> = ["PF-00000000".to_string()].into();
+        assert_eq!(accept(&mut s, &ids), ["PF-00000000"]);
+        // A target whose id never changed has no legacy id.
+        let plain = target_of(&function_with(serde_json::json!(ARN_LITERAL)), "account-id");
+        assert_eq!(plain.1, None);
     }
 
     #[test]
